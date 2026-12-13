@@ -81,3 +81,11 @@
 ## 차로 조합 순서 (2026-12-14 수정)
 - 위에서 아래로: **직진 화살표 끝(맨 위) → 좌·우 팔 → 유턴 갈고리(맨 아래)**. 유턴이 섞이면 좌·우 팔은 위쪽(13), 유턴은 기둥 아래(25)에서 왼쪽으로 나와 아래를 가리킴. 유턴만 있는 차로는 전체 U.
 - (03:14 수정) 직진이 없으면 좌·우 팔이 맨 위(직진 화살표 끝과 같은 높이). 유턴 갈고리는 좌·우 팔 자리(17)로 올라오고, 직진과 좌·우가 둘 다 있을 때만 그 아래(25).
+
+## 앨범 커버 (2026-12-14)
+- 노래 줄의 ♪ 자리(x 5, y 93)에 **20×20 앨범 커버**. 커버가 없거나 못 풀면 ♪.
+- 출처: 아이폰이 iAP2 파일 전송 세션으로 보내는 "지금 재생 중" 커버(파일 종류 0x0002, JPEG). 순정 mm-ipod 가 곡 정보를 시작할 때 커버(곡 속성 26)를 요청해야 옴 — 우리는 듣기만 함(Start/Success 는 mm-ipod 가 답함).
+- rghook.c(librghook-most / -both 만, `device/wvart_hook.h`): 링크 SYN 에서 파일 전송 세션(종류 1)을 찾아 로그("wide view: file transfer session N" / "(none: no album art)"). 커버 JPEG 를 읽기 스레드에서 모으기만(최대 192 KB, 재전송 패킷은 한 번만), HUD 워커가 곡마다 한 번 풂.
+- 풀기: `device/wvart.h` — picojpeg(퍼블릭 도메인, `device/third_party/`)로 1/8 크기(블록당 한 점) → 가운데 정사각형 → 20×20 평균. 나눗셈·라이브러리 없음. **progressive JPEG 는 못 풂 → ♪**.
+- 곡과 짝: 커버를 다 받았을 때의 곡 번호. 지금 곡 번호와 같을 때만 커버(이전 곡 커버는 안 씀). 커버가 노래 줄이 뜬 뒤에 오면 그때 다시 그림.
+- 실차에서 확인할 로그: `wide view: file transfer session`, `artwork transfer ... (song attribute 26 seen/not seen)`, `artwork N bytes received`, `artwork decoded`.

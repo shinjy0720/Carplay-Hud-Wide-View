@@ -134,8 +134,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>노래</h2>
 <div class="row"><label for="artist">가수</label><input id="artist" type="text" value="아이유"><span></span></div>
 <div class="row"><label for="title">제목</label><input id="title" type="text" value="Love wins all (feat. V)"><span></span></div>
+<div class="row"><label for="artSel">앨범 커버</label><select id="artSel"><option value="sample">예시 커버</option><option value="none">없음(♪)</option><option value="file">JPEG 파일 고르기…</option></select><span></span></div>
+<input id="artFile" type="file" accept="image/jpeg" hidden>
 <div class="btns" style="margin-top:8px"><button id="songGo">곡 바뀜</button></div>
-<p class="note">곡이 바뀌면 다음 안내 줄에 "가수 - 제목"을 5초 동안 보여 줍니다. 괄호 부분은 빼되 피처링(feat., ft., with)은 남깁니다. 차에서는 연결 후 첫 곡은 띄우지 않습니다.</p>
+<p class="note" id="artNote"></p>
+<p class="note">커버는 헤드유닛과 같은 디코더(picojpeg)로 20×20으로 줄입니다. progressive JPEG는 풀지 못해서 ♪로 나옵니다. 곡이 바뀌면 다음 안내 줄에 커버(없으면 ♪)와 "가수 - 제목"을 5초 동안 보여 줍니다. 괄호 부분은 빼되 피처링(feat., ft., with)은 남깁니다. 차에서는 연결 후 첫 곡은 띄우지 않습니다.</p>
 </div>
 
 <div class="card">
@@ -275,8 +278,31 @@ $('play').addEventListener('click', () => {
   playing = !playing; $('play').textContent = playing ? '멈춤' : '주행 재생';
   if (playing) { if (n('dist') <= 0) $('dist').value = 923; last = 0; pics = 0; busyUntil = 0; shownHash = 0; requestAnimationFrame(tick); }
 });
+let artBytes = null;
+async function sampleArt() {  // a cover drawn here, saved as a baseline JPEG by the browser
+  const c = document.createElement('canvas'); c.width = c.height = 600; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 600, 600); gr.addColorStop(0, '#ff5f6d'); gr.addColorStop(1, '#4b2bd6');
+  g.fillStyle = gr; g.fillRect(0, 0, 600, 600); g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(300, 270, 150, 0, 7); g.fill();
+  g.fillStyle = '#101820'; g.fillRect(0, 470, 600, 130);
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9)); return new Uint8Array(await b.arrayBuffer());
+}
+$('artSel').addEventListener('change', async () => {
+  if ($('artSel').value === 'file') $('artFile').click();
+  else artBytes = $('artSel').value === 'sample' ? await sampleArt() : null;
+  $('artNote').textContent = '';
+});
+$('artFile').addEventListener('change', async () => {
+  const f = $('artFile').files[0]; if (!f) return;
+  artBytes = new Uint8Array(await f.arrayBuffer()); $('artNote').textContent = f.name + ' (' + Math.round(f.size / 1024) + ' KB)';
+});
 $('songGo').addEventListener('click', () => {
-  setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(31, 1); refresh();
+  setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(31, 1);
+  if (artBytes) {
+    new Uint8Array(ex.memory.buffer).set(artBytes.slice(0, 400000), ex.jpg());
+    const r = ex.setArt(artBytes.length);
+    $('artNote').textContent = r === 0 ? '커버를 풀었습니다(20×20).' : r === 37 ? 'progressive JPEG라 풀지 못했습니다: ♪로 나옵니다.' : '커버를 풀지 못했습니다(' + r + '): ♪로 나옵니다.';
+  } else ex.setArt(0);
+  refresh();
   clearTimeout(window.songT); window.songT = setTimeout(refresh, 5050);
 });
 $('step').addEventListener('click', () => { const r = draw(); show(r.img); shownHash = r.h; stats(r); });
@@ -300,7 +326,7 @@ document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', 
     const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
     ({instance: {exports: ex}} = await WebAssembly.instantiate(bin, {}));
     $('cap').textContent = '헤드유닛 렌더러(WebAssembly) 준비됨 — 값을 바꾸면 바로 다시 그립니다.'; zoomTo(1);
-    setStr(5, $('artist').value); setStr(4, $('title').value); apply(PRESETS['카메라']);
+    setStr(5, $('artist').value); setStr(4, $('title').value); apply(PRESETS['카메라']); artBytes = await sampleArt();
   } catch (err) { $('cap').textContent = 'WebAssembly를 불러오지 못했습니다: ' + err.message; }
 })();
 }

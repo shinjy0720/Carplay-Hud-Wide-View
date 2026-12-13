@@ -38,6 +38,70 @@ EDITS = [
 ]
 
 
+# album art (rghook.c, librghook-most / -both only): the now-playing artwork JPEG from the iAP2 file transfer session
+RG_EDITS = [
+    ("        for (u32 q = 9 + 10; q + 3 <= ln - 1; q += 3)\n"
+     "          if (pk[q + 1] == 0 && ctl_sess < 0)\n"
+     "            ctl_sess = pk[q];\n"
+     "        char b[64];\n"
+     "        snprintf(b, sizeof b, \"link SYN, control session %d\\n\", ctl_sess);",
+     "        for (u32 q = 9 + 10; q + 3 <= ln - 1; q += 3)\n"
+     "          if (pk[q + 1] == 0 && ctl_sess < 0)\n"
+     "            ctl_sess = pk[q];\n"
+     "#ifdef RGHOOK_MOST\n"
+     "        wa_syn(pk, ln);  /* Wide View: the file transfer session (album art) */\n"
+     "#endif\n"
+     "        char b[64];\n"
+     "        snprintf(b, sizeof b, \"link SYN, control session %d\\n\", ctl_sess);"),
+    ("        } else if (id2 == 12) {\n"
+     "          cpstr(np.artist, sizeof np.artist, g + j + 4, l2 - 4);\n"
+     "          got = 1;\n"
+     "        }",
+     "        } else if (id2 == 12) {\n"
+     "          cpstr(np.artist, sizeof np.artist, g + j + 4, l2 - 4);\n"
+     "          got = 1;\n"
+     "        } else if (id2 == 26 && l2 >= 5) {  /* Wide View: MediaItemArtworkFileTransferIdentifier */\n"
+     "          np_art_id = g[j + 4];\n"
+     "          np_art_seen = 1;\n"
+     "        }"),
+    ("static void on_np(const u8 *p, u32 n) {",
+     "static u32 np_art_id, np_art_seen;  /* Wide View: the artwork's file transfer id in the last NowPlayingUpdate */\n"
+     "static void on_np(const u8 *p, u32 n) {"),
+    ("    else if (mid == 0x5001 && ml > 6)  /* MINI: hud_offnavi — 지금 나오는 곡 */\n"
+     "      on_np(pkt_buf + 6, ml - 6);\n"
+     "  }",
+     "    else if (mid == 0x5001 && ml > 6)  /* MINI: hud_offnavi — 지금 나오는 곡 */\n"
+     "      on_np(pkt_buf + 6, ml - 6);\n"
+     "  }\n"
+     "#ifdef RGHOOK_MOST\n"
+     "  else if (!pkt_ctl && wa_sess >= 0 && (int)hdr[7] == wa_sess && !(hdr[4] & SYN) && pkt_buf_len >= 3)\n"
+     "    wa_datagram(hdr[5], pkt_buf, pkt_buf_len - 1);  /* Wide View: album art (the last byte is the checksum) */\n"
+     "#endif"),
+    ("/* ---------------- link layer ---------------- */",
+     "#ifdef RGHOOK_MOST\nstatic void wa_syn(const u8 *pk, u32 ln);  /* Wide View: album art (wvart_hook.h) */\n#endif\n"
+     "/* ---------------- link layer ---------------- */"),
+    ("static void packet_done(void) {",
+     "#ifdef RGHOOK_MOST\n#include \"wvart_hook.h\"  /* Wide View: album art */\n#endif\n"
+     "static void packet_done(void) {"),
+]
+RGHUD_EDITS = [
+    ('extern "C" int rg_song(char *title, char *artist, unsigned cap, unsigned *seq);',
+     'extern "C" int rg_song(char *title, char *artist, unsigned cap, unsigned *seq);\n'
+     'extern "C" int rg_art(unsigned char *rgb, unsigned n, unsigned *seq);  // Wide View: album art (rghook.c)'),
+    ("  hud::g_song = rg_song;", "  hud::g_song = rg_song;\n  hud::g_art = rg_art;  // Wide View: album art (rghook.c)"),
+]
+
+
+def patch(path, edits, tag):
+    s = open(path, encoding='utf-8').read()
+    for a, b in edits:
+        n = s.count(a)
+        if n != 1:
+            raise SystemExit('[hud_wide] %s: anchor found %d times: %r' % (tag, n, a[:70]))
+        s = s.replace(a, b)
+    open(path, 'w', encoding='utf-8').write(s)
+
+
 def main():
     root = sys.argv[1]
     src = os.path.join(root, 'src')
@@ -52,10 +116,18 @@ def main():
                  'bool g_optAddr = true, g_optCompass = true, g_optSong = true;'):
         if s.count(need) != 1:  # wideview.h's song line uses hud_offnavi's song (rghook.c) and the car menu's song option
             raise SystemExit('[hud_wide] hud_offnavi song not found: %r' % need[:60])
-    for f in ('wideview.h', 'wideview_assets.h'):
+    s = s.replace('int (*g_song)(char *, char *, unsigned, unsigned *) = 0;',
+                  'int (*g_song)(char *, char *, unsigned, unsigned *) = 0;\n'
+                  'int (*g_art)(unsigned char *, unsigned, unsigned *) = 0;  // Wide View: album art (rghook.c rg_art), -most only')
+    for f in ('wideview.h', 'wideview_assets.h', 'wvart.h', 'wvart_hook.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
+    os.makedirs(os.path.join(src, 'third_party'), exist_ok=True)
+    for f in ('picojpeg.c', 'picojpeg.h'):
+        shutil.copy(os.path.join(HERE, 'third_party', f), os.path.join(src, 'third_party', f))
     open(p, 'w', encoding='utf-8').write(s)
-    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line')
+    patch(os.path.join(src, 'rghook.c'), RG_EDITS, 'rghook.c')
+    patch(os.path.join(src, 'rghud.cpp'), RGHUD_EDITS, 'rghud.cpp')
+    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art')
 
 
 if __name__ == '__main__':

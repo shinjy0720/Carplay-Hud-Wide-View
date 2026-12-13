@@ -114,3 +114,7 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 
 - 교차로 뷰 칸, C05 형식, frame 전환은 [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced)의 HUD 지도 기능과 `tools/hud_c05.py`에서 확인했습니다. 업스트림 코드는 PolyForm Noncommercial 라이선스이고, 이 레포에는 복사하지 않았습니다.
 - 이 레포의 그림·코드는 MINI-Custom-App-Installer의 CarPlay HUD에 붙이기 위한 설계와 시험용입니다.
+
+
+## 외부 코드
+- `device/third_party/picojpeg.c`, `picojpeg.h`: picojpeg v1.1, Rich Geldreich, 퍼블릭 도메인(앨범 커버 JPEG 풀기).

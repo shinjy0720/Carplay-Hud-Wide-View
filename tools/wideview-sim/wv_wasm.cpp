@@ -30,12 +30,31 @@ static void cp(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[
 static int simSong(char *t, char *a, unsigned cap, unsigned *seq) { cp(t, cap, g_title); cp(a, cap, g_artist); *seq = g_seq; return g_title[0] != 0; }
 int (*g_song)(char *, char *, unsigned, unsigned *) = simSong;
 bool g_optSong = true;
+// album art as rghook.c's rg_art gives it: the same decoder (wvart.h, picojpeg) on a JPEG the page hands over
+#include "wvart.h"
+static unsigned char g_jpg[400000], g_artRgb[WVART_N * WVART_N * 3];
+static int g_artOk; static unsigned g_artSeq;
+static int simArt(unsigned char *rgb, unsigned n, unsigned *seq) {
+  if (!g_artOk || n != WVART_N) return 0;
+  for (unsigned i = 0; i < sizeof g_artRgb; i++) rgb[i] = g_artRgb[i];
+  *seq = g_artSeq; return 1;
+}
+int (*g_art)(unsigned char *, unsigned, unsigned *) = simArt;
 #include "wideview.h"
 
 static Guide g_in;
 static char g_s[256];
 #define EXPORT(n) extern "C" __attribute__((export_name(n)))
 EXPORT("str") char *str_() { return g_s; }
+EXPORT("jpg") unsigned char *jpg_() { return g_jpg; }
+// the JPEG in jpg() (len bytes, 0: none) is this song's art: 0 decoded, else the decoder's error (37: progressive)
+EXPORT("setArt") int setArt_(unsigned len) {
+  g_artOk = 0;
+  if (!len || len > sizeof g_jpg) return len ? 201 : 0;
+  int r = wvart_decode(g_jpg, len, g_artRgb);
+  g_artOk = r == 0; g_artSeq = g_seq;
+  return r;
+}
 EXPORT("px") u16 *px_() { return wv::g_px; }
 EXPORT("reset") void reset_() { memset(&g_in, 0, sizeof g_in); memset(&g_av, 0, sizeof g_av); g_avOn = false; g_in.active = true; g_wideRoad[0] = 0; }
 // numbers: 0 type 1 dist 2 angle 3 side 4 hasNext 5 nType 6 nStep 7 nAngle 8 nl

@@ -384,6 +384,8 @@ struct View {
   const char *nUnit;
   char nName[160];
   char song[200];  // "가수 - 제목" for 5 s after the song changed: drawn in place of the next-turn row
+  bool art;        // the song's album art in place of the note
+  u8 artRgb[20 * 20 * 3];
 };
 
 void draw(const View &v) {
@@ -460,7 +462,14 @@ void draw(const View &v) {
   }
   rect(0, 87, W - 1, 88, white);
   if (v.song[0]) {
-    mask(kWv_NOTE, 6, 92, white);
+    if (v.art)  // album art, 20 x 20, where the note goes
+      for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++) {
+          const u8 *p = v.artRgb + (y * 20 + x) * 3;
+          g_px[(93 + y) * W + 5 + x] = rgb(p[0], p[1], p[2]);
+        }
+    else
+      mask(kWv_NOTE, 6, 92, white);
     char t[220];
     u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
     text(font(false, s), 32, 111, t, white);
@@ -541,6 +550,7 @@ bool g_wideFailLogged;
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
+extern int (*g_art)(unsigned char *, unsigned, unsigned *);  // album art (rghook.c rg_art): -most only, else 0
 const u32 kWideSongMs = 5000;
 // a bracket part is featuring when it starts with feat / ft. / featuring / with (any case)
 bool songFeat(const char *q) {
@@ -599,7 +609,7 @@ void wideTidy(const char *in, char *o, u32 cap) {
     wv::scopy(o, cap, in);
 }
 // "가수 - 제목" for 5 s after the song changes (not for the first song of the session), else 0
-const char *wideSong() {
+const char *wideSong(u32 *songSeq) {
   static u32 seen, until;
   static bool init;
   static char line[200];
@@ -638,6 +648,7 @@ const char *wideSong() {
     until = 0;
     return 0;
   }
+  *songSeq = seen;
   return line[0] ? line : 0;
 }
 
@@ -737,8 +748,15 @@ bool wideRound(const Guide &g) {
     else if (!wv::isDistance(g.nRoad))
       wv::scopy(v.nName, sizeof v.nName, g.nRoad);
   }
-  if (const char *song = wideSong())
+  u32 songSeq = 0;
+  if (const char *song = wideSong(&songSeq)) {
     wv::scopy(v.song, sizeof v.song, song);
+    unsigned artSeq = 0;
+    v.art = g_art && g_art(v.artRgb, 20, &artSeq) && artSeq == songSeq;  // this song's art (else the note)
+    if (!v.art)
+      for (u32 i = 0; i < sizeof v.artRgb; i++)
+        v.artRgb[i] = 0;
+  }
   u32 h = wideHashOf(v);
   g_shown = true;
   g_fresh = false;
