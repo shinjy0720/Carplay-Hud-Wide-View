@@ -544,8 +544,8 @@ void drawFree(const View &v) {
       text(t10, e, 16, v.secUnit, white);
       mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
     }
-  } else {  // nothing to warn about: the maker's line where the sign goes
-    text(font(false, 14), 6, 22, "Made by. Musthav", white);
+  } else {  // nothing to warn about: the maker's line, centred at the top
+    text(font(false, 14), W / 2, 22, "Made by. Musthav", white, 1);  // centred
   }
   if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
     static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
