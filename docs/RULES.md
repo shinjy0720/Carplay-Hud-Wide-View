@@ -118,12 +118,20 @@ CarPlay Advanced Settings > HUD effects (기본 메뉴·HUD 전용 메뉴 둘 �
 - Yield to the car's camera warning (`hud_cam_yield_off`)
 - Speed cameras (`hud_adas`)
 - HUD debug log (`hud_debug`)
-뺀 것: Turn arrow, Blink near the turn, Effect colour >, Compass (no route), Picture / Below without a route >, Reduce latency(항상 켬),
+뺀 것: Turn arrow, Effect colour >, Compass (no route), Picture / Below without a route >, Reduce latency(항상 켬),
 Scroll long text, Lanes or next turn below the arrow, Distance bar, Orange turn arrow when speeding.
+
+- 턴 직전 초록 깜빡임 (`hud_blink_off`, 있으면 끔, 기본 켬)
 
 **전부 재부팅 없이 5초 안에 적용**: 위 항목은 HUD 가 5초마다 다시 읽음. 추가로 Wide View 는
 - Car and HUD type(`hud_car`)이 바뀌면 그림을 지우고 chooseBox() 다시(기존: 재시작 필요),
 - CarPlay directions in HUD(`hud_guidance`) 파일이 생기거나 지워지면 그리기 켜고 끔(HUD 전용 설치에서도 연결 중 바로).
   단, 이 파일이 없는 상태로 CarPlay 가 연결되면 mm-ipod 에 HUD 가 아예 안 올라와서 켜는 건 다음 연결부터(재부팅은 아님).
 Car and HUD type 의 선택지와 감지는 MINI용 커스텀과 같음.
-메뉴 글자는 기존 메뉴처럼 영어.
+메뉴 글자: **모든 언어 파일에 한글**(`device/ko_wide.py`, 설치 앱 patch/ko_texts.py 다음에 Wide View 문구를 덮어씀). 메뉴 이름 'HUD 효과' → 'HUD 화면'.
+
+## 턴 직전 초록 깜빡임 (2026-12-14)
+- 턴까지 **50 m 이하**, 화살표가 회전(좌·우·비스듬히·U턴·회전교차로)일 때만. 직진·출발·도착은 안 깜빡임.
+- 같은 그림을 흰 화살표로 0x13, **초록 화살표**(지금 화살표 모양 그대로, 색만)로 0x14 에 보내 두고, 0.5초마다 SwitchVisibility(0x20E) 한 번으로 번갈아 보임(그림 다시 안 보냄).
+- 깜빡이는 동안 거리는 10 m 단위(50·40·30·20·10). 거리가 바뀌면 그림 두 장(약 40 호출, 호출당 60 ms 로 약 2.4초) — 빨리 달리면 중간 숫자는 건너뜀.
+- 깜빡임이 끝나면 흰 쪽(0x13)으로 돌아감. 메뉴 '턴 직전 초록 깜빡임'(`hud_blink_off`)으로 끔.

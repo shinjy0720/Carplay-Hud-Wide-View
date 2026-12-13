@@ -182,6 +182,7 @@ const PRESETS = {
   '경로 없음': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0},
   '경로 없음 카메라': {free:1,curRoad:'호수로',cam:1,over:0,camDist:350,sec:0},
   '경로 없음 구간단속': {free:1,curRoad:'자유로',cam:0,sec:1,secAvg:86,secRem:3200},
+  '턴 직전 깜빡임': {type:2,dist:40,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:600,nRoad:'서부간선로 방면'},
   '카메라 과속': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:1,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
   '구간단속': {type:3,dist:2300,road:'분기 후 합류',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:0,sec:1,secAvg:86,secRem:1100,next:1,nType:2,nStep:5400,nRoad:'의정부, 판교 방면'},
   '긴 이름': {type:2,dist:273,road:'한국지역난방공사, 고양벤처타운 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:100,sec:0,next:1,nType:2,nStep:304,nRoad:'일산병원, 일산동구청 방면'},
@@ -226,6 +227,12 @@ function draw() {
   ex.set(32, n('camLim')); setStr(6, $('curRoad').value); setStr(7, $('dong').value); setStr(8, $('car').value);
   const free = on('free');
   const bytes = free ? ex.renderFree() : ex.render(), calls = ex.c05calls();
+  blinkOn = !free && ex.blinking() === 1;
+  if (blinkOn) ex.phase(0);  // the white half first (the green one went to 0x14)
+  return grab(bytes, calls);
+}
+let blinkOn = false, blinkGreen = false;
+function grab(bytes, calls) {
   const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
   for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = ((p>>10)&31)*255/31; img.data[i*4+1] = ((p>>5)&31)*255/31; img.data[i*4+2] = (p&31)*255/31; img.data[i*4+3] = 255; }
   let h = 0; for (let i = 0; i < px.length; i += 3) h = (h * 31 + px[i]) | 0;
@@ -337,6 +344,11 @@ document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', 
   document.querySelectorAll('[data-bg]').forEach(x => x.setAttribute('aria-pressed', x === b));
   show(lastImg);
 }));
+setInterval(() => {  // the head unit switches the pair every 0.5 s within 50 m of a turn
+  if (!ex || !blinkOn) return;
+  blinkGreen = !blinkGreen; ex.phase(blinkGreen ? 1 : 0);
+  const r = grab(0, 0); if (!pending) show(r.img);
+}, 500);
 (async () => {
   try {
     const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));

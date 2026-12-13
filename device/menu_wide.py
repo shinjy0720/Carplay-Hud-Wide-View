@@ -3,9 +3,10 @@
 
 Kept:   Arrival time and distance, Lane guidance, Street and drive time (no route), Song title on change,
         Yield to the car's camera warning, Speed cameras, HUD debug log (all read again by the HUD within 5 s).
-Out:    Turn arrow, Blink near the turn, Effect colour >, Compass (no route), Picture without a route >, Below without a route >,
+Out:    Turn arrow, Effect colour >, Compass (no route), Picture without a route >, Below without a route >,
         Reduce latency (always on), Scroll long text, Lanes or next turn below the arrow, Distance bar, Orange turn arrow when speeding
         (the Wide View picture replaces what they changed).
+Changed: Blink near the turn: the green blink of the Wide View arrow within 50 m (file hud_blink_off, on by default).
 New:    Car picture (no route) > None / 3-door (F56) / 5-door (F55) / Convertible (F57) / Clubman (F54) / Countryman (F60)
         (file wideview_car), Album art (file hud_art_off, present = off).
 Ids 400..433 and texts 60..67 are unused by the plugin (its highest: id 329, text 57)."""
@@ -14,7 +15,7 @@ import re
 
 CARS = [('off', 'None'), ('f56', '3-door (F56)'), ('f55', '5-door (F55)'), ('f57', 'Convertible (F57)'),
         ('f54', 'Clubman (F54)'), ('f60', 'Countryman (F60)')]
-DROP = ['84', '88', '234', '250', '254', '270', '274', '322', '92', '290', '310']  # actions of the rows taken out
+DROP = ['84', '234', '250', '254', '270', '274', '322', '92', '290', '310']  # actions of the rows taken out
 ACT_SUB, STATE_SUB, ACT_CAR0, MOD_CAR0, TXM_CAR0, TXT_CAR0 = 400, 401, 402, 408, 414, 60
 TXM_SUB, BTN_SUB, CMP_CAR0 = 420, 421, 422
 ACT_ART, MOD_ART, TXM_ART, CMP_ART, TXT_SUB, TXT_ART = 430, 431, 432, 433, 66, 67
@@ -161,6 +162,9 @@ def cpm(path):
     self->updateModel(widemenu::kArtModel, widemenu::artOn());
   }
   int cl = colourLevel();''', 'cpm.cpp')
+    s = once(s, '  { "hud_blink", 88, 89, "Blink near the turn", false },',
+             '  { "hud_blink_off", 88, 89, "Blink near the turn", true, true, true },  // Wide View: the green blink, on by default, live',
+             'cpm.cpp')
     s = once(s, 'kHudOnly ? "applies at the next CarPlay connection, or Restart to apply" : "applies after Restart to apply"',
              '"applies within 5 s (Wide View)"', 'cpm.cpp')
     open(path, 'w', encoding='utf-8').write(s)

@@ -11,7 +11,7 @@
 
 namespace wv {
 
-enum { W = 248, H = 116, kSeg = 438, kHandle = 0x13 };
+enum { W = 248, H = 116, kSeg = 438, kHandle = 0x13, kHandle2 = 0x14 };  // the junction view's pair (the blink's other phase in 0x14)
 
 u16 g_px[W * H];
 u8 g_c05[65536];
@@ -391,6 +391,8 @@ struct View {
   u32 limVal;
   char road[160];   // no route: "동 · 도로" under the divider
   char drive[12];   // no route: driving time "h:mm" at the right of that row
+  bool blink;       // within 50 m of a turn: this picture white in 0x13, green in 0x14, shown in turn
+  bool green;       // the turn arrow green (the blink's other phase)
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
 };
 
@@ -406,7 +408,7 @@ void draw(const View &v) {
   const bool lanes = v.nl > 0;
   int nameX, nameY, nameW;
   if (v.cam || v.sec) {
-    mask(bigMask(v.kind, true), 4, 4, white);
+    mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
     int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
@@ -442,7 +444,7 @@ void draw(const View &v) {
     nameY = 81;
     nameW = (lanes ? 246 : 154) - nameX;
   } else {
-    mask(bigMask(v.kind, false), 4, 8, white);
+    mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
     dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;
@@ -623,7 +625,9 @@ char g_wideRoad[96];   // the maneuver's own road / description, kept before com
 bool g_wideShown;      // our junction view is up (frame 3 shown)
 u32 g_wideHash, g_wideCount, g_wideSecMax;
 bool g_wideFailLogged;
-u32 g_wideCarTick, g_wideArtTick;  // rounds since the switch wideview_car was read (every 50th)
+u32 g_wideCarTick, g_wideArtTick, g_wideBlinkTick, g_wideToggleMs;
+u16 g_wideVis = 0x13;  // the pair's shown half
+wv::View g_wideLast;   // the last picture's state (the simulator draws its blink phases from it)  // rounds since the switch wideview_car was read (every 50th)
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
@@ -735,6 +739,8 @@ void wideClear(bool force) {  // the cluster's own frame back (beta.9's kHvResto
     return;
   bool was = g_wideShown;
   callH(kRemoveAll, wv::kHandle);
+  callH(kRemoveAll, wv::kHandle2);
+  g_wideVis = wv::kHandle;
   callHB(kSetVisibility, wv::kHandle, 0, true);
   callHB(kSetVisibility, 0x10, 0, true);
   callHB(kSetVisibility, 0x01, 1, true);
@@ -798,32 +804,24 @@ void wideSongFill(wv::View &v) {  // the song line and its album art (5 s after 
         v.artRgb[i] = 0;
   }
 }
-// hash, draw, C05, show: one picture into the junction view (unchanged pictures are not sent again)
-bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
-  u32 h = wideHashOf(v);
-  if (guide) {
-    g_shown = true;
-    g_fresh = false;
-  }
-  if (h == g_wideHash && g_wideShown)
-    return true;
-  u32 t0 = nowMs();
+// one picture into one half of the junction view pair: RemoveAll, then the C05 segments at x = y = 0 (never the full HUD)
+bool wideSendPic(const wv::View &v, u16 handle, u32 &n, u32 &segs) {
   wv::draw(v);
-  u32 n = wv::rle16(wv::W, wv::H, wv::g_px, wv::g_c05, sizeof wv::g_c05);
-  u32 segs = n ? (n + wv::kSeg - 1) / wv::kSeg : 0;
+  n = wv::rle16(wv::W, wv::H, wv::g_px, wv::g_c05, sizeof wv::g_c05);
+  segs = n ? (n + wv::kSeg - 1) / wv::kSeg : 0;
   if (!n || segs > 255) {
     if (!g_wideFailLogged && g_log)
       g_log("CarPlayMenu: HUD: wide view: picture did not fit the C05 buffer, not sent");
     g_wideFailLogged = true;
-    return true;
+    return false;
   }
-  callH(kRemoveAll, wv::kHandle);
+  callH(kRemoveAll, handle);
   static u8 msg[10 + wv::kSeg];
   for (u32 k = 0; k < segs; k++) {
     u32 at = k * wv::kSeg, len = n - at < (u32)wv::kSeg ? n - at : (u32)wv::kSeg;
-    msg[0] = 0;
-    msg[1] = (u8)wv::kHandle;
-    msg[2] = msg[3] = msg[4] = msg[5] = 0;  // x = 0, y = 0: the junction view's own box, never the full HUD
+    msg[0] = (u8)(handle >> 8);
+    msg[1] = (u8)handle;
+    msg[2] = msg[3] = msg[4] = msg[5] = 0;
     msg[6] = 0x83;
     msg[7] = (u8)(k + 1);
     msg[8] = (u8)segs;
@@ -832,11 +830,46 @@ bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
       msg[10 + i] = wv::g_c05[at + i];
     call(0xC05, msg, 10 + len, true);
   }
+  return true;
+}
+// hash, draw, C05, show: one picture into the junction view (unchanged pictures are not sent again)
+bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
+  u32 h = wideHashOf(v);
+  if (guide) {
+    g_shown = true;
+    g_fresh = false;
+  }
+  if (h == g_wideHash && g_wideShown) {
+    if (v.blink && (int)(nowMs() - g_wideToggleMs) >= 500) {  // the blink: the other half of the pair, every 0.5 s
+      u16 o = g_wideVis == wv::kHandle ? (u16)wv::kHandle2 : (u16)wv::kHandle;
+      switchVis(g_wideVis, o);
+      g_wideVis = o;
+      g_wideToggleMs = nowMs();
+    }
+    return true;
+  }
+  u32 t0 = nowMs();
+  u32 n = 0, segs = 0;
+  if (v.blink) {  // white into 0x13, green into 0x14: the worker then only switches between them (one call)
+    wv::View g = v;
+    g.green = true;
+    if (!wideSendPic(v, wv::kHandle, n, segs) || !wideSendPic(g, wv::kHandle2, n, segs))
+      return true;
+  } else {
+    if (!wideSendPic(v, wv::kHandle, n, segs))
+      return true;
+    if (g_wideVis != wv::kHandle) {  // out of the blink: the white half
+      switchVis(wv::kHandle2, wv::kHandle);
+      g_wideVis = wv::kHandle;
+    }
+  }
+  g_wideLast = v;
   if (!g_wideShown || ++g_wideCount % 30 == 0) {  // shown with the first picture (and every 30th, as beta.9)
     callHB(kSetVisibility, 0x01, 0, true);
     callHB(kSetVisibility, 0x10, 1, true);
     callHB(kSetVisibility, wv::kHandle, 1, true);
-    switchVis(0x14, wv::kHandle);
+    switchVis(wv::kHandle2, wv::kHandle);
+    g_wideVis = wv::kHandle;
   }
   bool first = !g_wideShown;
   g_wideShown = true;
@@ -901,8 +934,15 @@ bool wideRound(const Guide &g) {
     ((u8 *)&v)[i] = 0;
   v.kind = wv::kindOf(g.type, g.angle, g.side);
   u32 m = g.dist;
-  if (m >= 100 && m < 1000)
-    m = (m + 5) / 10 * 10;  // 10 m steps from 100 m to 1 km (a picture takes about a second to send); exact under 100 m
+  {  // the menu's Blink near the turn (file hud_blink_off: off), read every 50th round
+    static bool on = true;
+    if (g_wideBlinkTick++ % 50 == 0)
+      on = !readSwitch("hud_blink_off", 0, 0);
+    bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
+    v.blink = on && turn && m <= 50;
+  }
+  if ((m >= 100 && m < 1000) || v.blink)
+    m = (m + 5) / 10 * 10;  // 10 m steps (blinking: 50 40 30 20 10, each a picture pair)  // 10 m steps from 100 m to 1 km (a picture takes about a second to send); exact under 100 m
   wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
   if (v.kind == wv::kArrive)
     wv::scopy(v.name, sizeof v.name, "도착");

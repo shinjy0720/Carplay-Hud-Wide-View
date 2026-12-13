@@ -31,6 +31,9 @@ def main():
         started = started or name.startswith('Unpack upstream source')
         if not started or 'run' not in st:
             continue
+        if name.startswith('Move menu to ConnectedDrive'):
+            print('== Wide View (device/ko_wide.py: the menu in Korean)', flush=True)
+            subprocess.run([sys.executable, os.path.join(HERE, 'ko_wide.py'), os.path.join(repo, env['ROOT'], 'plugin')], check=True)
         if name.startswith('Build plugin from source'):
             print('== Wide View (device/hud_wide.py)', flush=True)
             subprocess.run([sys.executable, os.path.join(HERE, 'hud_wide.py'), os.path.join(repo, env['ROOT'])], check=True)
