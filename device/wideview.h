@@ -541,8 +541,63 @@ bool g_wideFailLogged;
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
-void songTidy(const char *in, char *o, u32 cap);
 const u32 kWideSongMs = 5000;
+// a bracket part is featuring when it starts with feat / ft. / featuring / with (any case)
+bool songFeat(const char *q) {
+  static const char *const keys[] = { "feat", "ft.", "ft ", "with " };
+  while (*q == ' ')
+    q++;
+  for (u32 k = 0; k < 4; k++) {
+    u32 i = 0;
+    while (keys[k][i] && (q[i] | 0x20) == keys[k][i])
+      i++;
+    if (!keys[k][i])
+      return true;
+  }
+  return false;
+}
+// brackets out ("(DayTime Version)", "(방탄소년단)"), but featuring kept as " (feat. ...)"; spaces tidied
+void wideTidy(const char *in, char *o, u32 cap) {
+  u32 k = 0;
+  int depth = 0;
+  bool sp = false, keep = false;
+  for (const char *q = in; *q && k + 2 < cap; q++) {
+    char c = *q;
+    if (c == '(' || c == '[') {
+      if (!depth && songFeat(q + 1)) {
+        keep = true;
+        if (k)
+          o[k++] = ' ';
+        o[k++] = '(';
+        sp = false;
+      }
+      depth++;
+      continue;
+    }
+    if ((c == ')' || c == ']') && depth) {
+      if (--depth == 0 && keep) {
+        o[k++] = ')';
+        keep = false;
+      }
+      continue;
+    }
+    if (depth && !keep)
+      continue;
+    if (c == ' ') {
+      sp = k > 0 && o[k - 1] != '(';
+      continue;
+    }
+    if (sp && k + 2 < cap)
+      o[k++] = ' ';
+    sp = false;
+    o[k++] = c;
+  }
+  if (keep && k + 1 < cap)
+    o[k++] = ')';
+  o[k] = 0;
+  if (!k)
+    wv::scopy(o, cap, in);
+}
 // "가수 - 제목" for 5 s after the song changes (not for the first song of the session), else 0
 const char *wideSong() {
   static u32 seen, until;
@@ -562,8 +617,8 @@ const char *wideSong() {
   if (known && seq != seen) {
     seen = seq;
     char tt[128], aa[128];
-    songTidy(t, tt, sizeof tt);
-    songTidy(a, aa, sizeof aa);
+    wideTidy(t, tt, sizeof tt);
+    wideTidy(a, aa, sizeof aa);
     wv::scopy(line, sizeof line, aa);
     if (aa[0] && tt[0])
       wv::scat(line, sizeof line, " - ");

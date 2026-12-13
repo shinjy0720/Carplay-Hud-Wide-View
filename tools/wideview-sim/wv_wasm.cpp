@@ -30,20 +30,6 @@ static void cp(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[
 static int simSong(char *t, char *a, unsigned cap, unsigned *seq) { cp(t, cap, g_title); cp(a, cap, g_artist); *seq = g_seq; return g_title[0] != 0; }
 int (*g_song)(char *, char *, unsigned, unsigned *) = simSong;
 bool g_optSong = true;
-void songTidy(const char *in, char *o, u32 cap) {  // hud.h songTidy: brackets (feat. ...) out, spaces tidied
-  u32 k = 0; int depth = 0; bool sp = false;
-  for (const char *q = in; *q && k + 1 < cap; q++) {
-    char c = *q;
-    if (c == '(' || c == '[') { depth++; continue; }
-    if ((c == ')' || c == ']') && depth) { depth--; continue; }
-    if (depth) continue;
-    if (c == ' ') { sp = k > 0; continue; }
-    if (sp && k + 2 < cap) o[k++] = ' ';
-    sp = false; o[k++] = c;
-  }
-  o[k] = 0;
-  if (!k) cp(o, cap, in);
-}
 #include "wideview.h"
 
 static Guide g_in;
