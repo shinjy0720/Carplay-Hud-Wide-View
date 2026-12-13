@@ -313,7 +313,7 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 
 // ---- maneuvers
 // kRound + 0..7: roundabout exits -135, -90, -45, 0, 45, 90, 135, 180 degrees (gen_assets RB_EXITS)
-// kExitLeft / kExitRight: an exit (off-ramp): the white exit arrow and the grey main road (exitMask) under... over it
+// kExitLeft / kExitRight: an exit (off-ramp): the grey main road (exitRoad) with the white exit arrow over it
 enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight };
 bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
 int kindOf(u32 type, int angle, u32 side) {
@@ -406,6 +406,7 @@ struct View {
   u32 limVal;
   char road[160];   // no route: "동 · 도로" under the divider
   char drive[12];   // no route: driving time "h:mm" at the right of that row
+  u8 rbExit;        // a roundabout's exit number (iAP2 types 28..46: 1..19), 0 none: written in the ring
   bool blink;       // within 50 m of a turn: this picture white in 0x13, green in 0x14, shown in turn
   bool green;       // the turn arrow green (the blink's other phase)
   bool carMove;     // no route: the car drives right to left (carX), else it stands in the middle
@@ -415,6 +416,15 @@ struct View {
 
 void songRow(const View &v);
 void drawFree(const View &v);
+// the roundabout's exit number in the ring, centred on (cx, cy)
+void ringNumber(const View &v, int cx, int cy) {
+  if (!v.rbExit || v.kind < kRound || v.kind > kRound + 7)
+    return;
+  char t[4];
+  utoa(t, sizeof t, v.rbExit);
+  const WvFont *f = font(true, v.rbExit >= 10 ? 11 : 15);
+  text(f, cx, cy + (v.rbExit >= 10 ? 4 : 6), t, v.green ? cGreen() : cWhite(), 1);
+}
 void draw(const View &v) {
   if (v.free) {
     drawFree(v);
@@ -425,8 +435,9 @@ void draw(const View &v) {
   const bool lanes = v.nl > 0;
   int nameX, nameY, nameW;
   if (v.cam || v.sec) {
+    mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
-    mask(exitRoad(v.kind, 1), 4, 4, cRoad());
+    ringNumber(v, 4 + 22, 4 + 29);  // the ring's centre in the 44 x 52 picture (hudrender round_arrow: y + 0.56 h)
     int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
@@ -462,8 +473,9 @@ void draw(const View &v) {
     nameY = 81;
     nameW = (lanes ? 246 : 154) - nameX;
   } else {
-    mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
     mask(exitRoad(v.kind, 0), 4, 8, cRoad());
+    mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
+    ringNumber(v, 4 + 23, 8 + 40);  // the ring's centre in the 46 x 72 picture
     dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;
@@ -497,8 +509,8 @@ void draw(const View &v) {
   if (v.song[0]) {
     songRow(v);
   } else if (v.next) {
-    mask(smallMask(v.nKind), 6, 92, white);
     mask(exitRoad(v.nKind, 2), 6, 92, cRoad());
+    mask(smallMask(v.nKind), 6, 92, white);
     int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
     if (v.nName[0]) {
       static const u32 sizes[] = { 18, 16, 14 };
@@ -973,6 +985,8 @@ bool wideRound(const Guide &g) {
   for (u32 i = 0; i < sizeof v; i++)
     ((u8 *)&v)[i] = 0;
   v.kind = wv::kindOf(g.type, g.angle, g.side);
+  if (g.type >= 28 && g.type <= 46)
+    v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
   u32 m = g.dist;
   {  // the menu's Blink near the turn (file hud_blink_off: off), read every 50th round
     static bool on = true;

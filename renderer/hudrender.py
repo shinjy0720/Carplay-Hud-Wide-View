@@ -119,8 +119,8 @@ def round_arrow(d, angle, x, y, w, h, small, col):
     right, top, left) drawn bright, and the exit leaving the ring outward at the exit angle."""
     cx = x + w / 2
     sw = w * (0.17 if small else 0.13)
-    r = w * (0.22 if small else 0.21)
-    cy = y + h * (0.46 if small else 0.42)
+    r = w * (0.22 if small else 0.28)  # big: room for the exit number inside
+    cy = y + h * (0.46 if small else 0.56)
     rw = max(1.0, sw * 0.4)
     d.ellipse([(cx - r - rw / 2) * K, (cy - r - rw / 2) * K, (cx + r + rw / 2) * K, (cy + r + rw / 2) * K], fill=RING_DIM)
     ri = r - rw / 2
@@ -137,7 +137,7 @@ def round_arrow(d, angle, x, y, w, h, small, col):
         head *= 0.8
     else:
         phi = math.radians(a_end)
-        arm = w * (0.3 if small else 0.27)
+        arm = w * (0.3 if small else 0.22)
         pts.append((cx + (r + arm) * math.sin(phi), cy - (r + arm) * math.cos(phi)))
     arrow(d, pts, sw, head, hl, col)
 
@@ -155,15 +155,15 @@ def exit_paths(side, x, y, w, h):
 
 
 def draw_exit(d, side, x, y, w, h, small, col, road_col, part='both'):
-    """the exit first, the grey road over it: the exit comes out of the road"""
+    """the grey road first, the white exit over it"""
     road, ex = exit_paths(side, x, y, w, h)
+    if part in ('both', 'road'):
+        arrow(d, road, w * (0.2 if small else 0.18), w * (0.26 if small else 0.22), w * (0.28 if small else 0.24), road_col)
     if part in ('both', 'arrow'):
         if small:
             arrow(d, ex, w * 0.26, w * 0.32, w * 0.34, col)
         else:
             arrow(d, ex, w * 0.22, w * 0.29, w * 0.31, col)
-    if part in ('both', 'road'):
-        arrow(d, road, w * (0.2 if small else 0.18), w * (0.26 if small else 0.22), w * (0.28 if small else 0.24), road_col)
 
 
 def draw_turn(d, kind, x, y, w, h, small, col=None):
