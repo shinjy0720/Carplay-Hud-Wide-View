@@ -33,7 +33,7 @@ HUD 모드는 HMI 코드(HmiMain3D)를 건드리지 않아서 ID5/ID6, 아날로
 
 ## 릴리스 만들기
 
-`release-notes/v<버전>.md`를 쓰고 태그 `v<버전>`을 올리면 `.github/workflows/release.yml`이 빌드해서 발행합니다.
+`release-notes/v<버전>.md`를 쓰고 `RELEASE_VERSION`에 버전을 적어 main에 올리면(또는 태그 `v<버전>`) `.github/workflows/release.yml`이 빌드해서 발행합니다.
 
 1. MINI-Custom-App-Installer를 받아 그 `build-hud-release.yml` 단계를 순서대로 실행(`device/build_release.py`)
 2. 컴파일 직전에 `device/hud_wide.py`: `showRound` → `wideRound`(교차로 뷰 그림 한 장), `drawClear` → 교차로 뷰 지우고 frame 1 복귀(앞의 프로세스가 띄운 것도), BMW 내비가 안내하면 frame 1 돌려줌

@@ -1,10 +1,14 @@
 # Wide View payload: the MINI custom plugin's own build (MINI-Custom-App-Installer's build-hud-release.yml steps) with
 # device/hud_wide.py added before the plugin is compiled. A tag v<version> builds it and publishes the release that the
 # installer app lists under "Wide View" (asset mini-hud-payload-V<version>.zip + SHA256SUMS.txt, the MINI custom format).
+# Triggers: a change of RELEASE_VERSION on main (the version in it; the release creates tag v<version>), a pushed tag v*,
+# or a manual run.
 name: Wide View release
 
 on:
   push:
+    branches: [main]
+    paths: ['RELEASE_VERSION']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -37,7 +41,9 @@ jobs:
         shell: bash
         run: |
           V="${{ github.event.inputs.version }}"
-          [ -n "$V" ] || V="${GITHUB_REF_NAME#v}"
+          if [ -z "$V" ] && [ "$GITHUB_REF_TYPE" = tag ]; then V="${GITHUB_REF_NAME#v}"; fi
+          [ -n "$V" ] || V="$(tr -d ' \r\n' < RELEASE_VERSION)"
+          [ -n "$V" ] || { echo "no version"; exit 1; }
           echo "VER=$V" >> "$GITHUB_ENV"
           echo "INSTALLER_SHA=$(git -C installer rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
