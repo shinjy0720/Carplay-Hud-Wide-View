@@ -6,7 +6,7 @@ BMW / MINI NBT Evo의 HUD에 CarPlay 길안내를 **한국 내비 스타일 한 
 
 ![상황별 화면](docs/images/scenarios.png)
 
-> 상태: **PC 렌더러와 규칙 정리 완료, 실차 미검증.** 교차로 뷰 칸에 비트맵을 넣는 경로 자체는 업스트림이 MINI F54(ID5, HMI 1703)에서 지도 영상으로 확인했습니다. 우리 그림으로는 아직 차에서 띄워 보지 않았습니다.
+> 상태: **헤드유닛용 첫 시험판(0.1.0-beta.1) 빌드, 실차 미검증.** 교차로 뷰 칸에 비트맵을 넣는 경로 자체는 업스트림이 MINI F54(ID5, HMI 1703)에서 지도 영상으로 확인했습니다. 우리 그림으로는 아직 차에서 띄워 보지 않았습니다.
 
 ## 원리
 
@@ -92,10 +92,20 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 - 화살표는 경로 외곽선 하나로 그린 **한 덩어리 도형**입니다.
 - 비교 자료: [글꼴](docs/images/font_candidates.png) · [선명도](docs/images/sharp_compare.png) · [숫자 굵기](docs/images/digits_compare.png)
 
+## 헤드유닛 코드 (`device/`)
+
+| 파일 | 내용 |
+|---|---|
+| `device/gen_assets.py` | 글자(Pretendard, KS X 1001 한글 2,350자 × 4크기 + 영숫자)와 도형(화살표, 차로, 표지)을 2비트 마스크로 미리 그려 `wideview_assets.h` 생성 (약 525KB) |
+| `device/wideview.h` | 헤드유닛 렌더러(PC 렌더러와 같은 규칙) + C05 압축 + 교차로 뷰 전송. 부동소수점·변수 나눗셈 없음 |
+| `device/hud_wide.py` | MINI용 커스텀 소스에 붙이는 패치: `showRound` → `wideRound`, `drawClear` → frame 1 복귀 |
+| `device/build_release.py` | MINI-Custom-App-Installer의 빌드 단계를 그대로 돌리고, 컴파일 직전에 `hud_wide.py`만 끼움 |
+| `.github/workflows/release.yml` | 태그 `v<버전>`을 올리면 빌드해서 릴리스(`mini-hud-payload-V<버전>.zip` + `SHA256SUMS.txt`) 발행 |
+
 ## 다음 단계
 
 1. 실차 확인 1~5
-2. 렌더러를 헤드유닛용(QNX, freestanding C++)으로 옮기기. 글꼴은 크기별로 미리 그린 비트맵 글꼴로 넣기
+2. 그려지는 과정 숨기기(0x14에 그린 뒤 바꾸기), MOST High 전송
 3. 거리 카운트다운: 차 속도 보간 + 전송 상한 + 더블 버퍼
 4. 같은 회전 안에서 이름 글자 크기 고정(앱이 방면을 몇 초마다 바꿔 보내도 글씨가 커졌다 작아졌다 하지 않게)
 

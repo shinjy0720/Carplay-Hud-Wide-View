@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Pictures and glyphs for the head unit's Wide View renderer -> wideview_assets.h (generated; do not edit).
+
+    python3 device/gen_assets.py [out.h]      (needs fonts/ from tools/fetch_fonts.sh and Pillow)
+
+Everything is a 2-bit coverage mask (0..3), rows packed 4 pixels a byte, high bits first. The head unit only blends masks
+in a colour: no font engine, no floating point there. Shapes are drawn 4x and reduced (smooth edges); text is drawn at its real
+size with the font's hinting and its edge ramp steepened (sharp), as the PC renderer does (renderer/hudrender.py).
+"""
+import math
+import os
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..')
+sys.path.insert(0, os.path.join(ROOT, 'renderer'))
+import hudrender as R  # noqa: E402
+
+K = 4
+TXT, NUM = R.TXT, R.NUM
+
+# ---------------------------------------------------------------- character sets and sizes
+HANGUL = [bytes([a, b]).decode('euc-kr') for a in range(0xB0, 0xC9) for b in range(0xA1, 0xFF)]  # KS X 1001: 2350
+ASCII = [chr(c) for c in range(0x20, 0x7F)]
+EXTRA = ['…', '·', '→', '‧']
+NAME_SIZES = (18, 16, 14, 12)          # names (Hangul): fit order
+UNIT_SIZES = (15, 14, 12, 10, 9)       # units and small Latin only
+NUM_SIZES = (26, 24, 17, 15, 14, 11)   # digits (ExtraBold)
+LABELS = [  # fixed texts drawn whole: (id, text, size)
+    ('ETA', '도착시간', 12), ('REM', '남은거리', 12), ('SECAVG', '구간 평균', 9), ('SECREM', '남은', 10),
+    ('ARRIVED', '목적지에 도착합니다', 16), ('KMH', 'km/h', 9),
+]
+
+
+def sharp(v, hard):
+    lo, hi = (80, 150) if hard else (60, 170)
+    return 0 if v < lo else 255 if v > hi else (v - lo) * 255 // (hi - lo)
+
+
+def q2(v):  # 0..255 -> 0..3
+    return 0 if v < 43 else 1 if v < 128 else 2 if v < 213 else 3
+
+
+def pack(levels, w, h):
+    out = bytearray()
+    for y in range(h):
+        row = levels[y * w:(y + 1) * w]
+        for x in range(0, w, 4):
+            b = 0
+            for k in range(4):
+                b = (b << 2) | (row[x + k] if x + k < w else 0)
+            out.append(b)
+    return bytes(out)
+
+
+def glyph(font_path, size, ch, hard):
+    f = ImageFont.truetype(font_path, size, layout_engine=ImageFont.Layout.BASIC)
+    adv = f.getlength(ch)
+    box = f.getbbox(ch, anchor='ls')  # relative to the baseline origin
+    if not box or box[2] <= box[0] or box[3] <= box[1]:
+        return dict(w=0, h=0, bx=0, by=0, adv=int(round(adv)), lv=[])
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    m = Image.new('L', (w, h))
+    ImageDraw.Draw(m).text((-x0, -y0), ch, font=f, fill=255, anchor='ls')
+    lv = [q2(sharp(v, hard)) for v in m.getdata()]
+    return dict(w=w, h=h, bx=x0, by=y0, adv=int(round(adv)), lv=lv)
+
+
+# ---------------------------------------------------------------- shapes (drawn 4x, reduced)
+def shape(w, h, draw):
+    big = Image.new('L', (w * K, h * K))
+    d = ImageDraw.Draw(big)
+    draw(d)
+    m = big.resize((w, h), Image.LANCZOS)
+    return [q2(v) for v in m.getdata()]
+
+
+def arrow_mask(kind, w, h, small):
+    def dr(d):
+        R_d = _Shim(d)
+        if kind == 'arrive':
+            R.dest_mark(R_d, 0, 0, w, h)
+        elif small:
+            R.arrow(R_d, R.turn_path(kind, 0, 0, w, h), w * 0.28, w * 0.34, w * 0.36, 255)
+        else:
+            R.arrow(R_d, R.turn_path(kind, 0, 0, w, h), w * 0.24, w * 0.3, w * 0.32, 255)
+    return shape(w, h, dr)
+
+
+class _Shim:  # hudrender draws with RGB colours on an RGB canvas; here 255 on an L canvas
+    def __init__(self, d):
+        self.d = d
+
+    def polygon(self, pts, fill=None):
+        self.d.polygon(pts, fill=255)
+
+    def line(self, pts, fill=None, width=1):
+        self.d.line(pts, fill=255, width=width)
+
+    def ellipse(self, box, fill=None):
+        self.d.ellipse(box, fill=0 if fill == (0, 0, 0) else 255)
+
+    def rectangle(self, box, fill=None):
+        self.d.rectangle(box, fill=255)
+
+
+def lane_mask(dirs, lw, lh):
+    def dr(d):
+        s = _Shim(d)
+        cx, y0, y1 = lw / 2, 0, lh
+        for dir_ in dirs:
+            if dir_ == 'straight':
+                pts = [(cx, y1), (cx, y0)]
+            else:
+                sg = 1 if dir_ == 'right' else -1
+                pts = R.rpath([(cx, y1), (cx, y0 + 16), (cx + sg * lw * 0.42, y0 + 7)], 4)
+            R.arrow(s, pts, 4, 4.5, 6, 255)
+    return shape(lw, lh, dr)
+
+
+def ring_mask(r, filled):
+    n = 2 * r
+
+    def dr(d):
+        d.ellipse([0, 0, n * K - 1, n * K - 1], fill=255)
+        if not filled:
+            ri = r - 3.5
+            d.ellipse([(r - ri) * K, (r - ri) * K, (r + ri) * K, (r + ri) * K], fill=0)
+    return shape(n, n, dr)
+
+
+def label_mask(text, size):
+    f = ImageFont.truetype(TXT, size, layout_engine=ImageFont.Layout.BASIC)
+    x0, y0, x1, y1 = f.getbbox(text, anchor='ls')
+    w, h = x1 - x0, y1 - y0
+    m = Image.new('L', (w, h))
+    ImageDraw.Draw(m).text((-x0, -y0), text, font=f, fill=255, anchor='ls')
+    return dict(w=w, h=h, bx=x0, by=y0, lv=[q2(sharp(v, False)) for v in m.getdata()])
+
+
+KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive']
+LANE_DIRS = [('left',), ('straight',), ('right',), ('left', 'straight'), ('straight', 'right'), ('left', 'right'),
+             ('left', 'straight', 'right')]
+LANE_X0, LANE_X1, LANE_Y0, LANE_Y1 = 158, 246, 8, 46
+
+
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'wideview_assets.h')
+    # slight turns for the PC renderer's turn_path: reuse 'right'/'left' with a shorter bend
+    R.turn_path = _turn_path_ext(R.turn_path)
+    data = bytearray()
+    lines = []
+
+    def add(levels, w, h):
+        off = len(data)
+        data.extend(pack(levels, w, h))
+        return off
+
+    # fonts
+    fonts = []  # (name, path, size, chars, hard)
+    for s in NAME_SIZES:
+        fonts.append(('T%d' % s, TXT, s, ASCII + EXTRA + HANGUL, False))
+    for s in UNIT_SIZES:
+        if s not in NAME_SIZES:
+            fonts.append(('T%d' % s, TXT, s, ASCII + EXTRA, False))
+    for s in NUM_SIZES:
+        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- '], True))
+    font_rows = []
+    for name, path, size, chars, hard in fonts:
+        gl = []
+        for ch in sorted(set(chars), key=ord):
+            g = glyph(path, size, ch, hard)
+            off = add(g['lv'], g['w'], g['h']) if g['w'] else 0
+            gl.append((ord(ch), g['w'], g['h'], g['bx'], g['by'], g['adv'], off))
+        lines.append('static const WvGlyph kWvG_%s[] = {' % name)
+        for cp, w, h, bx, by, adv, off in gl:
+            lines.append('  {0x%x, %d, %d, %d, %d, %d, %d},' % (cp, w, h, bx, by, adv, off))
+        lines.append('};')
+        font_rows.append((name, size, len(gl)))
+    lines.append('static const WvFont kWvFonts[] = {')
+    for name, size, n in font_rows:
+        lines.append('  {%d, %d, %d, kWvG_%s},' % (1 if name[0] == 'N' else 0, size, n, name))
+    lines.append('};')
+    lines.append('const unsigned kWvFontN = %d;' % len(font_rows))
+
+    # masks
+    masks = []
+
+    def mask(mid, levels, w, h, bx=0, by=0):
+        masks.append((mid, w, h, bx, by, add(levels, w, h)))
+
+    for i, k in enumerate(KINDS):
+        mask('BIG_%s' % k.upper(), arrow_mask(k, 46, 72, False), 46, 72)
+        mask('CAM_%s' % k.upper(), arrow_mask(k, 44, 52, False), 44, 52)
+        mask('SMALL_%s' % k.upper(), arrow_mask(k, 18, 22, True), 18, 22)
+    lh = LANE_Y1 - LANE_Y0
+    for n in range(1, 9):
+        lw = int((LANE_X1 - LANE_X0) / n)
+        for dirs in LANE_DIRS:
+            mask('LANE%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
+    mask('RING', ring_mask(13, False), 26, 26)
+    mask('DISC', ring_mask(13, True), 26, 26)
+
+    def inner(d):  # the sign's white face: radius 9.5 inside the 13 px disc (hudrender.camera_sign)
+        d.ellipse([0.5 * K, 0.5 * K, 19.5 * K, 19.5 * K], fill=255)
+    mask('FACE', shape(20, 20, inner), 20, 20)
+    for lid, text, size in LABELS:
+        lm = label_mask(text, size)
+        mask('L_' + lid, lm['lv'], lm['w'], lm['h'], lm['bx'], lm['by'])
+    lines.append('enum WvMaskId {')
+    for i, m in enumerate(masks):
+        lines.append('  kWv_%s = %d,' % (m[0], i))
+    lines.append('  kWvMaskN = %d' % len(masks))
+    lines.append('};')
+    lines.append('static const WvMask kWvMasks[] = {')
+    for mid, w, h, bx, by, off in masks:
+        lines.append('  {%d, %d, %d, %d, %d},  // %s' % (w, h, bx, by, off, mid))
+    lines.append('};')
+
+    head = ['// Generated by device/gen_assets.py (CarPlay HUD Wide View). Do not edit.',
+            '// Glyphs: Pretendard (SIL Open Font License 1.1), rendered. Shapes: our own.',
+            '#pragma once',
+            'struct WvGlyph { unsigned cp; unsigned char w, h; signed char bx, by; unsigned char adv; unsigned off; };',
+            'struct WvFont { unsigned char num, size; unsigned short n; const WvGlyph *g; };',
+            'struct WvMask { unsigned short w, h; short bx, by; unsigned off; };',
+            'static const unsigned char kWvData[%d] = {' % len(data)]
+    body = []
+    for i in range(0, len(data), 32):
+        body.append('  ' + ','.join(str(b) for b in data[i:i + 32]) + ',')
+    with open(out, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(head + body + ['};'] + lines) + '\n')
+    print('%s: %d bytes of masks, %d fonts, %d masks' % (os.path.relpath(out), len(data), len(font_rows), len(masks)))
+
+
+def _turn_path_ext(orig):
+    def tp(kind, x, y, w, h):
+        if kind in ('slight_left', 'slight_right'):
+            dx = 1 if kind == 'slight_right' else -1
+            cx = x + w * (0.38 if dx > 0 else 0.62)
+            return R.rpath([(cx, y + h), (cx, y + h * 0.5), (cx + dx * w * 0.5, y + h * 0.06)], w * 0.25)
+        return orig(kind, x, y, w, h)
+    return tp
+
+
+if __name__ == '__main__':
+    main()

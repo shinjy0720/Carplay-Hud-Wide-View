@@ -31,12 +31,15 @@ MINI용 커스텀과 **같은 payload 포맷**을 씁니다. 그래야 앱의 �
 
 HUD 모드는 HMI 코드(HmiMain3D)를 건드리지 않아서 ID5/ID6, 아날로그/디지털 계기판 구분 없이 설치되고, 앱의 **되돌리기(제거)**로 원래대로 돌아갑니다. 설치 스크립트가 `BACKUP/`에 백업을 남깁니다. 다른 소스(MINI용 커스텀)로 다시 설치하면 지금의 폴리곤 HUD로 돌아갑니다.
 
-## 릴리스를 만들려면
+## 릴리스 만들기
 
-1. 렌더러를 헤드유닛 코드로 옮기기: 이 레포의 PC 렌더러 규칙을 HUD 플러그인 안의 C++(freestanding, `__aeabi_*` 금지)로 옮깁니다. 글꼴은 크기별 비트맵 글꼴 표로 넣습니다.
-2. 빌드: MINI용 커스텀과 같은 패치 체인(업스트림 소스 + `patch/hud_*.py`)에 Wide View 패치를 더해 빌드합니다.
-3. 안전장치: frame 3을 켰다가 끝날 때나 오류가 나면 반드시 frame 1로 되돌리고, 클러스터가 ErrorAck를 주면 그 세션은 폴리곤 그림으로 돌아갑니다.
-4. 위 형식으로 zip과 SHA256SUMS를 만들어 이 레포의 릴리스에 올립니다.
+`release-notes/v<버전>.md`를 쓰고 태그 `v<버전>`을 올리면 `.github/workflows/release.yml`이 빌드해서 발행합니다.
+
+1. MINI-Custom-App-Installer를 받아 그 `build-hud-release.yml` 단계를 순서대로 실행(`device/build_release.py`)
+2. 컴파일 직전에 `device/hud_wide.py`: `showRound` → `wideRound`(교차로 뷰 그림 한 장), `drawClear` → 교차로 뷰 지우고 frame 1 복귀(앞의 프로세스가 띄운 것도), BMW 내비가 안내하면 frame 1 돌려줌
+3. 결과물: `mini-hud-payload-V<버전>.zip` + `SHA256SUMS.txt` (MINI용 커스텀과 같은 형식)
+
+PC에서 같은 빌드: `python3 device/build_release.py <MINI-Custom-App-Installer 체크아웃> <버전>` (clang, ld.lld, zsh, zip, mksh, PyYAML, Pillow, `tools/fetch_fonts.sh`)
 
 ## 실차 시험 순서
 

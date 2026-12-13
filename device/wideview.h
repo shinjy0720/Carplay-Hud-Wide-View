@@ -1,0 +1,649 @@
+// CarPlay HUD Wide View: the whole guidance as ONE 248 x 116 picture in the cluster's junction view (handle 0x13, frame 3).
+// Included into hud.h (namespace hud) by patch/hud_wide.py, before showRound. Freestanding: no libc beyond what hud.h uses,
+// no floating point, no division by a variable (udiv), no static constructors.
+//
+// Only the junction view's own box is drawn (x = 0, 248 x 116): never the "full HUD" offset (x = -158).
+// The picture data is C05 (format 0x83, 16-bit run length) as st1ng/nbtevo-carplay-advanced 2.0.0-beta.9's c05code.h
+// (PolyForm Noncommercial 1.0.0) codes it, and the calls are that release's: 220 (clear 0x13), C05 in 438-byte segments,
+// then 204 0x01 off, 0x10 on, 0x13 on, 20E 0x14 -> 0x13 (the junction view shown); at the end 0x13 off, 0x10 off, 0x01 on.
+// Layout rules: renderer/hudrender.py and docs/RULES.md of the Wide View repository (the PC reference of this file).
+#include "wideview_assets.h"
+
+namespace wv {
+
+enum { W = 248, H = 116, kSeg = 438, kHandle = 0x13 };
+
+u16 g_px[W * H];
+u8 g_c05[65536];
+
+inline u16 rgb(u32 r, u32 g, u32 b) { return (u16)(0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)); }
+const u16 kBlack = 0x8000;
+inline u16 cWhite() { return rgb(250, 250, 250); }
+inline u16 cGreen() { return rgb(110, 235, 40); }
+inline u16 cRed() { return rgb(235, 35, 35); }
+inline u16 cDark() { return rgb(15, 15, 15); }
+inline u16 cBarBg() { return rgb(70, 70, 70); }
+
+inline u16 mix(u16 d, u16 c, u32 a) {
+  if (a >= 3)
+    return c;
+  if (!a)
+    return d;
+  u32 dr = (d >> 10) & 31, dg = (d >> 5) & 31, db = d & 31, cr = (c >> 10) & 31, cg = (c >> 5) & 31, cb = c & 31;
+  u32 r = (dr * (3 - a) + cr * a + 1) / 3, g = (dg * (3 - a) + cg * a + 1) / 3, b = (db * (3 - a) + cb * a + 1) / 3;
+  return (u16)(0x8000u | (r << 10) | (g << 5) | b);
+}
+
+void clear() {
+  for (u32 i = 0; i < (u32)(W * H); i++)
+    g_px[i] = kBlack;
+}
+void rect(int x0, int y0, int x1, int y1, u16 c) {  // inclusive
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 >= W) x1 = W - 1;
+  if (y1 >= H) y1 = H - 1;
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++)
+      g_px[y * W + x] = c;
+}
+// a 2-bit mask (rows packed 4 pixels a byte, high bits first) at x, y in colour c
+void blitBits(const u8 *bits, int w, int h, int x, int y, u16 c) {
+  int rowBytes = (w + 3) >> 2;
+  for (int j = 0; j < h; j++) {
+    int py = y + j;
+    if (py < 0 || py >= H)
+      continue;
+    const u8 *row = bits + j * rowBytes;
+    for (int i = 0; i < w; i++) {
+      int px = x + i;
+      if (px < 0 || px >= W)
+        continue;
+      u32 a = (row[i >> 2] >> (6 - 2 * (i & 3))) & 3;
+      if (a)
+        g_px[py * W + px] = mix(g_px[py * W + px], c, a);
+    }
+  }
+}
+void mask(int id, int x, int y, u16 c) {
+  if (id < 0 || id >= kWvMaskN)
+    return;
+  const WvMask &m = kWvMasks[id];
+  blitBits(kWvData + m.off, m.w, m.h, x + m.bx, y + m.by, c);
+}
+int maskW(int id) { return id >= 0 && id < kWvMaskN ? kWvMasks[id].w : 0; }
+
+// ---- text
+const WvFont *font(bool num, u32 size) {
+  for (u32 i = 0; i < kWvFontN; i++)
+    if ((kWvFonts[i].num != 0) == num && kWvFonts[i].size == size)
+      return &kWvFonts[i];
+  return 0;
+}
+const WvGlyph *glyph(const WvFont *f, u32 cp) {
+  if (!f)
+    return 0;
+  int lo = 0, hi = (int)f->n - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) >> 1;
+    u32 v = f->g[mid].cp;
+    if (v == cp)
+      return &f->g[mid];
+    if (v < cp)
+      lo = mid + 1;
+    else
+      hi = mid - 1;
+  }
+  return 0;
+}
+// next code point of UTF-8 text (0 at the end)
+u32 nextCp(const char *&s) {
+  const u8 *p = (const u8 *)s;
+  if (!*p)
+    return 0;
+  u32 c = *p++;
+  if (c >= 0xF0 && p[0] && p[1] && p[2]) {
+    c = ((c & 7) << 18) | ((p[0] & 63) << 12) | ((p[1] & 63) << 6) | (p[2] & 63);
+    p += 3;
+  } else if (c >= 0xE0 && p[0] && p[1]) {
+    c = ((c & 15) << 12) | ((p[0] & 63) << 6) | (p[1] & 63);
+    p += 2;
+  } else if (c >= 0xC0 && p[0]) {
+    c = ((c & 31) << 6) | (p[0] & 63);
+    p += 1;
+  } else if (c >= 0x80) {
+    c = '?';
+  }
+  s = (const char *)p;
+  return c;
+}
+int textW(const WvFont *f, const char *s) {
+  int w = 0;
+  for (u32 cp; (cp = nextCp(s));) {
+    const WvGlyph *g = glyph(f, cp);
+    w += g ? g->adv : (f ? (int)f->size >> 1 : 0);
+  }
+  return w;
+}
+// align: 0 left, 1 centre, 2 right of x; y = baseline. Returns the end x.
+int text(const WvFont *f, int x, int y, const char *s, u16 c, int align = 0) {
+  if (!f)
+    return x;
+  if (align) {
+    int w = textW(f, s);
+    x -= align == 1 ? (w >> 1) : w;
+  }
+  for (u32 cp; (cp = nextCp(s));) {
+    const WvGlyph *g = glyph(f, cp);
+    if (!g) {
+      x += f->size >> 1;
+      continue;
+    }
+    if (g->w)
+      blitBits(kWvData + g->off, g->w, g->h, x + g->bx, y + g->by, c);
+    x += g->adv;
+  }
+  return x;
+}
+
+// ---- small string helpers (no libc)
+u32 slen(const char *s) {
+  u32 n = 0;
+  while (s[n])
+    n++;
+  return n;
+}
+void scopy(char *d, u32 cap, const char *s, u32 n = ~0u) {
+  u32 i = 0;
+  for (; i + 1 < cap && s[i] && i < n; i++)
+    d[i] = s[i];
+  d[i] = 0;
+}
+void scat(char *d, u32 cap, const char *s) {
+  u32 n = slen(d);
+  scopy(d + n, cap > n ? cap - n : 0, s);
+}
+void utoa(char *d, u32 cap, u32 v) {
+  char t[12];
+  int n = 0;
+  do {
+    t[n++] = (char)('0' + v % 10);  // constant divisions only
+    v /= 10;
+  } while (v && n < 11);
+  u32 i = 0;
+  while (n && i + 1 < cap)
+    d[i++] = t[--n];
+  d[i] = 0;
+}
+bool endsWith(const char *s, const char *e) {
+  u32 a = slen(s), b = slen(e);
+  if (b > a)
+    return false;
+  for (u32 i = 0; i < b; i++)
+    if (s[a - b + i] != e[i])
+      return false;
+  return true;
+}
+
+// a distance in metres -> number and unit ("923" "m", "1.2" "km")
+void fmtDist(u32 m, char *num, u32 cap, const char **unit) {
+  if (m < 1000) {
+    utoa(num, cap, m);
+    *unit = "m";
+    return;
+  }
+  u32 t = (m + 50) / 100;  // tenths of a km
+  char a[12];
+  utoa(a, sizeof a, t / 10);
+  scopy(num, cap, a);
+  scat(num, cap, ".");
+  char b[2] = { (char)('0' + t % 10), 0 };
+  scat(num, cap, b);
+  *unit = "km";
+}
+// number (NUM font) then its unit (text font) right after it; returns the end x
+int dist(int x, int y, const char *num, const char *unit, u32 nsz, u32 usz, u16 c) {
+  int e = text(font(true, nsz), x, y, num, c);
+  e += 1;
+  return text(font(false, usz), e, y, unit, c);
+}
+int distW(const char *num, const char *unit, u32 nsz, u32 usz) {
+  return textW(font(true, nsz), num) + 1 + textW(font(false, usz), unit);
+}
+
+// ---- names (docs/LOG_FINDINGS.md, renderer/names.py)
+bool isDistance(const char *s) {  // "325m", "1.5km", " 14 m": not a name
+  while (*s == ' ')
+    s++;
+  if (*s < '0' || *s > '9')
+    return false;
+  while ((*s >= '0' && *s <= '9') || *s == '.' || *s == ',')
+    s++;
+  while (*s == ' ')
+    s++;
+  const char *u[] = { "km", "m", "mi", "ft", "yd" };
+  for (u32 i = 0; i < 5; i++) {
+    u32 n = slen(u[i]), k = 0;
+    while (k < n && (s[k] | 0x20) == u[i][k])
+      k++;
+    if (k == n) {
+      const char *r = s + n;
+      while (*r == ' ')
+        r++;
+      if (!*r)
+        return true;
+    }
+  }
+  return false;
+}
+// "A, B 방면" -> "A 방면"
+void firstDirection(const char *s, char *out, u32 cap) {
+  u32 i = 0;
+  while (s[i] && s[i] != ',')
+    i++;
+  if (!s[i]) {
+    scopy(out, cap, s);
+    return;
+  }
+  while (i && s[i - 1] == ' ')
+    i--;
+  scopy(out, cap, s, i);
+  if (endsWith(s, "방면"))
+    scat(out, cap, " 방면");
+}
+// the largest size that fits (sizes high to low): the whole name down to fullMin, then the first direction, then '…'
+u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap) {
+  for (u32 i = 0; i < ns; i++)
+    if (sizes[i] >= fullMin && textW(font(false, sizes[i]), name) <= maxw) {
+      scopy(out, cap, name);
+      return sizes[i];
+    }
+  char first[160];
+  firstDirection(name, first, sizeof first);
+  for (u32 i = 0; i < ns; i++)
+    if (textW(font(false, sizes[i]), first) <= maxw) {
+      scopy(out, cap, first);
+      return sizes[i];
+    }
+  u32 s = sizes[ns - 1];
+  const WvFont *f = font(false, s);
+  scopy(out, cap, first);
+  for (u32 n = slen(out); n; n = slen(out)) {  // cut whole code points until it fits with the ellipsis
+    char t[180];
+    scopy(t, sizeof t, out);
+    scat(t, sizeof t, "…");
+    if (textW(f, t) <= maxw) {
+      scopy(out, cap, t);
+      return s;
+    }
+    u32 k = n - 1;
+    while (k && ((u8)out[k] & 0xC0) == 0x80)
+      k--;
+    out[k] = 0;
+  }
+  scopy(out, cap, "…");
+  return s;
+}
+
+// ---- maneuvers
+enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive };
+bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
+int kindOf(u32 type, int angle, u32 side) {
+  bool lht = side == 1;
+  switch (type) {
+  case 1: case 20: case 47: return kLeft;
+  case 2: case 21: case 48: return kRight;
+  case 49: case 13: case 22: case 52: return kSlightLeft;
+  case 50: case 14: case 23: case 53: return kSlightRight;
+  case 4: case 18: case 19: case 26: return kUturn;
+  case 8: return angle < 0 ? kSlightLeft : angle > 0 ? kSlightRight : (lht ? kSlightLeft : kSlightRight);
+  case 9: return angle < 0 ? kSlightLeft : angle > 0 ? kSlightRight : kStraight;
+  default: break;
+  }
+  if (isArrival(type))
+    return kArrive;
+  if (type == 6 || type == 7 || (type >= 28 && type <= 46)) {
+    int a = angle < 0 ? -angle : angle;
+    if (a <= 20) return kStraight;
+    if (a >= 160) return kUturn;
+    if (a <= 65) return angle < 0 ? kSlightLeft : kSlightRight;
+    return angle < 0 ? kLeft : kRight;
+  }
+  return kStraight;
+}
+int bigMask(int k, bool cam) {
+  static const int big[] = { kWv_BIG_STRAIGHT, kWv_BIG_LEFT, kWv_BIG_RIGHT, kWv_BIG_SLIGHT_LEFT, kWv_BIG_SLIGHT_RIGHT,
+                             kWv_BIG_UTURN, kWv_BIG_ARRIVE };
+  static const int camm[] = { kWv_CAM_STRAIGHT, kWv_CAM_LEFT, kWv_CAM_RIGHT, kWv_CAM_SLIGHT_LEFT, kWv_CAM_SLIGHT_RIGHT,
+                              kWv_CAM_UTURN, kWv_CAM_ARRIVE };
+  return cam ? camm[k] : big[k];
+}
+int smallMask(int k) {
+  static const int sm[] = { kWv_SMALL_STRAIGHT, kWv_SMALL_LEFT, kWv_SMALL_RIGHT, kWv_SMALL_SLIGHT_LEFT,
+                            kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE };
+  return sm[k];
+}
+// lanes: n 1..8, dirs bits L 1, S 2, R 4
+int laneMask(u32 n, u32 bits) {
+  static const int combo[8] = { -1, 0, 1, 3, 2, 5, 4, 6 };  // bits -> LANE_DIRS order (L, S, R, LS, SR, LR, LSR)
+  if (n < 1 || n > 8 || !bits || bits > 7)
+    return -1;
+  return kWv_LANE1_L + (int)(n - 1) * 7 + combo[bits];
+}
+
+// ---- the state that makes one picture
+struct View {
+  int kind;
+  char dNum[12];
+  const char *dUnit;
+  char name[160];
+  char eta[20], remNum[16], remUnit[8];
+  u32 nl;
+  u8 laneBits[8], laneRec[8];
+  bool cam, camOver;
+  u32 camLimit;
+  char camNum[12];
+  const char *camUnit;
+  bool sec, secOver;
+  u32 secLimit, secAvg, secFrac;  // secFrac 0..96 (the bar's length)
+  char secNum[12];
+  const char *secUnit;
+  bool next;
+  int nKind;
+  char nNum[12];
+  const char *nUnit;
+  char nName[160];
+};
+
+void draw(const View &v) {
+  clear();
+  const u16 white = cWhite();
+  const bool lanes = v.nl > 0;
+  int nameX, nameY, nameW;
+  if (v.cam || v.sec) {
+    mask(bigMask(v.kind, true), 4, 4, white);
+    int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
+    if (v.cam) {
+      mask(kWv_DISC, 59, 9, cRed());
+      if (!v.camOver)
+        mask(kWv_FACE, 62, 12, white);  // the white face, the limit in dark
+      char l[8];
+      utoa(l, sizeof l, v.camLimit);
+      text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
+      dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
+    } else {
+      const u16 c = v.secOver ? cRed() : white;
+      mask(kWv_DISC, 58, 6, cRed());
+      if (!v.secOver)
+        mask(kWv_FACE, 61, 9, white);
+      char l[8];
+      utoa(l, sizeof l, v.secLimit);
+      text(font(true, 11), 71, 24, l, v.secOver ? white : cDark(), 1);
+      mask(kWv_L_SECAVG, 90, 15, white);
+      char a[8];
+      utoa(a, sizeof a, v.secAvg);
+      int ax = text(font(true, 17), 90, 32, a, c) + 2;
+      mask(kWv_L_KMH, ax, 32, c);
+      rect(58, 40, 154, 43, cBarBg());
+      if (v.secFrac)
+        rect(58, 40, 58 + (int)v.secFrac, 43, c);
+      const WvFont *t10 = font(false, 10);  // "남은 3.2km": all in the text font's size 10, right-aligned at 154
+      int w = textW(t10, v.secNum) + 1 + textW(t10, v.secUnit);
+      int e = text(t10, 154 - w, 55, v.secNum, white) + 1;
+      text(t10, e, 55, v.secUnit, white);
+      mask(kWv_L_SECREM, 154 - w - 3 - maskW(kWv_L_SECREM), 55, white);
+    }
+    nameX = end + 6;
+    nameY = 81;
+    nameW = (lanes ? 246 : 154) - nameX;
+  } else {
+    mask(bigMask(v.kind, false), 4, 8, white);
+    dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
+    nameX = 60;
+    nameY = lanes ? 78 : 72;
+    nameW = lanes ? 186 : 94;
+  }
+  if (v.name[0] && nameW > 8) {
+    static const u32 sizes[] = { 18, 16, 14, 12 };
+    char t[180];
+    u32 s = fitName(v.name, nameW, sizes, 4, 14, t, sizeof t);
+    text(font(false, s), nameX, nameY, t, white);
+  }
+  if (lanes) {
+    static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
+    int w = lw[v.nl];
+    for (u32 i = 0; i < v.nl; i++) {
+      int x = 158 + (int)i * w;
+      mask(laneMask(v.nl, v.laneBits[i]), x, 8, v.laneRec[i] ? cGreen() : white);
+      if (i + 1 < v.nl)
+        for (int y = 8; y < 46; y += 6)
+          rect(x + w, y, x + w, y + 2, white);
+    }
+  } else if (v.eta[0] || v.remNum[0]) {
+    const int cx = 202;
+    mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
+    text(font(true, 14), cx, 34, v.eta, white, 1);
+    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 52, white);
+    int w = distW(v.remNum, v.remUnit, 14, 10);
+    dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
+  }
+  rect(0, 87, W - 1, 88, white);
+  if (v.next) {
+    mask(smallMask(v.nKind), 6, 92, white);
+    int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
+    if (v.nName[0]) {
+      static const u32 sizes[] = { 18, 16, 14 };
+      char t[180];
+      u32 s = fitName(v.nName, 246 - (end + 7), sizes, 3, 14, t, sizeof t);
+      text(font(false, s), end + 7, 111, t, white);
+    }
+  } else {
+    mask(smallMask(kArrive), 6, 92, white);
+    mask(kWv_L_ARRIVED, 32, 111, white);
+  }
+}
+
+// ---- C05 (2.0.0-beta.9 c05code.h rle16, unchanged)
+unsigned rle16(unsigned w, unsigned h, const unsigned short *px, unsigned char *out, unsigned cap) {
+  if (w % 4 || w > 800 || h > 480 || cap < 8)
+    return 0;
+  u16 row[800];
+  u32 n = 4;
+  out[0] = (u8)(w >> 8), out[1] = (u8)w, out[2] = (u8)(h >> 8), out[3] = (u8)h;
+  for (u32 j = 0; j < h; j++) {
+    for (u32 i = 0; i < w; i++)
+      row[i] = px[j * w + (i ^ 1)];
+    u32 i = 0;
+    while (i < w) {
+      u32 k = 1;
+      while (i + k < w && row[i + k] == row[i] && k < 128)
+        k++;
+      if (k >= 2) {
+        if (n + 3 > cap)
+          return 0;
+        out[n++] = (u8)(0x80 | (k - 1));
+        out[n++] = (u8)(row[i] >> 8);
+        out[n++] = (u8)row[i];
+        i += k;
+        continue;
+      }
+      k = 1;
+      while (i + k < w && k < 128 && (i + k + 1 >= w || row[i + k] != row[i + k + 1]))
+        k++;
+      if (n + 1 + 2 * k > cap)
+        return 0;
+      out[n++] = (u8)(k - 1);
+      for (u32 q = 0; q < k; q++) {
+        out[n++] = (u8)(row[i + q] >> 8);
+        out[n++] = (u8)row[i + q];
+      }
+      i += k;
+    }
+  }
+  while ((n - 4) % 4) {
+    if (n >= cap)
+      return 0;
+    out[n++] = 0;
+  }
+  for (u32 p = 4; p < n; p += 4) {
+    u8 a = out[p], b = out[p + 1];
+    out[p] = out[p + 3];
+    out[p + 1] = out[p + 2];
+    out[p + 2] = b;
+    out[p + 3] = a;
+  }
+  return n;
+}
+
+}  // namespace wv
+
+// ---- the hooks into hud.h's worker
+char g_wideRoad[96];   // the maneuver's own road / description, kept before composeStreet adds its prefixes (worker)
+bool g_wideShown;      // our junction view is up (frame 3 shown)
+u32 g_wideHash, g_wideCount, g_wideSecMax;
+bool g_wideFailLogged;
+
+// force: also when this process never showed it (drawClear: a route's end, the probe's left-over clear after mm-ipod ended)
+void wideClear(bool force) {  // the cluster's own frame back (beta.9's kHvRestore)
+  if (!g_wideShown && !force)
+    return;
+  bool was = g_wideShown;
+  callH(kRemoveAll, wv::kHandle);
+  callHB(kSetVisibility, wv::kHandle, 0, true);
+  callHB(kSetVisibility, 0x10, 0, true);
+  callHB(kSetVisibility, 0x01, 1, true);
+  g_wideShown = false;
+  g_wideHash = 0;
+  if (was && g_log)
+    g_log("CarPlayMenu: HUD: wide view: junction view cleared, frame 1 back");
+}
+
+u32 wideHashOf(const wv::View &v) {
+  const u8 *p = (const u8 *)&v;
+  u32 h = 2166136261u;
+  for (u32 i = 0; i < sizeof v; i++) {
+    if (i >= (u32)((const u8 *)&v.dUnit - p) && i < (u32)((const u8 *)&v.dUnit - p) + sizeof v.dUnit)
+      continue;
+    h = (h ^ p[i]) * 16777619u;
+  }
+  h = (h ^ (u32)v.dUnit[0]) * 16777619u;
+  return h ? h : 1;
+}
+
+// Draws the guidance of this round as one picture; true = handled (hud.h's own picture is not drawn).
+bool wideRound(const Guide &g) {
+  adasNewPass();  // the ADAS values once this round
+  static wv::View v;
+  for (u32 i = 0; i < sizeof v; i++)
+    ((u8 *)&v)[i] = 0;
+  v.kind = wv::kindOf(g.type, g.angle, g.side);
+  u32 m = g.dist;
+  if (m >= 100 && m < 1000)
+    m = (m + 5) / 10 * 10;  // 10 m steps from 100 m to 1 km (a picture takes about a second to send); exact under 100 m
+  wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
+  if (v.kind == wv::kArrive)
+    wv::scopy(v.name, sizeof v.name, "도착");
+  else if (!wv::isDistance(g_wideRoad))
+    wv::scopy(v.name, sizeof v.name, g_wideRoad);
+  wv::scopy(v.eta, sizeof v.eta, g.etaS);
+  {  // the iPhone's remaining distance "4.3 km": number and unit
+    u32 i = 0;
+    while (g.remS[i] && g.remS[i] != ' ' && (g.remS[i] < 'a' || g.remS[i] > 'z'))
+      i++;
+    wv::scopy(v.remNum, sizeof v.remNum, g.remS, i);
+    while (g.remS[i] == ' ')
+      i++;
+    wv::scopy(v.remUnit, sizeof v.remUnit, g.remS + i);
+  }
+  v.nl = g.nl <= 8 ? g.nl : 0;
+  for (u32 i = 0; i < v.nl; i++) {
+    u32 bits = 0;
+    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
+      int a = g.lanes[i].ang[j];
+      bits |= a < -20 ? 1u : a > 20 ? 4u : 2u;
+    }
+    if (!bits) {
+      v.nl = 0;  // a lane without a way: no lane row
+      break;
+    }
+    v.laneBits[i] = (u8)bits;
+    v.laneRec[i] = g.lanes[i].status >= 1;
+  }
+  AdasView av;
+  if (adasView(av)) {
+    if (av.secActive) {
+      v.sec = true;
+      v.secLimit = (u32)av.secLimit;
+      v.secAvg = av.secAvg > 0 ? (u32)av.secAvg : 0;
+      v.secOver = av.secLimit > 0 && av.secAvg > av.secLimit;
+      if (av.secRemain > g_wideSecMax)
+        g_wideSecMax = av.secRemain;
+      v.secFrac = g_wideSecMax ? (u32)udiv((int)(av.secRemain * 96u), (int)g_wideSecMax) : 0;
+      wv::fmtDist(av.secRemain, v.secNum, sizeof v.secNum, &v.secUnit);
+    } else {
+      g_wideSecMax = 0;
+    }
+    if (av.camFound && av.camDist && !v.sec) {
+      v.cam = true;
+      v.camLimit = (u32)av.camLimit;
+      v.camOver = av.over != 0;
+      wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already in the ADAS view's 50 m steps
+    }
+  }
+  if (g.hasNext) {
+    v.next = true;
+    v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
+    wv::fmtDist(g.nStep, v.nNum, sizeof v.nNum, &v.nUnit);
+    if (v.nKind == wv::kArrive)
+      wv::scopy(v.nName, sizeof v.nName, "도착");
+    else if (!wv::isDistance(g.nRoad))
+      wv::scopy(v.nName, sizeof v.nName, g.nRoad);
+  }
+  u32 h = wideHashOf(v);
+  g_shown = true;
+  g_fresh = false;
+  if (h == g_wideHash && g_wideShown)
+    return true;
+  u32 t0 = nowMs();
+  wv::draw(v);
+  u32 n = wv::rle16(wv::W, wv::H, wv::g_px, wv::g_c05, sizeof wv::g_c05);
+  u32 segs = n ? (n + wv::kSeg - 1) / wv::kSeg : 0;
+  if (!n || segs > 255) {
+    if (!g_wideFailLogged && g_log)
+      g_log("CarPlayMenu: HUD: wide view: picture did not fit the C05 buffer, not sent");
+    g_wideFailLogged = true;
+    return true;
+  }
+  callH(kRemoveAll, wv::kHandle);
+  static u8 msg[10 + wv::kSeg];
+  for (u32 k = 0; k < segs; k++) {
+    u32 at = k * wv::kSeg, len = n - at < (u32)wv::kSeg ? n - at : (u32)wv::kSeg;
+    msg[0] = 0;
+    msg[1] = (u8)wv::kHandle;
+    msg[2] = msg[3] = msg[4] = msg[5] = 0;  // x = 0, y = 0: the junction view's own box, never the full HUD
+    msg[6] = 0x83;
+    msg[7] = (u8)(k + 1);
+    msg[8] = (u8)segs;
+    msg[9] = 0;
+    for (u32 i = 0; i < len; i++)
+      msg[10 + i] = wv::g_c05[at + i];
+    call(0xC05, msg, 10 + len, true);
+  }
+  if (!g_wideShown || ++g_wideCount % 30 == 0) {  // shown with the first picture (and every 30th, as beta.9)
+    callHB(kSetVisibility, 0x01, 0, true);
+    callHB(kSetVisibility, 0x10, 1, true);
+    callHB(kSetVisibility, wv::kHandle, 1, true);
+    switchVis(0x14, wv::kHandle);
+  }
+  bool first = !g_wideShown;
+  g_wideShown = true;
+  g_wideHash = h;
+  u32 took = nowMs() - t0;
+  if ((first || verbose()) && g_log) {
+    char line[160];
+    snprintf(line, sizeof line, "CarPlayMenu: HUD: wide view picture: %u bytes, %u calls, %u ms (maneuver type %u, %u m)", n, segs,
+             took, g.type, g.dist);
+    g_log(line);
+  }
+  return true;
+}

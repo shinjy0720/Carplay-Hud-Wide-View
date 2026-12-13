@@ -3,3 +3,4 @@ __pycache__/
 *.batch
 *.batch.png
 out/
+device/wideview_assets.h

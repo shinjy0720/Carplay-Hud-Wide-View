@@ -1,0 +1,69 @@
+# Wide View payload: the MINI custom plugin's own build (MINI-Custom-App-Installer's build-hud-release.yml steps) with
+# device/hud_wide.py added before the plugin is compiled. A tag v<version> builds it and publishes the release that the
+# installer app lists under "Wide View" (asset mini-hud-payload-V<version>.zip + SHA256SUMS.txt, the MINI custom format).
+name: Wide View release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "version (e.g. 0.1.0-beta.2); the tag is v<version>"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout MINI-Custom-App-Installer (patch chain, upstream source, payload format)
+        uses: actions/checkout@v4
+        with:
+          repository: shinjy0720/MINI-Custom-App-Installer
+          path: installer
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld zsh zip mksh
+          python3 -m pip install --quiet pillow pyyaml
+
+      - name: Version
+        shell: bash
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -n "$V" ] || V="${GITHUB_REF_NAME#v}"
+          echo "VER=$V" >> "$GITHUB_ENV"
+          echo "INSTALLER_SHA=$(git -C installer rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Fonts (Pretendard, OFL)
+        run: tools/fetch_fonts.sh
+
+      - name: Renderer tests
+        run: python3 -m unittest discover -s tests
+
+      - name: Build the payload
+        run: python3 device/build_release.py installer "$VER"
+
+      - name: Notes
+        shell: bash
+        run: |
+          f="release-notes/v${VER}.md"
+          if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
+          printf '\n---\n빌드: MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}
+          name: Wide View V${{ env.VER }}
+          prerelease: ${{ contains(env.VER, '-') }}
+          body_path: NOTES.md
+          files: |
+            installer/out/mini-hud-payload-V${{ env.VER }}.zip
+            installer/out/SHA256SUMS.txt
