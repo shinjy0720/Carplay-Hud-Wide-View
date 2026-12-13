@@ -391,6 +391,7 @@ struct View {
   u32 limVal;
   char road[160];   // no route: "동 · 도로" under the divider
   char drive[12];   // no route: driving time "h:mm" at the right of that row
+  u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
 };
 
 void songRow(const View &v);
@@ -540,6 +541,11 @@ void drawFree(const View &v) {
       mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
     }
   }
+  if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
+    static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
+    int id = cars[v.car - 1];
+    mask(id, (W - maskW(id)) >> 1, 87 - 44, white);
+  }
   rect(0, 87, W - 1, 88, white);  // the divider, always
   if (v.song[0]) {  // a new song: its row for 5 s
     songRow(v);
@@ -617,6 +623,7 @@ char g_wideRoad[96];   // the maneuver's own road / description, kept before com
 bool g_wideShown;      // our junction view is up (frame 3 shown)
 u32 g_wideHash, g_wideCount, g_wideSecMax;
 bool g_wideFailLogged;
+u32 g_wideCarTick;  // rounds since the switch wideview_car was read (every 50th)
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
@@ -865,6 +872,19 @@ bool wideFree() {
     wv::utoa(v.drive, sizeof v.drive, min / 60u);
     m[0] = ':', m[1] = (char)('0' + min % 60u / 10u), m[2] = (char)('0' + min % 10u), m[3] = 0;
     wv::scat(v.drive, sizeof v.drive, m);
+  }
+  {  // the car (switch wideview_car: f56 f55 f57 f54 f60, else none), read every 50th round
+    static u8 car;
+    if (g_wideCarTick++ % 50 == 0) {
+      char w[8];
+      readWord("wideview_car", w, sizeof w);
+      static const char *const names[5] = { "f56", "f55", "f57", "f54", "f60" };
+      car = 0;
+      for (u32 i = 0; i < 5; i++)
+        if (w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2] && !w[3])
+          car = (u8)(i + 1);
+    }
+    v.car = car;
   }
   wideSongFill(v);
   return wideSend(v, false, 0, 0);

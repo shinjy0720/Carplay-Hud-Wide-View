@@ -118,6 +118,18 @@ def note_mask(w, h):
     return shape(w, h, dr)
 
 
+CARS = ['f56', 'f55', 'f57', 'f54', 'f60']  # MINI 3-door, 5-door, convertible, Clubman, Countryman (device/art/cars, the user's line art)
+CAR_H = 44
+
+
+def car_mask(name):
+    """the side view line art at CAR_H px: dark lines turned light, box-averaged down, brightened (thin lines stay visible)."""
+    im = Image.open(os.path.join(HERE, 'art', 'cars', name + '.png')).convert('L')
+    w = round(im.width * CAR_H / im.height)
+    s = Image.eval(im, lambda v: 255 - v).resize((w, CAR_H), Image.BOX)
+    return [q2(min(255, v * 2)) for v in s.getdata()], w
+
+
 def ring_mask(r, filled):
     n = 2 * r
 
@@ -204,6 +216,9 @@ def main():
         for dirs in LANE_DIRS:
             mask('LANE%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
     mask('NOTE', note_mask(18, 22), 18, 22)
+    for c in CARS:
+        lv, w = car_mask(c)
+        mask('CAR_%s' % c.upper(), lv, w, CAR_H)
     mask('RING', ring_mask(13, False), 26, 26)
     mask('DISC', ring_mask(13, True), 26, 26)
 
