@@ -133,7 +133,7 @@ def round_arrow(d, angle, x, y, w, h, small, col):
         pts.append((cx + r * math.sin(phi), cy - r * math.cos(phi)))
     head, hl = w * (0.2 if small else 0.16), w * (0.22 if small else 0.19)
     if angle >= 180:  # all the way round and back down, left of the entry
-        pts.append((cx - r, cy + r + hl + (2 if small else 6)))
+        pts.append((cx - r, min(cy + r + hl + (2 if small else 6), y + h - 1)))  # the tip inside the picture
         head *= 0.8
     else:
         phi = math.radians(a_end)
