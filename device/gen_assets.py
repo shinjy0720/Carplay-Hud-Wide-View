@@ -150,7 +150,8 @@ def label_mask(text, size):
     return dict(w=w, h=h, bx=x0, by=y0, lv=[q2(sharp(v, False)) for v in m.getdata()])
 
 
-KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive'] + ['rb%d' % a for a in R.RB_EXITS]
+KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive'] + ['rb%d' % a for a in R.RB_EXITS] + \
+    ['exitarrow_left', 'exitarrow_right', 'exitroad_left', 'exitroad_right']  # an exit: white arrow + grey road, two masks
 
 
 def kname(k):

@@ -142,6 +142,30 @@ def round_arrow(d, angle, x, y, w, h, small, col):
     arrow(d, pts, sw, head, hl, col)
 
 
+GREY_ROAD = (120, 120, 120)
+
+
+def exit_paths(side, x, y, w, h):
+    """an exit (off-ramp): the main road straight on, grey, the whole height; the exit leaves it from its lower part to one side,
+    white. side +1 right, -1 left. Returns (road centre line, exit centre line)."""
+    cx = x + w * (0.3 if side > 0 else 0.7)
+    road = [(cx, y + h), (cx, y + h * 0.02)]
+    ex = rpath([(cx, y + h * 0.9), (cx, y + h * 0.66), (cx + side * w * 0.52, y + h * 0.16)], w * 0.34)
+    return road, ex
+
+
+def draw_exit(d, side, x, y, w, h, small, col, road_col, part='both'):
+    """the exit first, the grey road over it: the exit comes out of the road"""
+    road, ex = exit_paths(side, x, y, w, h)
+    if part in ('both', 'arrow'):
+        if small:
+            arrow(d, ex, w * 0.26, w * 0.32, w * 0.34, col)
+        else:
+            arrow(d, ex, w * 0.22, w * 0.29, w * 0.31, col)
+    if part in ('both', 'road'):
+        arrow(d, road, w * (0.2 if small else 0.18), w * (0.26 if small else 0.22), w * (0.28 if small else 0.24), road_col)
+
+
 def draw_turn(d, kind, x, y, w, h, small, col=None):
     col = col or WH
     if kind == 'arrive':
@@ -150,6 +174,10 @@ def draw_turn(d, kind, x, y, w, h, small, col=None):
         return uturn_arrow(d, x, y, w, h, small, col)
     if kind.startswith('rb'):
         return round_arrow(d, int(kind[2:]), x, y, w, h, small, col)
+    if kind.startswith('exit'):  # exit_left / exit_right: grey road + white exit; exitroad_* / exitarrow_*: one part (the masks)
+        side = 1 if kind.endswith('right') else -1
+        part = 'road' if kind.startswith('exitroad') else 'arrow' if kind.startswith('exitarrow') else 'both'
+        return draw_exit(d, side, x, y, w, h, small, col, col if part == 'road' else GREY_ROAD, part)
     if small:
         arrow(d, turn_path(kind, x, y, w, h), w * 0.28, w * 0.34, w * 0.36, col)
     else:

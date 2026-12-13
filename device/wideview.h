@@ -313,17 +313,20 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 
 // ---- maneuvers
 // kRound + 0..7: roundabout exits -135, -90, -45, 0, 45, 90, 135, 180 degrees (gen_assets RB_EXITS)
-enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound };
+// kExitLeft / kExitRight: an exit (off-ramp): the white exit arrow and the grey main road (exitMask) under... over it
+enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight };
 bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
 int kindOf(u32 type, int angle, u32 side) {
   bool lht = side == 1;
   switch (type) {
   case 1: case 20: case 47: return kLeft;
   case 2: case 21: case 48: return kRight;
-  case 49: case 13: case 22: case 52: return kSlightLeft;
-  case 50: case 14: case 23: case 53: return kSlightRight;
+  case 49: case 13: case 52: return kSlightLeft;
+  case 50: case 14: case 53: return kSlightRight;
+  case 22: return kExitLeft;   // highway off-ramp left
+  case 23: return kExitRight;  // highway off-ramp right
   case 4: case 18: case 19: case 26: return kUturn;
-  case 8: return angle < 0 ? kSlightLeft : angle > 0 ? kSlightRight : (lht ? kSlightLeft : kSlightRight);
+  case 8: return angle < 0 ? kExitLeft : angle > 0 ? kExitRight : (lht ? kExitLeft : kExitRight);  // off-ramp
   case 9: return angle < 0 ? kSlightLeft : angle > 0 ? kSlightRight : kStraight;
   default: break;
   }
@@ -340,18 +343,30 @@ int kindOf(u32 type, int angle, u32 side) {
 int bigMask(int k, bool cam) {
   static const int big[] = { kWv_BIG_STRAIGHT, kWv_BIG_LEFT, kWv_BIG_RIGHT, kWv_BIG_SLIGHT_LEFT, kWv_BIG_SLIGHT_RIGHT,
                              kWv_BIG_UTURN, kWv_BIG_ARRIVE, kWv_BIG_RBM135, kWv_BIG_RBM90, kWv_BIG_RBM45, kWv_BIG_RB0,
-                             kWv_BIG_RB45, kWv_BIG_RB90, kWv_BIG_RB135, kWv_BIG_RB180 };
+                             kWv_BIG_RB45, kWv_BIG_RB90, kWv_BIG_RB135, kWv_BIG_RB180, kWv_BIG_EXITARROW_LEFT,
+                             kWv_BIG_EXITARROW_RIGHT };
   static const int camm[] = { kWv_CAM_STRAIGHT, kWv_CAM_LEFT, kWv_CAM_RIGHT, kWv_CAM_SLIGHT_LEFT, kWv_CAM_SLIGHT_RIGHT,
                               kWv_CAM_UTURN, kWv_CAM_ARRIVE, kWv_CAM_RBM135, kWv_CAM_RBM90, kWv_CAM_RBM45, kWv_CAM_RB0,
-                              kWv_CAM_RB45, kWv_CAM_RB90, kWv_CAM_RB135, kWv_CAM_RB180 };
+                              kWv_CAM_RB45, kWv_CAM_RB90, kWv_CAM_RB135, kWv_CAM_RB180, kWv_CAM_EXITARROW_LEFT,
+                              kWv_CAM_EXITARROW_RIGHT };
   return cam ? camm[k] : big[k];
 }
 int smallMask(int k) {
   static const int sm[] = { kWv_SMALL_STRAIGHT, kWv_SMALL_LEFT, kWv_SMALL_RIGHT, kWv_SMALL_SLIGHT_LEFT,
                             kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE, kWv_SMALL_RBM135, kWv_SMALL_RBM90,
-                            kWv_SMALL_RBM45, kWv_SMALL_RB0, kWv_SMALL_RB45, kWv_SMALL_RB90, kWv_SMALL_RB135, kWv_SMALL_RB180 };
+                            kWv_SMALL_RBM45, kWv_SMALL_RB0, kWv_SMALL_RB45, kWv_SMALL_RB90, kWv_SMALL_RB135, kWv_SMALL_RB180,
+                            kWv_SMALL_EXITARROW_LEFT, kWv_SMALL_EXITARROW_RIGHT };
   return sm[k];
 }
+// an exit's grey main road (0: big, 1: camera layout, 2: small), -1 for other kinds; drawn over the white exit arrow
+int exitRoad(int k, int size) {
+  if (k != kExitLeft && k != kExitRight)
+    return -1;
+  static const int m[3][2] = { { kWv_BIG_EXITROAD_LEFT, kWv_BIG_EXITROAD_RIGHT }, { kWv_CAM_EXITROAD_LEFT, kWv_CAM_EXITROAD_RIGHT },
+                               { kWv_SMALL_EXITROAD_LEFT, kWv_SMALL_EXITROAD_RIGHT } };
+  return m[size][k == kExitRight];
+}
+inline u16 cRoad() { return rgb(120, 120, 120); }
 // lanes: n 1..8, dirs bits L 1, S 2, R 4, U-turn 8
 int laneMask(u32 n, u32 bits) {
   // bits -> LANE_DIRS order (L, S, R, LS, SR, LR, LSR, U, UL, US, ULS); a U-turn with a right arm drops the right
@@ -411,6 +426,7 @@ void draw(const View &v) {
   int nameX, nameY, nameW;
   if (v.cam || v.sec) {
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
+    mask(exitRoad(v.kind, 1), 4, 4, cRoad());
     int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
@@ -447,6 +463,7 @@ void draw(const View &v) {
     nameW = (lanes ? 246 : 154) - nameX;
   } else {
     mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
+    mask(exitRoad(v.kind, 0), 4, 8, cRoad());
     dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;
@@ -481,6 +498,7 @@ void draw(const View &v) {
     songRow(v);
   } else if (v.next) {
     mask(smallMask(v.nKind), 6, 92, white);
+    mask(exitRoad(v.nKind, 2), 6, 92, cRoad());
     int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
     if (v.nName[0]) {
       static const u32 sizes[] = { 18, 16, 14 };
