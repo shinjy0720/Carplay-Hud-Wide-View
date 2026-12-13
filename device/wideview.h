@@ -386,9 +386,19 @@ struct View {
   char song[200];  // "가수 - 제목" for 5 s after the song changed: drawn in place of the next-turn row
   bool art;        // the song's album art in place of the note
   u8 artRgb[20 * 20 * 3];
+  bool free;       // no route: camera / section top left, the road in the middle, the song below
+  bool lim;        // no route, speeding without a camera: the speed limit sign alone
+  u32 limVal;
+  char road[160];
 };
 
+void songRow(const View &v);
+void drawFree(const View &v);
 void draw(const View &v) {
+  if (v.free) {
+    drawFree(v);
+    return;
+  }
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
@@ -462,17 +472,7 @@ void draw(const View &v) {
   }
   rect(0, 87, W - 1, 88, white);
   if (v.song[0]) {
-    if (v.art)  // album art, 20 x 20, where the note goes
-      for (int y = 0; y < 20; y++)
-        for (int x = 0; x < 20; x++) {
-          const u8 *p = v.artRgb + (y * 20 + x) * 3;
-          g_px[(93 + y) * W + 5 + x] = rgb(p[0], p[1], p[2]);
-        }
-    else
-      mask(kWv_NOTE, 6, 92, white);
-    char t[220];
-    u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
-    text(font(false, s), 32, 111, t, white);
+    songRow(v);
   } else if (v.next) {
     mask(smallMask(v.nKind), 6, 92, white);
     int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
@@ -485,6 +485,69 @@ void draw(const View &v) {
   } else {
     mask(smallMask(kArrive), 6, 92, white);
     mask(kWv_L_ARRIVED, 32, 111, white);
+  }
+}
+
+// the song row under the divider: album art (else the note) and "가수 - 제목"
+void songRow(const View &v) {
+  const u16 white = cWhite();
+  if (v.art)  // album art, 20 x 20, where the note goes
+    for (int y = 0; y < 20; y++)
+      for (int x = 0; x < 20; x++) {
+        const u8 *p = v.artRgb + (y * 20 + x) * 3;
+        g_px[(93 + y) * W + 5 + x] = rgb(p[0], p[1], p[2]);
+      }
+  else
+    mask(kWv_NOTE, 6, 92, white);
+  char t[220];
+  u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
+  text(font(false, s), 32, 111, t, white);
+}
+
+// no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge,
+// the current road in the middle, the song below the divider
+void drawFree(const View &v) {
+  clear();
+  const u16 white = cWhite();
+  if (v.cam || v.sec || v.lim) {
+    u32 lim = v.cam ? v.camLimit : v.sec ? v.secLimit : v.limVal;
+    bool over = v.cam ? v.camOver : v.sec ? v.secOver : true;
+    mask(kWv_DISC, 4, 4, cRed());
+    if (!over)
+      mask(kWv_FACE, 7, 7, white);
+    char l[8];
+    utoa(l, sizeof l, lim);
+    text(font(true, 11), 17, 22, l, over ? white : cDark(), 1);
+    if (v.cam) {
+      dist(36, 25, v.camNum, v.camUnit, 17, 12, over ? cRed() : white);
+    } else if (v.sec) {
+      const u16 c = over ? cRed() : white;
+      mask(kWv_L_SECAVG, 36, 12, white);  // labels: y is the baseline
+      char t[8];
+      utoa(t, sizeof t, v.secAvg);
+      int ax = text(font(true, 17), 36, 31, t, c) + 2;
+      int ke = ax + maskW(kWv_L_KMH);
+      mask(kWv_L_KMH, ax, 31, c);
+      int bx0 = ke + 8, bx1 = W - 4;  // the remaining section: a bar to the right edge
+      rect(bx0, 22, bx1, 26, cBarBg());
+      if (v.secFrac)
+        rect(bx0, 22, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 26, c);
+      const WvFont *t10 = font(false, 10);
+      int w = textW(t10, v.secNum) + 1 + textW(t10, v.secUnit);
+      int e = text(t10, bx1 - w, 16, v.secNum, white) + 1;
+      text(t10, e, 16, v.secUnit, white);
+      mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
+    }
+  }
+  if (v.road[0]) {
+    static const u32 sizes[] = { 18, 16, 14, 12 };
+    char t[180];
+    u32 sz = fitName(v.road, W - 8, sizes, 4, 12, t, sizeof t);
+    text(font(false, sz), 4, 64, t, white);
+  }
+  if (v.song[0]) {
+    rect(0, 87, W - 1, 88, white);
+    songRow(v);
   }
 }
 
@@ -680,44 +743,7 @@ u32 wideHashOf(const wv::View &v) {
 }
 
 // Draws the guidance of this round as one picture; true = handled (hud.h's own picture is not drawn).
-bool wideRound(const Guide &g) {
-  adasNewPass();  // the ADAS values once this round
-  static wv::View v;
-  for (u32 i = 0; i < sizeof v; i++)
-    ((u8 *)&v)[i] = 0;
-  v.kind = wv::kindOf(g.type, g.angle, g.side);
-  u32 m = g.dist;
-  if (m >= 100 && m < 1000)
-    m = (m + 5) / 10 * 10;  // 10 m steps from 100 m to 1 km (a picture takes about a second to send); exact under 100 m
-  wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
-  if (v.kind == wv::kArrive)
-    wv::scopy(v.name, sizeof v.name, "도착");
-  else if (!wv::isDistance(g_wideRoad))
-    wv::scopy(v.name, sizeof v.name, g_wideRoad);
-  wv::scopy(v.eta, sizeof v.eta, g.etaS);
-  {  // the iPhone's remaining distance "4.3 km": number and unit
-    u32 i = 0;
-    while (g.remS[i] && g.remS[i] != ' ' && (g.remS[i] < 'a' || g.remS[i] > 'z'))
-      i++;
-    wv::scopy(v.remNum, sizeof v.remNum, g.remS, i);
-    while (g.remS[i] == ' ')
-      i++;
-    wv::scopy(v.remUnit, sizeof v.remUnit, g.remS + i);
-  }
-  v.nl = g.nl <= 8 ? g.nl : 0;
-  for (u32 i = 0; i < v.nl; i++) {
-    u32 bits = 0;
-    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
-      int a = g.lanes[i].ang[j];
-      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
-    }
-    if (!bits) {
-      v.nl = 0;  // a lane without a way: no lane row
-      break;
-    }
-    v.laneBits[i] = (u8)bits;
-    v.laneRec[i] = g.lanes[i].status >= 1;
-  }
+void wideAdas(wv::View &v, bool freeDrive) {  // the camera / section of this round
   AdasView av;
   if (adasView(av)) {
     if (av.secActive) {
@@ -738,16 +764,13 @@ bool wideRound(const Guide &g) {
       v.camOver = av.over != 0;
       wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already in the ADAS view's 50 m steps
     }
+    if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
+      v.lim = true;
+      v.limVal = (u32)av.curLimit;
+    }
   }
-  if (g.hasNext) {
-    v.next = true;
-    v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
-    wv::fmtDist(g.nStep, v.nNum, sizeof v.nNum, &v.nUnit);
-    if (v.nKind == wv::kArrive)
-      wv::scopy(v.nName, sizeof v.nName, "도착");
-    else if (!wv::isDistance(g.nRoad))
-      wv::scopy(v.nName, sizeof v.nName, g.nRoad);
-  }
+}
+void wideSongFill(wv::View &v) {  // the song line and its album art (5 s after a change)
   u32 songSeq = 0;
   if (const char *song = wideSong(&songSeq)) {
     wv::scopy(v.song, sizeof v.song, song);
@@ -757,9 +780,14 @@ bool wideRound(const Guide &g) {
       for (u32 i = 0; i < sizeof v.artRgb; i++)
         v.artRgb[i] = 0;
   }
+}
+// hash, draw, C05, show: one picture into the junction view (unchanged pictures are not sent again)
+bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
   u32 h = wideHashOf(v);
-  g_shown = true;
-  g_fresh = false;
+  if (guide) {
+    g_shown = true;
+    g_fresh = false;
+  }
   if (h == g_wideHash && g_wideShown)
     return true;
   u32 t0 = nowMs();
@@ -799,9 +827,87 @@ bool wideRound(const Guide &g) {
   u32 took = nowMs() - t0;
   if ((first || verbose()) && g_log) {
     char line[160];
-    snprintf(line, sizeof line, "CarPlayMenu: HUD: wide view picture: %u bytes, %u calls, %u ms (maneuver type %u, %u m)", n, segs,
-             took, g.type, g.dist);
+    snprintf(line, sizeof line, guide ? "CarPlayMenu: HUD: wide view picture: %u bytes, %u calls, %u ms (maneuver type %u, %u m)"
+                                         : "CarPlayMenu: HUD: wide view picture without a route: %u bytes, %u calls, %u ms (%u %u)", n, segs,
+             took, type, dist);
     g_log(line);
   }
   return true;
+}
+extern bool g_adasOnly, g_optAddr;
+// no route: the free-driving picture (instead of hud_offnavi's position screen and its ADAS round)
+bool wideFree() {
+  adasNewPass();
+  static wv::View v;
+  for (u32 i = 0; i < sizeof v; i++)
+    ((u8 *)&v)[i] = 0;
+  v.free = true;
+  wideAdas(v, true);
+  if (g_optAddr) {
+    PosTexts t;
+    u32 seq = 0;
+    if (posSnap(t, seq)) {
+      const char *road = t.n >= 4 ? t.f[3] : "", *dong = t.n >= 3 ? t.f[2] : "";
+      wv::scopy(v.road, sizeof v.road, *road ? road : dong);  // the road, else the district
+    }
+  }
+  wideSongFill(v);
+  if (!v.cam && !v.sec && !v.lim && !v.road[0] && !v.song[0]) {
+    wideClear(false);
+    return true;
+  }
+  return wideSend(v, false, 0, 0);
+}
+bool wideRound(const Guide &g) {
+  if (g_adasOnly)  // hud_offnavi's no-route ADAS round: the free-driving picture instead of a route picture
+    return wideFree();
+  adasNewPass();  // the ADAS values once this round
+  static wv::View v;
+  for (u32 i = 0; i < sizeof v; i++)
+    ((u8 *)&v)[i] = 0;
+  v.kind = wv::kindOf(g.type, g.angle, g.side);
+  u32 m = g.dist;
+  if (m >= 100 && m < 1000)
+    m = (m + 5) / 10 * 10;  // 10 m steps from 100 m to 1 km (a picture takes about a second to send); exact under 100 m
+  wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
+  if (v.kind == wv::kArrive)
+    wv::scopy(v.name, sizeof v.name, "도착");
+  else if (!wv::isDistance(g_wideRoad))
+    wv::scopy(v.name, sizeof v.name, g_wideRoad);
+  wv::scopy(v.eta, sizeof v.eta, g.etaS);
+  {  // the iPhone's remaining distance "4.3 km": number and unit
+    u32 i = 0;
+    while (g.remS[i] && g.remS[i] != ' ' && (g.remS[i] < 'a' || g.remS[i] > 'z'))
+      i++;
+    wv::scopy(v.remNum, sizeof v.remNum, g.remS, i);
+    while (g.remS[i] == ' ')
+      i++;
+    wv::scopy(v.remUnit, sizeof v.remUnit, g.remS + i);
+  }
+  v.nl = g.nl <= 8 ? g.nl : 0;
+  for (u32 i = 0; i < v.nl; i++) {
+    u32 bits = 0;
+    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
+      int a = g.lanes[i].ang[j];
+      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
+    }
+    if (!bits) {
+      v.nl = 0;  // a lane without a way: no lane row
+      break;
+    }
+    v.laneBits[i] = (u8)bits;
+    v.laneRec[i] = g.lanes[i].status >= 1;
+  }
+  wideAdas(v, false);
+  if (g.hasNext) {
+    v.next = true;
+    v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
+    wv::fmtDist(g.nStep, v.nNum, sizeof v.nNum, &v.nUnit);
+    if (v.nKind == wv::kArrive)
+      wv::scopy(v.nName, sizeof v.nName, "도착");
+    else if (!wv::isDistance(g.nRoad))
+      wv::scopy(v.nName, sizeof v.nName, g.nRoad);
+  }
+  wideSongFill(v);
+  return wideSend(v, true, g.type, g.dist);
 }

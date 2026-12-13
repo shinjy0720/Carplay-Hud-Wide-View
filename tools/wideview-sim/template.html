@@ -98,6 +98,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 </div>
 
 <div class="card">
+<h2>경로</h2>
+<div class="row"><label for="free">목적지 없음</label><input id="free" type="checkbox"><span></span></div>
+<div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
+<p class="note">목적지 없이 주행 중이면 카메라·구간단속을 좌측 최상단에, 현재 도로를 가운데에, 노래를 하단에 그립니다. 카메라 없이 과속이면 제한속도 표지만(카메라 카드의 제한속도). 아무것도 없으면 Wide View 칸을 끕니다.</p>
+</div>
+
+<div class="card">
 <h2>현재 안내</h2>
 <div class="row"><label for="type">회전</label><select id="type"></select><span></span></div>
 <div class="row"><label for="angle">출구 각도</label><input id="angle" type="range" min="-180" max="180" step="5" value="0"><output id="angleV"></output></div>
@@ -169,6 +176,9 @@ const PRESETS = {
   '카메라': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
   '유턴': {type:4,dist:240,road:'호수로 방면',nl:4,lanesSet:[{b:9,r:1},{b:11,r:0},{b:2,r:0},{b:2,r:0}],cam:0,sec:0,next:1,nType:4,nStep:650,nRoad:'서부간선로 방면'},
   '회전교차로': {type:6,angle:-90,dist:180,road:'양평로23길 방면',nl:0,cam:0,sec:0,next:1,nType:6,nAngle:90,nStep:400,nRoad:'호수로 방면'},
+  '경로 없음': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0},
+  '경로 없음 카메라': {free:1,curRoad:'호수로',cam:1,over:0,camDist:350,sec:0},
+  '경로 없음 구간단속': {free:1,curRoad:'자유로',cam:0,sec:1,secAvg:86,secRem:3200},
   '카메라 과속': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:1,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
   '구간단속': {type:3,dist:2300,road:'분기 후 합류',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:0,sec:1,secAvg:86,secRem:1100,next:1,nType:2,nStep:5400,nRoad:'의정부, 판교 방면'},
   '긴 이름': {type:2,dist:273,road:'한국지역난방공사, 고양벤처타운 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:100,sec:0,next:1,nType:2,nStep:304,nRoad:'일산병원, 일산동구청 방면'},
@@ -205,12 +215,14 @@ function draw() {
   setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
   const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r ? 2 : 0, l.b));
   const cam = on('cam'), sec = on('sec');
-  ex.set(20, cam || sec ? 1 : 0);
+  ex.set(20, cam || sec || on('over') ? 1 : 0);
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
   ex.set(30, Math.round(performance.now()));
-  const bytes = ex.render(), calls = ex.c05calls();
+  ex.set(32, n('camLim')); setStr(6, $('curRoad').value);
+  const free = on('free');
+  const bytes = free ? ex.renderFree() : ex.render(), calls = ex.c05calls();
   const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
   for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = ((p>>10)&31)*255/31; img.data[i*4+1] = ((p>>5)&31)*255/31; img.data[i*4+2] = (p&31)*255/31; img.data[i*4+3] = 255; }
   let h = 0; for (let i = 0; i < px.length; i += 3) h = (h * 31 + px[i]) | 0;
@@ -255,6 +267,7 @@ function apply(p) {
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   }
   if (!('over' in p)) $('over').checked = false;
+  if (!('free' in p)) $('free').checked = false;
   if (!('rem' in p)) $('rem').value = '4.3 km';
   if (!('angle' in p)) $('angle').value = 0; if (!('nAngle' in p)) $('nAngle').value = 0;
   labels(); lanesUi(); refresh();

@@ -33,6 +33,13 @@ EDITS = [
      "      g_wideRoad[sizeof g_wideRoad - 1] = 0;\n"
      "    }\n"
      "    if (got)\n      composeStreet(g);"),
+    ("    const char *song = songStep();  // MINI: hud_offnavi — 곡이 바뀌면 길 이름 칸에 5초\n    if (!have) {\n",
+     "    const char *song = songStep();  // MINI: hud_offnavi — 곡이 바뀌면 길 이름 칸에 5초\n"
+     "    if (!have && g_enabled) {  // Wide View: no route: the free-driving picture (camera / section, road, song)\n"
+     "      wideFree();\n"
+     "      continue;\n"
+     "    }\n"
+     "    if (!have) {\n"),
     ("      navLogged = true;\n      if (g_shown) {\n",
      "      navLogged = true;\n      if (g_shown) {\n        wideClear();  // Wide View: the frame back to the BMW navigation\n"),
 ]
@@ -127,7 +134,7 @@ def main():
     open(p, 'w', encoding='utf-8').write(s)
     patch(os.path.join(src, 'rghook.c'), RG_EDITS, 'rghook.c')
     patch(os.path.join(src, 'rghud.cpp'), RGHUD_EDITS, 'rghud.cpp')
-    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art')
+    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art, free driving')
 
 
 if __name__ == '__main__':
