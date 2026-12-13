@@ -175,14 +175,18 @@ def lane_paths(dirs, cx, lw, y0, y1):
     u = 'uturn' in dirs
     alone = len(dirs) == 1
     reach = max(5.0, min(lw * (0.62 if alone else 0.46), 17.0 if alone else 15.0))
-    arm_y = y0 + (13 if u else LANE_ARM_Y)
+    has_s = 'straight' in dirs
+    has_arm = 'left' in dirs or 'right' in dirs
+    # tiers from the top: straight's tip; the arms (on top, level with a straight tip, when there is no straight); the U hook
+    arm_y = y0 + (5 if not has_s else 13 if u else LANE_ARM_Y)
+    hook_y = y0 + (25 if has_s and has_arm else 17)
     for dr in dirs:
         if dr == 'straight':
             out.append(([(cx, y1), (cx, y0)], 4, 4.5, 6))
         elif dr in ('left', 'right'):
             s = 1 if dr == 'right' else -1
             sx = cx - s * reach * 0.4 if alone else cx  # a lone turn: stem shifted away so the arm has room
-            out.append((rpath([(sx, y1), (sx, arm_y), (sx + s * reach, arm_y)], 3.5), 4, 5, 6))
+            out.append((rpath([(sx, y1), (sx, arm_y), (sx + s * reach, arm_y)], 4.5), 4, 5, 6))
         elif dr == 'uturn' and alone:
             span = max(6.0, min(lw * 0.36, 11.0))
             sx = cx + span / 2
@@ -190,8 +194,8 @@ def lane_paths(dirs, cx, lw, y0, y1):
             out.append((rpath([(sx, y1), (sx, top), (sx - span, top), (sx - span, y0 + 19)], span / 2), 3.6, 4.2, 5))
         elif dr == 'uturn':  # under the other arrows: a hook off the stem to the left, pointing back down
             span = max(5.0, min(lw * 0.3, 8.0))
-            hy = y0 + 25
-            out.append((rpath([(cx, y1), (cx, hy), (cx - span, hy), (cx - span, y1 - 1)], span / 2), 3.4, 3.8, 4.5))
+            hy = hook_y
+            out.append((rpath([(cx, y1), (cx, hy), (cx - span, hy), (cx - span, min(y1 - 1, hy + 13))], span / 2), 3.4, 3.8, 4.5))
     return out
 
 
