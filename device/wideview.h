@@ -375,12 +375,12 @@ int laneMask(u32 n, u32 bits) {
     return -1;
   return kWv_LANE1_L + (int)(n - 1) * 11 + combo[bits];
 }
-// the camera row (1..8 lanes from x 100, right next to the camera sign)
+// the camera row (4..8 lanes from x 100, right next to the camera sign)
 int laneMaskC(u32 n, u32 bits) {
   static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 1 || n > 8 || !bits || bits > 15)
+  if (n < 4 || n > 8 || !bits || bits > 15)
     return -1;
-  return kWv_LANEC1_L + (int)(n - 1) * 11 + combo[bits];
+  return kWv_LANEC4_L + (int)(n - 4) * 11 + combo[bits];
 }
 // the wide row (4..8 lanes from x 128, no camera)
 int laneMaskW(u32 n, u32 bits) {
@@ -460,7 +460,7 @@ void draw(const View &v) {
       char l[8];
       utoa(l, sizeof l, v.camLimit);
       text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      if (v.nl) {  // with lanes: the camera distance under the sign, the lanes right next to the sign
+      if (v.nl >= 4) {  // 4 lanes and more: the camera distance under the sign, the lanes right next to the sign
         int cw = distW(v.camNum, v.camUnit, 15, 12);
         dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
       } else
@@ -508,9 +508,9 @@ void draw(const View &v) {
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
     static const int lwW[9] = { 0, 0, 0, 0, 29, 23, 19, 16, 14 };  // from x 128 (gen_assets LANE_WIDE_X0)
-    static const int lwC[9] = { 0, 146, 73, 48, 36, 29, 24, 20, 18 };  // from x 100 (gen_assets LANE_CAM_X0)
-    // a camera (its distance under the sign): the row from x 100; no camera, 4 lanes and more, the big distance clear: from x 128
-    const bool camRow = v.cam, wide = !camRow && v.nl >= 4 && !v.sec && distEnd + 6 <= 128;
+    static const int lwC[9] = { 0, 0, 0, 0, 36, 29, 24, 20, 18 };  // from x 100 (gen_assets LANE_CAM_X0)
+    // a camera and 4 lanes or more (its distance under the sign): the row from x 100; no camera, 4 lanes and more, the big distance clear: from x 128
+    const bool camRow = v.cam && v.nl >= 4, wide = !camRow && v.nl >= 4 && !v.sec && distEnd + 6 <= 128;
     int w = camRow ? lwC[v.nl] : wide ? lwW[v.nl] : lw[v.nl], x0 = camRow ? 100 : wide ? 128 : 158;
     for (u32 i = 0; i < v.nl; i++) {
       int x = x0 + (int)i * w;

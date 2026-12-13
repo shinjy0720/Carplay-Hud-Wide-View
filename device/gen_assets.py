@@ -218,7 +218,7 @@ def main():
         lw = int((LANE_X1 - LANE_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANE%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
-    for n in range(1, 9):  # with a camera (its distance under the sign): the row from x LANE_CAM_X0, right next to the sign
+    for n in range(4, 9):  # a camera and 4 lanes or more (its distance under the sign): the row from x LANE_CAM_X0, next to the sign
         lw = int((LANE_X1 - LANE_CAM_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANEC%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
