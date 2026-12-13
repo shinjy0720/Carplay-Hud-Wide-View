@@ -382,12 +382,12 @@ int laneMaskC(u32 n, u32 bits) {
     return -1;
   return kWv_LANEC4_L + (int)(n - 4) * 11 + combo[bits];
 }
-// the row without a camera (1..8 lanes from x 56, right of the arrow)
+// the row without a camera, 5..8 lanes from x 56 (right next to the arrow)
 int laneMaskW(u32 n, u32 bits) {
   static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 1 || n > 8 || !bits || bits > 15)
+  if (n < 5 || n > 8 || !bits || bits > 15)
     return -1;
-  return kWv_LANEF1_L + (int)(n - 1) * 11 + combo[bits];
+  return kWv_LANEF5_L + (int)(n - 5) * 11 + combo[bits];
 }
 
 // ---- the state that makes one picture
@@ -507,15 +507,17 @@ void draw(const View &v) {
   }
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
-    static const int lwF[9] = { 0, 190, 95, 63, 47, 38, 31, 27, 23 };  // no camera: from x 56 (gen_assets LANE_FREE_X0)
+    static const int lwF[9] = { 0, 0, 0, 0, 0, 38, 31, 27, 23 };  // no camera, 5 lanes and more: from x 56 (gen_assets LANE_FREE_X0)
     static const int lwC[9] = { 0, 0, 0, 0, 36, 29, 24, 20, 18 };  // from x 100 (gen_assets LANE_CAM_X0)
-    // no camera: the row from x 56, right of the arrow (the distance went under it); a camera and 4 lanes or more (its distance
-    // under the sign): from x 100; a camera and fewer lanes: from x 158
-    const bool camRow = v.cam && v.nl >= 4, wide = !v.cam;
-    int w = camRow ? lwC[v.nl] : wide ? lwF[v.nl] : lw[v.nl], x0 = camRow ? 100 : wide ? 56 : 158;
+    // the distance went under the arrow. No camera: 5 lanes and more from x 56 (right next to the arrow), fewer in 36 px cells at the
+    // right edge; a camera and 4 lanes or more (its distance under the sign): from x 100; a camera and fewer lanes: from x 158
+    const bool camRow = v.cam && v.nl >= 4, wide = !v.cam && v.nl >= 5, cells = !v.cam && v.nl <= 4;
+    int w = camRow ? lwC[v.nl] : wide ? lwF[v.nl] : cells ? lwC[4] : lw[v.nl];
+    int x0 = camRow ? 100 : wide ? 56 : cells ? 246 - (int)v.nl * w : 158;
     for (u32 i = 0; i < v.nl; i++) {
       int x = x0 + (int)i * w;
-      int id = camRow ? laneMaskC(v.nl, v.laneBits[i]) : wide ? laneMaskW(v.nl, v.laneBits[i]) : laneMask(v.nl, v.laneBits[i]);
+      int id = camRow ? laneMaskC(v.nl, v.laneBits[i]) : wide ? laneMaskW(v.nl, v.laneBits[i])
+             : cells ? laneMaskC(4, v.laneBits[i]) : laneMask(v.nl, v.laneBits[i]);  // cells: the 4-lane camera row's 36 px masks
       mask(id, x, 8, v.laneRec[i] ? cGreen() : white);
       if (i + 1 < v.nl)
         for (int y = 8; y < 46; y += 6)

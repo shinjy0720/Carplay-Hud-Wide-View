@@ -222,7 +222,7 @@ def main():
         lw = int((LANE_X1 - LANE_CAM_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANEC%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
-    for n in range(1, 9):  # no camera: the distance under the arrow, the row from x LANE_FREE_X0
+    for n in range(5, 9):  # no camera, 5 lanes and more: the row from x LANE_FREE_X0, right next to the arrow
         lw = int((LANE_X1 - LANE_FREE_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANEF%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
