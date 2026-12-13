@@ -38,7 +38,8 @@ bool posSnap(PosTexts &t, u32 &seq) { t = g_pos; seq = 1; return g_pos.n != 0; }
 bool g_optAddr = true, g_adasOnly = false;
 volatile u32 g_driveBase;  // hud.h: when driving started (ms)
 bool g_etaOff, g_lanesOff;  // the menu's Arrival time and distance / Lane guidance
-bool readSwitch(const char *, u32 *, u32 *) { return false; }  // the menu's Album art: on
+static bool g_carStill;  // the simulator's "stopped": the menu's Move the car off
+bool readSwitch(const char *n, u32 *, u32 *) { return n[4] == 'c' && n[5] == 'a' && n[6] == 'r' ? g_carStill : false; }  // hud_car_move_off; Album art on
 static char g_carWord[8];  // the switch file wideview_car
 static void cp0(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[i] && i + 1 < cap; i++) d[i] = s[i]; d[i] = 0; }
 void readWord(const char *, char *w, u32 cap) { cp0(w, cap, g_carWord); }
@@ -79,7 +80,7 @@ EXPORT("set") void set_(int id, int v) {
   case 24: g_av.over = v; break; case 25: g_av.secActive = v; break; case 26: g_av.secLimit = v; break; case 27: g_av.secAvg = v; break;
   case 28: g_av.secRemain = (u32)v; break; case 29: g_wideSecMax = (u32)v; break;
   case 30: g_now = (u32)v; break; case 31: g_seq++; break;  // clock (ms); the song changed
-  case 32: g_av.curLimit = v; break; case 33: g_driveBase = g_now - (u32)v * 60000u; break;  // driven for v minutes  // the road's speed limit (no route, speeding without a camera)
+  case 32: g_av.curLimit = v; break; case 33: g_driveBase = g_now - (u32)v * 60000u; break; case 34: g_carStill = v != 0; break;  // driven for v minutes  // the road's speed limit (no route, speeding without a camera)
   }
 }
 // strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km") 4 song title 5 artist 6 current road 7 district (no route) 8 wideview_car

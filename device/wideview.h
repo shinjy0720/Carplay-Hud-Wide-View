@@ -393,6 +393,8 @@ struct View {
   char drive[12];   // no route: driving time "h:mm" at the right of that row
   bool blink;       // within 50 m of a turn: this picture white in 0x13, green in 0x14, shown in turn
   bool green;       // the turn arrow green (the blink's other phase)
+  bool carMove;     // no route: the car drives right to left (carX), else it stands in the middle
+  int carX;
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
 };
 
@@ -546,7 +548,7 @@ void drawFree(const View &v) {
   if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
     static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
     int id = cars[v.car - 1];
-    mask(id, (W - maskW(id)) >> 1, 87 - 44, white);
+    mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
   }
   rect(0, 87, W - 1, 88, white);  // the divider, always
   if (v.song[0]) {  // a new song: its row for 5 s
@@ -855,10 +857,16 @@ bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
     g.green = true;
     if (!wideSendPic(v, wv::kHandle, n, segs) || !wideSendPic(g, wv::kHandle2, n, segs))
       return true;
+  } else if (!guide && g_wideShown) {  // no route (the moving car): into the hidden half, then switch to it
+    u16 hid = g_wideVis == wv::kHandle ? (u16)wv::kHandle2 : (u16)wv::kHandle;
+    if (!wideSendPic(v, hid, n, segs))
+      return true;
+    switchVis(g_wideVis, hid);
+    g_wideVis = hid;
   } else {
     if (!wideSendPic(v, wv::kHandle, n, segs))
       return true;
-    if (g_wideVis != wv::kHandle) {  // out of the blink: the white half
+    if (g_wideVis != wv::kHandle) {  // out of the blink or the moving car: the 0x13 half
       switchVis(wv::kHandle2, wv::kHandle);
       g_wideVis = wv::kHandle;
     }
@@ -868,8 +876,10 @@ bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
     callHB(kSetVisibility, 0x01, 0, true);
     callHB(kSetVisibility, 0x10, 1, true);
     callHB(kSetVisibility, wv::kHandle, 1, true);
-    switchVis(wv::kHandle2, wv::kHandle);
-    g_wideVis = wv::kHandle;
+    if (g_wideVis == wv::kHandle)
+      switchVis(wv::kHandle2, wv::kHandle);
+    else
+      switchVis(wv::kHandle, wv::kHandle2);
   }
   bool first = !g_wideShown;
   g_wideShown = true;
@@ -921,6 +931,16 @@ bool wideFree() {
           car = (u8)(i + 1);
     }
     v.car = car;
+    static bool move = true;  // the menu's Move the car (file hud_car_move_off: off)
+    if (g_wideCarTick % 50 == 1)
+      move = !readSwitch("hud_car_move_off", 0, 0);
+    if (car && move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
+      static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
+      u32 span = (u32)(wv::W + wv::maskW(cars[car - 1]));  // the whole way, both edges included
+      u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
+      v.carMove = true;
+      v.carX = wv::W - (int)(t * span / 149u);
+    }
   }
   wideSongFill(v);
   return wideSend(v, false, 0, 0);

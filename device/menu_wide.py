@@ -19,6 +19,7 @@ DROP = ['84', '234', '250', '254', '270', '274', '322', '92', '290', '310']  # a
 ACT_SUB, STATE_SUB, ACT_CAR0, MOD_CAR0, TXM_CAR0, TXT_CAR0 = 400, 401, 402, 408, 414, 60
 TXM_SUB, BTN_SUB, CMP_CAR0 = 420, 421, 422
 ACT_ART, MOD_ART, TXM_ART, CMP_ART, TXT_SUB, TXT_ART = 430, 431, 432, 433, 66, 67
+ACT_MOV, MOD_MOV, TXM_MOV, CMP_MOV, TXT_MOV = 434, 435, 436, 437, 68
 
 
 def once(s, a, b, tag):
@@ -41,7 +42,8 @@ def xml(path):
         if n != 1:
             raise SystemExit('[menu_wide] %s: row %s found %d times' % (tag, a, n))
     rows, n = re.subn(r'(\n[ \t]*<checkbox action="230" [^>]*/>)',
-                      r'\1\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ind, ACT_SUB, BTN_SUB, TXM_SUB), rows)
+                      r'\1\n%s<button action="%d" id="%d" model="%d" text=""/>\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>'
+                      % (ind, ACT_SUB, BTN_SUB, TXM_SUB, ind, ACT_MOV, CMP_MOV, MOD_MOV, TXM_MOV), rows)
     rows, k = re.subn(r'(\n[ \t]*<checkbox action="238" [^>]*/>)',
                       r'\1\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % (ind, ACT_ART, CMP_ART, MOD_ART, TXM_ART), rows)
     if n != 1 or k != 1:
@@ -53,13 +55,14 @@ def xml(path):
         so, STATE_SUB, TXM_SUB, so, radios.replace(ind[:-2] + '  <radio', so + '    <radio'), so, so)
     s = s[:m.start()] + m.group(1) + rows + m.group(3) + state + s[m.end():]
     acts = '<hmiAction id="%d" target="%d"/>' % (ACT_SUB, STATE_SUB) + ''.join('<raAction id="%d"/>' % (ACT_CAR0 + i) for i in range(len(CARS))) \
-        + '<raAction id="%d"/>' % ACT_ART
+        + '<raAction id="%d"/><raAction id="%d"/>' % (ACT_ART, ACT_MOV)
     k = s.rfind('</actions>')
     s = s[:k] + acts + '\n  ' + s[k:]
     mods = '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB)
     for i in range(len(CARS)):
         mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_CAR0 + i, TXM_CAR0 + i, TXT_CAR0 + i)
     mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_ART, TXM_ART, TXT_ART)
+    mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_MOV, TXM_MOV, TXT_MOV)
     s = once(s, '</models>', mods + '\n  </models>', tag)
     open(path, 'w', encoding='utf-8').write(s)
 
@@ -69,11 +72,13 @@ CPM_CODE = r'''
 // and "HUD effects > Album art" (file hud_art_off, present = off). The HUD reads both again within 5 s.
 namespace widemenu {
 const unsigned kCarAct = %(ACT_CAR0)d, kCarModel = %(MOD_CAR0)d, kArtAct = %(ACT_ART)d, kArtModel = %(MOD_ART)d;
+const unsigned kMovAct = %(ACT_MOV)d, kMovModel = %(MOD_MOV)d;
 const int kN = %(N)d;
 const char *const kWords[kN] = { %(WORDS)s };
 const char *const kLabels[kN] = { %(LABELS)s };
 const char *const kCarFile = "/var/opt/hmi/data/rw/carplaymenu/wideview_car";
 const char *const kArtFile = "/var/opt/hmi/data/rw/carplaymenu/hud_art_off";
+const char *const kMovFile = "/var/opt/hmi/data/rw/carplaymenu/hud_car_move_off";
 int carLevelW() {
   int fd = open(kCarFile, 0);
   if (fd < 0)
@@ -85,6 +90,35 @@ int carLevelW() {
     if (n >= 3 && b[0] == kWords[k][0] && b[1] == kWords[k][1] && b[2] == kWords[k][2])
       return k;
   return 0;
+}
+bool offFileOn(const char *f) {  // on = the off file absent
+  int fd = open(f, 0);
+  if (fd < 0)
+    return true;
+  close(fd);
+  return false;
+}
+bool toggleOff(const char *f, unsigned model, const char *label) {
+  bool on = !offFileOn(f);
+  mkdir(kCfgDir, 0777);
+  if (on)
+    unlink(f);
+  else {
+    int fd = open(f, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, "1", 1);
+      (void)w;
+      close(fd);
+    }
+  }
+  g_app->updateModel(model, on);
+  char b[120];
+  snprintf(b, sizeof b, "CarPlayMenu: %%s -> %%s (applies within 5 s)", label, on ? "ON" : "OFF");
+  logLine(b);
+  return true;
+}
+bool onMove(void *, const bmw::Parcel &) {
+  return toggleOff(kMovFile, kMovModel, "Move the car (no route)");
 }
 bool artOn() {
   int fd = open(kArtFile, 0);
@@ -137,7 +171,7 @@ bool onArt(void *, const bmw::Parcel &) {
 def cpm(path):
     s = open(path, encoding='utf-8').read()
     stubs = ''.join('bool onCar%d(void *, const bmw::Parcel &) {\n  return setCarW(%d);\n}\n' % (i, i) for i in range(len(CARS)))
-    code = CPM_CODE % dict(ACT_CAR0=ACT_CAR0, MOD_CAR0=MOD_CAR0, ACT_ART=ACT_ART, MOD_ART=MOD_ART, N=len(CARS),
+    code = CPM_CODE % dict(ACT_CAR0=ACT_CAR0, MOD_CAR0=MOD_CAR0, ACT_ART=ACT_ART, MOD_ART=MOD_ART, ACT_MOV=ACT_MOV, MOD_MOV=MOD_MOV, N=len(CARS),
                            WORDS=', '.join('"%s"' % w for w, _ in CARS), LABELS=', '.join('"%s"' % l for _, l in CARS), STUBS=stubs)
     s = once(s, 'bool appOnInit(bmw::PluginApp *self) {', code + '\nbool appOnInit(bmw::PluginApp *self) {', 'cpm.cpp')
     reg = '''  {  // Wide View (menu_wide.py)
@@ -152,6 +186,8 @@ def cpm(path):
     d.object = self;
     d.stub = widemenu::onArt;
     self->addHandler(widemenu::kArtAct, d);
+    d.stub = widemenu::onMove;
+    self->addHandler(widemenu::kMovAct, d);
   }
   static const Stub cols[3] = { onColOrange, onColGrey, onColWhite };''' % ', '.join('widemenu::onCar%d' % i for i in range(len(CARS)))
     s = once(s, '  static const Stub cols[3] = { onColOrange, onColGrey, onColWhite };', reg, 'cpm.cpp')
@@ -160,6 +196,7 @@ def cpm(path):
     for (int k = 0; k < widemenu::kN; k++)
       self->updateModel(widemenu::kCarModel + (unsigned)k, k == wc);
     self->updateModel(widemenu::kArtModel, widemenu::artOn());
+    self->updateModel(widemenu::kMovModel, widemenu::offFileOn(widemenu::kMovFile));
   }
   int cl = colourLevel();''', 'cpm.cpp')
     s = once(s, '  { "hud_blink", 88, 89, "Blink near the turn", false },',
@@ -173,7 +210,7 @@ def cpm(path):
 def texts(path):
     s = open(path, encoding='utf-8').read()
     add = ''.join("    %d: '%s',\n" % (TXT_CAR0 + i, l) for i, (_, l) in enumerate(CARS))
-    add += "    %d: 'Car picture (no route)',\n    %d: 'Album art',\n" % (TXT_SUB, TXT_ART)
+    add += "    %d: 'Car picture (no route)',\n    %d: 'Album art',\n    %d: 'Move the car (no route)',\n" % (TXT_SUB, TXT_ART, TXT_MOV)
     s = once(s, "TEXTS = {\n", "TEXTS = {\n" + add, 'texts.py')
     open(path, 'w', encoding='utf-8').write(s)
 

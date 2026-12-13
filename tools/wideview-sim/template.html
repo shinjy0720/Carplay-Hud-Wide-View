@@ -101,6 +101,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>경로</h2>
 <div class="row"><label for="free">목적지 없음</label><input id="free" type="checkbox"><span></span></div>
 <div class="row"><label for="car">차 그림</label><select id="car"><option value="off">없음</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div>
+<div class="row"><label for="carFast">차 움직임</label><select id="carFast"><option value="1">실제 속도 (5분에 한 번)</option><option value="30" selected>30배 빠르게 보기</option><option value="0">멈춤(가운데)</option></select><span></span></div>
 <div class="row"><label for="dong">동</label><input id="dong" type="text" value="장항동"><span></span></div>
 <div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
 <div class="row"><label for="driveMin">주행시간</label><input id="driveMin" type="range" min="0" max="300" step="1" value="23"><output id="driveMinV"></output></div>
@@ -223,7 +224,8 @@ function draw() {
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
-  ex.set(30, Math.round(performance.now())); ex.set(33, n('driveMin'));
+  const spd = on('free') ? +$('carFast').value : 1;
+  ex.set(30, Math.round(performance.now() * (spd || 1)) >>> 0); ex.set(33, n('driveMin')); ex.set(34, spd === 0 ? 1 : 0);
   ex.set(32, n('camLim')); setStr(6, $('curRoad').value); setStr(7, $('dong').value); setStr(8, $('car').value);
   const free = on('free');
   const bytes = free ? ex.renderFree() : ex.render(), calls = ex.c05calls();
@@ -344,6 +346,7 @@ document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', 
   document.querySelectorAll('[data-bg]').forEach(x => x.setAttribute('aria-pressed', x === b));
   show(lastImg);
 }));
+setInterval(() => { if (ex && on('free') && $('car').value !== 'off' && !playing) refresh(); }, 2000 / 30);  // the moving car
 setInterval(() => {  // the head unit switches the pair every 0.5 s within 50 m of a turn
   if (!ex || !blinkOn) return;
   blinkGreen = !blinkGreen; ex.phase(blinkGreen ? 1 : 0);
