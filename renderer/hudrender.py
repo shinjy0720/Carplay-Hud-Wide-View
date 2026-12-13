@@ -146,11 +146,12 @@ GREY_ROAD = (120, 120, 120)
 
 
 def exit_paths(side, x, y, w, h):
-    """an exit (off-ramp): the main road straight on, grey, the whole height; the exit leaves it from its lower part to one side,
-    white. side +1 right, -1 left. Returns (road centre line, exit centre line)."""
+    """an exit (off-ramp): one white stem from the bottom up to the fork, then the white exit to one side; the grey main road
+    goes on straight from the fork only (nothing grey below it). side +1 right, -1 left. Returns (road, exit centre lines)."""
     cx = x + w * (0.3 if side > 0 else 0.7)
-    road = [(cx, y + h), (cx, y + h * 0.02)]
-    ex = rpath([(cx, y + h * 0.9), (cx, y + h * 0.66), (cx + side * w * 0.52, y + h * 0.16)], w * 0.34)
+    fork = y + h * 0.62
+    road = [(cx, fork), (cx, y + h * 0.02)]
+    ex = rpath([(cx, y + h), (cx, fork), (cx + side * w * 0.52, y + h * 0.16)], w * 0.34)
     return road, ex
 
 
