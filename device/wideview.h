@@ -382,12 +382,12 @@ int laneMaskC(u32 n, u32 bits) {
     return -1;
   return kWv_LANEC4_L + (int)(n - 4) * 11 + combo[bits];
 }
-// the wide row (4..8 lanes from x 128, no camera)
+// the row without a camera (1..8 lanes from x 56, right of the arrow)
 int laneMaskW(u32 n, u32 bits) {
   static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 4 || n > 8 || !bits || bits > 15)
+  if (n < 1 || n > 8 || !bits || bits > 15)
     return -1;
-  return kWv_LANEW4_L + (int)(n - 4) * 11 + combo[bits];
+  return kWv_LANEF1_L + (int)(n - 1) * 11 + combo[bits];
 }
 
 // ---- the state that makes one picture
@@ -447,8 +447,8 @@ void draw(const View &v) {
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
-  int nameX, nameY, nameW, distEnd = W;  // distEnd: where the big distance ends (no camera)
-  if (v.cam || v.sec) {
+  int nameX, nameY, nameW;
+  if (v.cam || v.sec || lanes) {  // the smaller arrow, the distance under it (with a camera, a section or a lane row)
     mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
     ringNumber(v, 4 + 22, 4 + 29);  // the ring's centre in the 44 x 52 picture (hudrender round_arrow: y + 0.56 h)
@@ -465,7 +465,7 @@ void draw(const View &v) {
         dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
       } else
         dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
-    } else {
+    } else if (v.sec) {
       const u16 c = v.secOver ? cRed() : white;
       mask(kWv_DISC, 58, 6, cRed());
       if (!v.secOver)
@@ -494,7 +494,7 @@ void draw(const View &v) {
     mask(exitRoad(v.kind, 0), 4, 8, cRoad());
     mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
     ringNumber(v, 4 + 23, 8 + 40);  // the ring's centre in the 46 x 72 picture
-    distEnd = dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
+    dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;
     nameW = lanes ? 186 : 94;
@@ -507,11 +507,12 @@ void draw(const View &v) {
   }
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
-    static const int lwW[9] = { 0, 0, 0, 0, 29, 23, 19, 16, 14 };  // from x 128 (gen_assets LANE_WIDE_X0)
+    static const int lwF[9] = { 0, 190, 95, 63, 47, 38, 31, 27, 23 };  // no camera: from x 56 (gen_assets LANE_FREE_X0)
     static const int lwC[9] = { 0, 0, 0, 0, 36, 29, 24, 20, 18 };  // from x 100 (gen_assets LANE_CAM_X0)
-    // a camera and 4 lanes or more (its distance under the sign): the row from x 100; no camera, 4 lanes and more, the big distance clear: from x 128
-    const bool camRow = v.cam && v.nl >= 4, wide = !camRow && v.nl >= 4 && !v.sec && distEnd + 6 <= 128;
-    int w = camRow ? lwC[v.nl] : wide ? lwW[v.nl] : lw[v.nl], x0 = camRow ? 100 : wide ? 128 : 158;
+    // no camera: the row from x 56, right of the arrow (the distance went under it); a camera and 4 lanes or more (its distance
+    // under the sign): from x 100; a camera and fewer lanes: from x 158
+    const bool camRow = v.cam && v.nl >= 4, wide = !v.cam;
+    int w = camRow ? lwC[v.nl] : wide ? lwF[v.nl] : lw[v.nl], x0 = camRow ? 100 : wide ? 56 : 158;
     for (u32 i = 0; i < v.nl; i++) {
       int x = x0 + (int)i * w;
       int id = camRow ? laneMaskC(v.nl, v.laneBits[i]) : wide ? laneMaskW(v.nl, v.laneBits[i]) : laneMask(v.nl, v.laneBits[i]);
