@@ -1,0 +1,105 @@
+# CarPlay HUD Wide View
+
+BMW / MINI NBT Evo의 HUD에 CarPlay 길안내를 **한국 내비 스타일 한 장짜리 그림**으로 그리는 프로젝트입니다.
+
+지금의 HUD 길안내(폴리곤 화살표 + 순정 글자 칸)는 작은 화살표 칸에 갇혀 있습니다. 이 프로젝트는 클러스터가 순정 내비용으로 만들어 둔 **교차로 뷰 칸(junction view)**에 248 × 116 비트맵을 통째로 넣어서, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보를 한 화면에 그립니다.
+
+![상황별 화면](docs/images/scenarios.png)
+
+> 상태: **PC 렌더러와 규칙 정리 완료, 실차 미검증.** 교차로 뷰 칸에 비트맵을 넣는 경로 자체는 업스트림이 MINI F54(ID5, HMI 1703)에서 지도 영상으로 확인했습니다. 우리 그림으로는 아직 차에서 띄워 보지 않았습니다.
+
+## 원리
+
+| 항목 | 내용 |
+|---|---|
+| 그리는 곳 | HUDTerminal 교차로 뷰 그림 칸 **0x13** (frame 3). 공칭 250 × 116, F54 실측(눈) 248~255 × 116~119 |
+| 그림 크기 | **248 × 116** (폭은 4의 배수) |
+| 보내는 명령 | `ImageAddBitmap` (C05). F54는 16비트 ARGB1555, 런렝스 압축 |
+| 화면 전환 | 그릴 때 frame 1(평소 길안내)을 숨기고 frame 3을 켬, 끝나면 frame 1로 복귀 |
+| 검은색 | HUD에서 빛이 안 남 = 투명. 배경은 항상 검정 |
+| 쓰지 않는 것 | **Full HUD(x = −158)**. 칸 밖까지 그리는 펌웨어 허점이라 쓰지 않습니다. 칸 안(x = 0)만 씁니다 |
+
+## 화면 규칙
+
+자세한 내용은 [docs/RULES.md](docs/RULES.md)에 있습니다.
+
+- 가로 구분선 위는 **현재 안내**, 아래는 **다음 안내**입니다.
+- 위쪽 가운데: **카메라·구간단속 > 회전 거리.** 카메라가 오면 회전 거리는 화살표 밑으로 내려갑니다.
+- 위쪽 오른쪽: **차로 > 도착시간·남은거리.**
+- 과속이면 표지 안과 카메라까지 거리가 빨강, 구간 평균 초과면 평균·막대가 빨강입니다.
+- 도착 회전은 앱이 보낸 이름과 상관없이 **"도착"**이고, 다음 안내가 없으면 아래 줄에 **"목적지에 도착합니다"**를 씁니다.
+- 이름은 자리 폭에 맞춰 18 → 14px로 줄이고, 그래도 길면 **첫 방면만**, 그다음 말줄임표 순서입니다.
+
+## 실제 로그에서 나온 것
+
+카카오내비 주행 로그(v1.6.60~62)를 분석한 결과입니다. 자세한 내용은 [docs/LOG_FINDINGS.md](docs/LOG_FINDINGS.md)에 있습니다.
+
+- 회전 이름의 **3분의 2가 이름이 아니라 거리 문자열**("325m", "1.5km")입니다. 이름으로 쓰지 않습니다.
+- 도착 회전(종류 10)의 이름도 "14m"였습니다. 그래서 도착은 항상 "도착"으로 씁니다.
+- 현재 달리는 도로명은 오지 않았습니다.
+- 거리 값은 **약 1초에 한 번, 5~8m씩** 바뀝니다.
+- 지금 폴리곤 그림은 실차에서 **평균 32번 호출에 1.9초, 가장 길 때 9.2초**가 걸렸습니다(호출당 약 60ms, tx 4).
+
+## 전송 부담 (추정)
+
+그림 한 장은 32색 기준 **6.5~13.5KB**입니다(11가지 상황 실측).
+
+| 경로 | 호출 수 | 예상 시간 |
+|---|---|---|
+| 일반 채널 (438바이트 단위) | 15~31번 | 약 0.9~1.9초 (호출당 60ms 기준) |
+| MOST High (2002바이트 단위) | 4~7번 | 약 0.25~0.45초 (**실차 미확인**) |
+
+그래서 **MOST High가 실차에서 되는지가 이 방식의 전제**입니다. 회전 거리 카운트다운은 그림 전체를 다시 보내기보다, 차 속도로 사이 값을 채우고 10m 단위로 끊어서 초당 2장 이하로 유지합니다.
+
+## 실차에서 먼저 확인할 것
+
+1. **MOST High 비트맵 속도**: 업스트림 `tools/hud_c05.py show out/sc03.png --f54 --colours 32 --tx 1 --seg 2002 --visible` 한 장이 몇 ms에 그려지는지
+2. **더블 버퍼**: 숨긴 칸(0x14)에 그린 뒤 0x13과 바꿔서, 그려지는 과정이 안 보이게 되는지
+3. **순정 글자 칸**: frame 3에서 순정 거리·도로명 글자 칸이 보이는지(보이면 거리 숫자는 그쪽으로 보내 부담을 줄일 수 있음)
+4. **색**: 흰색·초록·빨강이 HUD 유리에서 실제로 어떻게 보이는지
+5. **순정 속도 표시**: frame 3일 때 순정 속도가 같이 보이는지
+
+## 설치
+
+MINI-Custom-App-Installer의 **CarPlay HUD 탭에서 릴리스 소스로 "Wide View"를 골라** 설치합니다(MINI용 커스텀 / bugfinderx 원본 / Wide View). 설치·되돌리기 경로는 기존 그대로이고, 이 레포의 릴리스는 MINI용 커스텀과 같은 payload 포맷을 씁니다. [docs/INSTALL.md](docs/INSTALL.md)
+
+## 사용법 (PC)
+
+```sh
+tools/fetch_fonts.sh                 # Pretendard Bold / ExtraBold를 fonts/에 받음 (npm 필요)
+pip install pillow
+python3 renderer/scenarios.py        # out/sc01.png ... 과 out/scenarios.png
+python3 -m unittest discover -s tests
+
+# 전송 크기 (업스트림 체크아웃 필요)
+UPSTREAM=../nbtevo-carplay-advanced tools/c05_size.sh out/sc03.png
+```
+
+렌더러에 상황 값을 넣으면 그림이 나옵니다.
+
+```python
+from hudrender import render
+render(dict(turn='right', dist=923, name='일산, 의정부 방면',
+            camera=dict(limit=60, dist=15, speeding=False),
+            lanes=[{'dirs': ['left'], 'rec': False}, {'dirs': ['straight'], 'rec': True}],
+            next=dict(turn='left', dist=1200, name='일산, 덕양 방면'))).save('hud.png')
+```
+
+## 글꼴과 그리기 방식
+
+- 글꼴은 **Pretendard**(SIL OFL 1.1). 글자는 Bold, 숫자는 ExtraBold입니다. 레포에는 넣지 않고 `tools/fetch_fonts.sh`로 받습니다.
+- 글자는 **실제 크기로 힌팅해서 그린 뒤 가장자리를 다듬고**, 도형(화살표·차로·표지)은 4배로 그려 줄입니다.
+- 화살표는 경로 외곽선 하나로 그린 **한 덩어리 도형**입니다.
+- 비교 자료: [글꼴](docs/images/font_candidates.png) · [선명도](docs/images/sharp_compare.png) · [숫자 굵기](docs/images/digits_compare.png)
+
+## 다음 단계
+
+1. 실차 확인 1~5
+2. 렌더러를 헤드유닛용(QNX, freestanding C++)으로 옮기기. 글꼴은 크기별로 미리 그린 비트맵 글꼴로 넣기
+3. 거리 카운트다운: 차 속도 보간 + 전송 상한 + 더블 버퍼
+4. 같은 회전 안에서 이름 글자 크기 고정(앱이 방면을 몇 초마다 바꿔 보내도 글씨가 커졌다 작아졌다 하지 않게)
+
+## 참고
+
+- 교차로 뷰 칸, C05 형식, frame 전환은 [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced)의 HUD 지도 기능과 `tools/hud_c05.py`에서 확인했습니다. 업스트림 코드는 PolyForm Noncommercial 라이선스이고, 이 레포에는 복사하지 않았습니다.
+- 이 레포의 그림·코드는 MINI-Custom-App-Installer의 CarPlay HUD에 붙이기 위한 설계와 시험용입니다.
