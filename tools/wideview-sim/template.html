@@ -100,8 +100,10 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="card">
 <h2>경로</h2>
 <div class="row"><label for="free">목적지 없음</label><input id="free" type="checkbox"><span></span></div>
+<div class="row"><label for="dong">동</label><input id="dong" type="text" value="장항동"><span></span></div>
 <div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
-<p class="note">목적지 없이 주행 중이면 카메라·구간단속을 좌측 최상단에, 현재 도로를 가운데에, 노래를 하단에 그립니다. 카메라 없이 과속이면 제한속도 표지만(카메라 카드의 제한속도). 아무것도 없으면 Wide View 칸을 끕니다.</p>
+<div class="row"><label for="driveMin">주행시간</label><input id="driveMin" type="range" min="0" max="300" step="1" value="23"><output id="driveMinV"></output></div>
+<p class="note">목적지 없이 주행 중이면 카메라·구간단속을 좌측 최상단에 그리고, 구분선 아래에 "동 · 도로"와 주행시간을 둡니다. 곡이 바뀌면 5초 동안 그 자리에 노래. 카메라 없이 과속이면 제한속도 표지만(카메라 카드의 제한속도).</p>
 </div>
 
 <div class="card">
@@ -219,8 +221,8 @@ function draw() {
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
-  ex.set(30, Math.round(performance.now()));
-  ex.set(32, n('camLim')); setStr(6, $('curRoad').value);
+  ex.set(30, Math.round(performance.now())); ex.set(33, n('driveMin'));
+  ex.set(32, n('camLim')); setStr(6, $('curRoad').value); setStr(7, $('dong').value);
   const free = on('free');
   const bytes = free ? ex.renderFree() : ex.render(), calls = ex.c05calls();
   const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
@@ -274,7 +276,7 @@ function apply(p) {
 }
 function labels() {
   $('spdV').textContent = n('spd') + ' km/h'; $('perCallV').textContent = n('perCall') + ' ms';
-  $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°'; $('distV').textContent = Math.round(n('dist')) + ' m';
+  $('angleV').textContent = n('angle') + '°'; $('driveMinV').textContent = Math.floor(n('driveMin') / 60) + ':' + String(n('driveMin') % 60).padStart(2, '0'); $('nAngleV').textContent = n('nAngle') + '°'; $('distV').textContent = Math.round(n('dist')) + ' m';
   $('camDistV').textContent = n('camDist') + ' m'; $('secAvgV').textContent = n('secAvg') + ' km/h';
   $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km'; $('secLenV').textContent = (n('secLen') / 1000).toFixed(1) + ' km';
   $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';

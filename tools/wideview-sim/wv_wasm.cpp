@@ -36,6 +36,7 @@ struct PosTexts { u32 n; char f[6][64]; };
 static PosTexts g_pos;
 bool posSnap(PosTexts &t, u32 &seq) { t = g_pos; seq = 1; return g_pos.n != 0; }
 bool g_optAddr = true, g_adasOnly = false;
+volatile u32 g_driveBase;  // hud.h: when driving started (ms)
 #include "wvart.h"
 static unsigned char g_jpg[400000], g_artRgb[WVART_N * WVART_N * 3];
 static int g_artOk; static unsigned g_artSeq;
@@ -73,13 +74,13 @@ EXPORT("set") void set_(int id, int v) {
   case 24: g_av.over = v; break; case 25: g_av.secActive = v; break; case 26: g_av.secLimit = v; break; case 27: g_av.secAvg = v; break;
   case 28: g_av.secRemain = (u32)v; break; case 29: g_wideSecMax = (u32)v; break;
   case 30: g_now = (u32)v; break; case 31: g_seq++; break;  // clock (ms); the song changed
-  case 32: g_av.curLimit = v; break;  // the road's speed limit (no route, speeding without a camera)
+  case 32: g_av.curLimit = v; break; case 33: g_driveBase = g_now - (u32)v * 60000u; break;  // driven for v minutes  // the road's speed limit (no route, speeding without a camera)
   }
 }
-// strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km") 4 song title 5 artist 6 current road (no route)
+// strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km") 4 song title 5 artist 6 current road 7 district (no route)
 EXPORT("setStr") void setStr_(int id) {
   if (id == 4 || id == 5) { cp(id == 4 ? g_title : g_artist, 128, g_s); return; }
-  if (id == 6) { g_pos.n = g_s[0] ? 4 : 0; cp(g_pos.f[2], 64, ""); cp(g_pos.f[3], 64, g_s); return; }  // the current road
+  if (id == 6 || id == 7) { g_pos.n = 4; cp(g_pos.f[id == 6 ? 3 : 2], 64, g_s); return; }  // the current road, the district
   char *d = id == 0 ? g_wideRoad : id == 1 ? g_in.nRoad : id == 2 ? g_in.etaS : g_in.remS;
   u32 cap = id == 0 ? sizeof g_wideRoad : id == 1 ? sizeof g_in.nRoad : id == 2 ? sizeof g_in.etaS : sizeof g_in.remS;
   wv::scopy(d, cap, g_s);

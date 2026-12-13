@@ -389,7 +389,8 @@ struct View {
   bool free;       // no route: camera / section top left, the road in the middle, the song below
   bool lim;        // no route, speeding without a camera: the speed limit sign alone
   u32 limVal;
-  char road[160];
+  char road[160];   // no route: "동 · 도로" under the divider
+  char drive[12];   // no route: driving time "h:mm" at the right of that row
 };
 
 void songRow(const View &v);
@@ -504,8 +505,8 @@ void songRow(const View &v) {
   text(font(false, s), 32, 111, t, white);
 }
 
-// no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge,
-// the current road in the middle, the song below the divider
+// no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge;
+// under the divider (always drawn) "동 · 도로" and the driving time, the song in their place for 5 s when it changes
 void drawFree(const View &v) {
   clear();
   const u16 white = cWhite();
@@ -539,15 +540,21 @@ void drawFree(const View &v) {
       mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
     }
   }
-  if (v.road[0]) {
-    static const u32 sizes[] = { 18, 16, 14, 12 };
-    char t[180];
-    u32 sz = fitName(v.road, W - 8, sizes, 4, 12, t, sizeof t);
-    text(font(false, sz), 4, 64, t, white);
-  }
-  if (v.song[0]) {
-    rect(0, 87, W - 1, 88, white);
+  rect(0, 87, W - 1, 88, white);  // the divider, always
+  if (v.song[0]) {  // a new song: its row for 5 s
     songRow(v);
+    return;
+  }
+  int right = 244;
+  if (v.drive[0]) {  // the driving time, right-aligned
+    int w = textW(font(true, 14), v.drive);
+    text(font(true, 14), right - w, 111, v.drive, white);
+    right -= w + 10;
+  }
+  if (v.road[0]) {
+    char t[180];
+    u32 sz = fitSong(v.road, right - 6, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
+    text(font(false, sz), 6, 111, t, white);
   }
 }
 
@@ -843,19 +850,23 @@ bool wideFree() {
     ((u8 *)&v)[i] = 0;
   v.free = true;
   wideAdas(v, true);
-  if (g_optAddr) {
+  if (g_optAddr) {  // hud_offnavi's position row: "동 · 도로" (offText) and the driving time (hmText)
     PosTexts t;
     u32 seq = 0;
     if (posSnap(t, seq)) {
-      const char *road = t.n >= 4 ? t.f[3] : "", *dong = t.n >= 3 ? t.f[2] : "";
-      wv::scopy(v.road, sizeof v.road, *road ? road : dong);  // the road, else the district
+      const char *dong = t.n >= 3 ? t.f[2] : "", *road = t.n >= 4 ? t.f[3] : "";
+      wv::scopy(v.road, sizeof v.road, dong);
+      if (*dong && *road)
+        wv::scat(v.road, sizeof v.road, " \xc2\xb7 ");
+      wv::scat(v.road, sizeof v.road, road);
     }
+    u32 min = (nowMs() - g_driveBase) / 60000u;
+    char m[4];
+    wv::utoa(v.drive, sizeof v.drive, min / 60u);
+    m[0] = ':', m[1] = (char)('0' + min % 60u / 10u), m[2] = (char)('0' + min % 10u), m[3] = 0;
+    wv::scat(v.drive, sizeof v.drive, m);
   }
   wideSongFill(v);
-  if (!v.cam && !v.sec && !v.lim && !v.road[0] && !v.song[0]) {
-    wideClear(false);
-    return true;
-  }
   return wideSend(v, false, 0, 0);
 }
 bool wideRound(const Guide &g) {
