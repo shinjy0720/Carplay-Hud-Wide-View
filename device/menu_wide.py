@@ -29,8 +29,7 @@ def once(s, a, b, tag):
     return s.replace(a, b)
 
 
-def xml(path):
-    s = open(path, encoding='utf-8').read()
+def xml(s, path):
     tag = os.path.basename(path)
     m = re.search(r'(<hmiState id="81"[^>]*>\s*<components>)(.*?)(</components>\s*</hmiState>)', s, re.S)
     if not m:
@@ -64,7 +63,7 @@ def xml(path):
     mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_ART, TXM_ART, TXT_ART)
     mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_MOV, TXM_MOV, TXT_MOV)
     s = once(s, '</models>', mods + '\n  </models>', tag)
-    open(path, 'w', encoding='utf-8').write(s)
+    return s
 
 
 CPM_CODE = r'''
@@ -121,11 +120,7 @@ bool onMove(void *, const bmw::Parcel &) {
   return toggleOff(kMovFile, kMovModel, "Move the car (no route)");
 }
 bool artOn() {
-  int fd = open(kArtFile, 0);
-  if (fd < 0)
-    return true;
-  close(fd);
-  return false;
+  return offFileOn(kArtFile);
 }
 bool setCarW(int k) {
   mkdir(kCfgDir, 0777);
@@ -147,29 +142,14 @@ bool setCarW(int k) {
   return true;
 }
 bool onArt(void *, const bmw::Parcel &) {
-  bool on = !artOn();
-  mkdir(kCfgDir, 0777);
-  if (on)
-    unlink(kArtFile);
-  else {
-    int fd = open(kArtFile, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0) {
-      long w = write(fd, "1", 1);
-      (void)w;
-      close(fd);
-    }
-  }
-  g_app->updateModel(kArtModel, on);
-  logLine(on ? "CarPlayMenu: Album art -> ON (applies within 5 s)" : "CarPlayMenu: Album art -> OFF (applies within 5 s)");
-  return true;
+  return toggleOff(kArtFile, kArtModel, "Album art");
 }
 %(STUBS)s
 }  // namespace widemenu
 '''
 
 
-def cpm(path):
-    s = open(path, encoding='utf-8').read()
+def cpm(s, path):
     stubs = ''.join('bool onCar%d(void *, const bmw::Parcel &) {\n  return setCarW(%d);\n}\n' % (i, i) for i in range(len(CARS)))
     code = CPM_CODE % dict(ACT_CAR0=ACT_CAR0, MOD_CAR0=MOD_CAR0, ACT_ART=ACT_ART, MOD_ART=MOD_ART, ACT_MOV=ACT_MOV, MOD_MOV=MOD_MOV, N=len(CARS),
                            WORDS=', '.join('"%s"' % w for w, _ in CARS), LABELS=', '.join('"%s"' % l for _, l in CARS), STUBS=stubs)
@@ -204,23 +184,25 @@ def cpm(path):
              'cpm.cpp')
     s = once(s, 'kHudOnly ? "applies at the next CarPlay connection, or Restart to apply" : "applies after Restart to apply"',
              '"applies within 5 s (Wide View)"', 'cpm.cpp')
-    open(path, 'w', encoding='utf-8').write(s)
+    return s
 
 
-def texts(path):
-    s = open(path, encoding='utf-8').read()
+def texts(s, path):
     add = ''.join("    %d: '%s',\n" % (TXT_CAR0 + i, l) for i, (_, l) in enumerate(CARS))
     add += "    %d: 'Car picture (no route)',\n    %d: 'Album art',\n    %d: 'Move the car (no route)',\n" % (TXT_SUB, TXT_ART, TXT_MOV)
     s = once(s, "TEXTS = {\n", "TEXTS = {\n" + add, 'texts.py')
-    open(path, 'w', encoding='utf-8').write(s)
+    return s
 
 
-def apply(root):
-    xml(os.path.join(root, 'plugin', 'CarPlayMenu.xml'))  # build.sh cuts the HUD-only menu out of it
+def patched(root):
+    """path -> new text for the menu (nothing written here: hud_wide.py writes once everything is checked)"""
+    out = {}
+    p = os.path.join(root, 'plugin', 'CarPlayMenu.xml')  # build.sh cuts the HUD-only menu out of it
+    out[p] = xml(open(p, encoding='utf-8').read(), p)
     b = os.path.join(root, 'build.sh')
-    t = open(b, encoding='utf-8').read()
-    t = once(t, 'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50}', 'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50, %d}' % STATE_SUB,
-             'build.sh')
-    open(b, 'w', encoding='utf-8').write(t)
-    cpm(os.path.join(root, 'src', 'cpm.cpp'))
-    texts(os.path.join(root, 'src', 'texts.py'))
+    out[b] = once(open(b, encoding='utf-8').read(), 'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50}',
+                  'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50, %d}' % STATE_SUB, 'build.sh')
+    for f, fn in (('cpm.cpp', cpm), ('texts.py', texts)):
+        p = os.path.join(root, 'src', f)
+        out[p] = fn(open(p, encoding='utf-8').read(), p)
+    return out

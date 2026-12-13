@@ -3,11 +3,14 @@
 
     python3 device/hud_wide.py <nbtevo-carplay-advanced root>
 
-Copies device/wideview.h and device/wideview_assets.h into src/ and hooks hud.h:
-  * showRound: the round's guidance goes to wideRound (one picture in the junction view 0x13); hud.h's own picture is not drawn
-  * drawClear: the junction view cleared and frame 1 given back first (also from libcpprobe's left-over clear)
-  * the worker: the maneuver's own road kept before composeStreet; the BMW navigation's turn gives the frame back
-Every anchor must be found exactly once, else nothing is written.
+Copies wideview.h, wideview_assets.h, wvart.h, wvart_hook.h and third_party/picojpeg.* into src/, and patches:
+  hud.h      showRound -> wideRound (one picture in the junction view), drawClear -> wideClear, the maneuver's road kept
+             before composeStreet, the BMW navigation's turn gives the frame back, no route -> wideFree, g_art (album art),
+             reduce latency always on, wideOptRead (car type and "CarPlay directions in HUD" within 5 s)
+  rghook.c   album art from the iAP2 file transfer session (librghook-most / -both: wvart_hook.h)
+  rghud.cpp  g_art = rg_art
+  menu       device/menu_wide.py (CarPlayMenu.xml, build.sh, cpm.cpp, texts.py)
+Every anchor in every file is checked first; nothing is written unless all are found exactly once.
 """
 import os
 import shutil
@@ -101,14 +104,17 @@ RGHUD_EDITS = [
 ]
 
 
-def patch(path, edits, tag):
-    s = open(path, encoding='utf-8').read()
+def read(path):
+    return open(path, encoding='utf-8').read()
+
+
+def edited(s, edits, tag):
     for a, b in edits:
         n = s.count(a)
         if n != 1:
             raise SystemExit('[hud_wide] %s: anchor found %d times: %r' % (tag, n, a[:70]))
         s = s.replace(a, b)
-    open(path, 'w', encoding='utf-8').write(s)
+    return s
 
 
 WIDE_OPT = r'''// Wide View: the menu's car type and "CarPlay directions in HUD" applied within 5 s (no restart): read with the other options
@@ -151,41 +157,36 @@ void wideOptRead() {
 '''
 
 
+HUD_EDITS = [  # hud_offnavi's song: wideview.h's song line and album art use it
+    ('int (*g_song)(char *, char *, unsigned, unsigned *) = 0;',
+     'int (*g_song)(char *, char *, unsigned, unsigned *) = 0;\n'
+     'int (*g_art)(unsigned char *, unsigned, unsigned *) = 0;  // Wide View: album art (rghook.c rg_art), -most only'),
+    ('bool g_optAddr = true, g_optCompass = true, g_optSong = true;',
+     'bool g_optAddr = true, g_optCompass = true, g_optSong = true;'),
+    ('    bool f = !readSwitch("hud_fast_off", 0, 0);', '    bool f = true;  // Wide View: reduce latency always (not in its menu)'),
+    ('void offOptRead() {\n  viewOptRead();', WIDE_OPT + 'void offOptRead() {\n  viewOptRead();\n  wideOptRead();'),
+]
+
+
 def main():
     root = sys.argv[1]
     src = os.path.join(root, 'src')
-    p = os.path.join(src, 'hud.h')
-    s = open(p, encoding='utf-8').read()
-    for a, b in EDITS:
-        n = s.count(a)
-        if n != 1:
-            raise SystemExit('[hud_wide] anchor found %d times: %r' % (n, a[:70]))
-        s = s.replace(a, b)
-    for need in ('int (*g_song)(char *, char *, unsigned, unsigned *) = 0;',
-                 'bool g_optAddr = true, g_optCompass = true, g_optSong = true;'):
-        if s.count(need) != 1:  # wideview.h's song line uses hud_offnavi's song (rghook.c) and the car menu's song option
-            raise SystemExit('[hud_wide] hud_offnavi song not found: %r' % need[:60])
-    s = s.replace('int (*g_song)(char *, char *, unsigned, unsigned *) = 0;',
-                  'int (*g_song)(char *, char *, unsigned, unsigned *) = 0;\n'
-                  'int (*g_art)(unsigned char *, unsigned, unsigned *) = 0;  // Wide View: album art (rghook.c rg_art), -most only')
+    hud = os.path.join(src, 'hud.h')
+    out = {}  # path -> new text: everything checked before anything is written
+    s = edited(read(hud), EDITS + HUD_EDITS, 'hud.h')
+    out[hud] = s
+    out[os.path.join(src, 'rghook.c')] = edited(read(os.path.join(src, 'rghook.c')), RG_EDITS, 'rghook.c')
+    out[os.path.join(src, 'rghud.cpp')] = edited(read(os.path.join(src, 'rghud.cpp')), RGHUD_EDITS, 'rghud.cpp')
+    import menu_wide
+    out.update(menu_wide.patched(root))
     for f in ('wideview.h', 'wideview_assets.h', 'wvart.h', 'wvart_hook.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     os.makedirs(os.path.join(src, 'third_party'), exist_ok=True)
     for f in ('picojpeg.c', 'picojpeg.h'):
         shutil.copy(os.path.join(HERE, 'third_party', f), os.path.join(src, 'third_party', f))
-    open(p, 'w', encoding='utf-8').write(s)
-    s = open(p, encoding='utf-8').read()
-    for a, b in (('    bool f = !readSwitch("hud_fast_off", 0, 0);', '    bool f = true;  // Wide View: reduce latency always (not in its menu)'),
-                 ('void offOptRead() {\n  viewOptRead();', WIDE_OPT + 'void offOptRead() {\n  viewOptRead();\n  wideOptRead();')):
-        if s.count(a) != 1:
-            raise SystemExit('[hud_wide] hud.h: anchor found %d times: %r' % (s.count(a), a[:60]))
-        s = s.replace(a, b)
-    open(p, 'w', encoding='utf-8').write(s)
-    patch(os.path.join(src, 'rghook.c'), RG_EDITS, 'rghook.c')
-    import menu_wide
-    menu_wide.apply(root)
-    patch(os.path.join(src, 'rghud.cpp'), RGHUD_EDITS, 'rghud.cpp')
-    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art, free driving, menu')
+    for path, text in out.items():
+        open(path, 'w', encoding='utf-8').write(text)
+    print('[hud_wide] applied: picture, clear, road kept, nav yield, free driving, song, album art, live options, menu (%d files)' % len(out))
 
 
 if __name__ == '__main__':

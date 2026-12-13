@@ -102,8 +102,8 @@ EXPORT("lane") void lane_(int i, int status, int bits) {
   if (bits & 8) l.ang[l.na++] = -180;
 }
 // draws the round as the head unit would; returns the C05 bytes sent (0: nothing new)
-EXPORT("renderFree") u32 renderFree_() { g_wideCarTick = 0; g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideFree(); return g_bytes; }
-EXPORT("render") u32 render_() { g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideRound(g_in); return g_bytes; }
+EXPORT("renderFree") u32 renderFree_() { g_wideOptTick = 0; g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideFree(); return g_bytes; }
+EXPORT("render") u32 render_() { g_wideOptTick = 0; g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideRound(g_in); return g_bytes; }
 // the blink (within 50 m of a turn): 1 while the last picture blinks; phase(1) draws its green half into px(), phase(0) the white
 EXPORT("blinking") int blinking_() { return g_wideLast.blink ? 1 : 0; }
 EXPORT("phase") void phase_(int green) { wv::View v = g_wideLast; v.green = green != 0; wv::draw(v); }

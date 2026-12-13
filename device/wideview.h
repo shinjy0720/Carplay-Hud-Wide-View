@@ -251,16 +251,8 @@ void firstDirection(const char *s, char *out, u32 cap) {
   if (endsWith(s, "방면"))
     scat(out, cap, " 방면");
 }
-// the largest size that fits (sizes high to low): the whole name down to fullMin, then the first direction, then '…'
-// the song line: the whole text at 16, 14 or 12 px, else cut with an ellipsis at 12 px
-u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
-  static const u32 sizes[] = { 16, 14, 12 };
-  for (u32 i = 0; i < 3; i++)
-    if (textW(font(false, sizes[i]), s) <= maxw) {
-      scopy(out, cap, s);
-      return sizes[i];
-    }
-  const WvFont *f = font(false, 12);
+// s cut at whole code points until it fits maxw in font f with "…" after it; returns size
+u32 fitCut(const char *s, const WvFont *f, u32 size, int maxw, char *out, u32 cap) {
   scopy(out, cap, s);
   for (u32 n = slen(out); n; n = slen(out)) {
     char t[240];
@@ -268,7 +260,7 @@ u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
     scat(t, sizeof t, "…");
     if (textW(f, t) <= maxw) {
       scopy(out, cap, t);
-      return 12;
+      return size;
     }
     u32 k = n - 1;
     while (k && ((u8)out[k] & 0xC0) == 0x80)
@@ -276,8 +268,19 @@ u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
     out[k] = 0;
   }
   scopy(out, cap, "…");
-  return 12;
+  return size;
 }
+// the song line (and the no-route position row): the whole text at 16, 14 or 12 px, else cut with an ellipsis at 12 px
+u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
+  static const u32 sizes[] = { 16, 14, 12 };
+  for (u32 i = 0; i < 3; i++)
+    if (textW(font(false, sizes[i]), s) <= maxw) {
+      scopy(out, cap, s);
+      return sizes[i];
+    }
+  return fitCut(s, font(false, 12), 12, maxw, out, cap);
+}
+// a name: the largest size that fits (sizes high to low) down to fullMin, then the first direction, then '…'
 u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap) {
   for (u32 i = 0; i < ns; i++)
     if (sizes[i] >= fullMin && textW(font(false, sizes[i]), name) <= maxw) {
@@ -291,24 +294,7 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
       scopy(out, cap, first);
       return sizes[i];
     }
-  u32 s = sizes[ns - 1];
-  const WvFont *f = font(false, s);
-  scopy(out, cap, first);
-  for (u32 n = slen(out); n; n = slen(out)) {  // cut whole code points until it fits with the ellipsis
-    char t[180];
-    scopy(t, sizeof t, out);
-    scat(t, sizeof t, "…");
-    if (textW(f, t) <= maxw) {
-      scopy(out, cap, t);
-      return s;
-    }
-    u32 k = n - 1;
-    while (k && ((u8)out[k] & 0xC0) == 0x80)
-      k--;
-    out[k] = 0;
-  }
-  scopy(out, cap, "…");
-  return s;
+  return fitCut(first, font(false, sizes[ns - 1]), sizes[ns - 1], maxw, out, cap);
 }
 
 // ---- maneuvers
@@ -367,28 +353,17 @@ int exitRoad(int k, int size) {
   return m[size][k == kExitRight];
 }
 inline u16 cRoad() { return rgb(120, 120, 120); }
-// lanes: n 1..8, dirs bits L 1, S 2, R 4, U-turn 8
-int laneMask(u32 n, u32 bits) {
-  // bits -> LANE_DIRS order (L, S, R, LS, SR, LR, LSR, U, UL, US, ULS); a U-turn with a right arm drops the right
+// lanes: dirs bits L 1, S 2, R 4, U-turn 8 -> the LANE_DIRS order of gen_assets (L, S, R, LS, SR, LR, LSR, U, UL, US, ULS; a
+// U-turn with a right arm drops the right). One set of 11 masks per lane count, the sets in a row from first (lanes n0 .. 8).
+int laneId(int first, u32 n0, u32 n, u32 bits) {
   static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 1 || n > 8 || !bits || bits > 15)
+  if (n < n0 || n > 8 || !bits || bits > 15)
     return -1;
-  return kWv_LANE1_L + (int)(n - 1) * 11 + combo[bits];
+  return first + (int)(n - n0) * 11 + combo[bits];
 }
-// the camera row (4..8 lanes from x 100, right next to the camera sign)
-int laneMaskC(u32 n, u32 bits) {
-  static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 4 || n > 8 || !bits || bits > 15)
-    return -1;
-  return kWv_LANEC4_L + (int)(n - 4) * 11 + combo[bits];
-}
-// the row without a camera, 5..8 lanes from x 56 (right next to the arrow)
-int laneMaskW(u32 n, u32 bits) {
-  static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
-  if (n < 5 || n > 8 || !bits || bits > 15)
-    return -1;
-  return kWv_LANEF5_L + (int)(n - 5) * 11 + combo[bits];
-}
+int laneMask(u32 n, u32 bits) { return laneId(kWv_LANE1_L, 1, n, bits); }    // x 158, 88 px
+int laneMaskC(u32 n, u32 bits) { return laneId(kWv_LANEC4_L, 4, n, bits); }  // a camera, 4+ lanes: x 100, 146 px
+int laneMaskW(u32 n, u32 bits) { return laneId(kWv_LANEF5_L, 5, n, bits); }  // no camera, 5+ lanes: x 56, 190 px
 
 // ---- the state that makes one picture
 struct View {
@@ -683,9 +658,33 @@ char g_wideRoad[96];   // the maneuver's own road / description, kept before com
 bool g_wideShown;      // our junction view is up (frame 3 shown)
 u32 g_wideHash, g_wideCount, g_wideSecMax;
 bool g_wideFailLogged;
-u32 g_wideCarTick, g_wideArtTick, g_wideBlinkTick, g_wideToggleMs;
+u32 g_wideToggleMs;
 u16 g_wideVis = 0x13;  // the pair's shown half
-wv::View g_wideLast;   // the last picture's state (the simulator draws its blink phases from it)  // rounds since the switch wideview_car was read (every 50th)
+wv::View g_wideLast;   // the last picture's state (the simulator draws its blink phases from it)
+// the car menu's Wide View switches (HUD 화면), read again every 50th picture round (a few seconds): no restart
+struct WideOpts {
+  u8 car;      // wideview_car: 1..5 f56 f55 f57 f54 f60, 0 none
+  bool move;   // hud_car_move_off: off
+  bool art;    // hud_art_off: off
+  bool blink;  // hud_blink_off: off
+};
+WideOpts g_wideOpts;
+u32 g_wideOptTick;  // 0: read at the next round
+const WideOpts &wideOpts() {
+  if (g_wideOptTick++ % 50 == 0) {
+    char w[8];
+    readWord("wideview_car", w, sizeof w);
+    static const char *const names[5] = { "f56", "f55", "f57", "f54", "f60" };
+    g_wideOpts.car = 0;
+    for (u32 i = 0; i < 5; i++)
+      if (w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2] && !w[3])
+        g_wideOpts.car = (u8)(i + 1);
+    g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
+    g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
+    g_wideOpts.blink = !readSwitch("hud_blink_off", 0, 0);
+  }
+  return g_wideOpts;
+}
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
@@ -853,10 +852,7 @@ void wideSongFill(wv::View &v) {  // the song line and its album art (5 s after 
   if (const char *song = wideSong(&songSeq)) {
     wv::scopy(v.song, sizeof v.song, song);
     unsigned artSeq = 0;
-    static bool artOn = true;
-    if (g_wideArtTick++ % 50 == 0)
-      artOn = !readSwitch("hud_art_off", 0, 0);  // the menu's Album art
-    v.art = artOn && g_art && g_art(v.artRgb, 20, &artSeq) && artSeq == songSeq;  // this song's art (else the note)
+    v.art = wideOpts().art && g_art && g_art(v.artRgb, 20, &artSeq) && artSeq == songSeq;  // this song's art (else the note)
     if (!v.art)
       for (u32 i = 0; i < sizeof v.artRgb; i++)
         v.artRgb[i] = 0;
@@ -975,22 +971,11 @@ bool wideFree() {
     m[0] = ':', m[1] = (char)('0' + min % 60u / 10u), m[2] = (char)('0' + min % 10u), m[3] = 0;
     wv::scat(v.drive, sizeof v.drive, m);
   }
-  {  // the car (switch wideview_car: f56 f55 f57 f54 f60, else none), read every 50th round
-    static u8 car;
-    if (g_wideCarTick++ % 50 == 0) {
-      char w[8];
-      readWord("wideview_car", w, sizeof w);
-      static const char *const names[5] = { "f56", "f55", "f57", "f54", "f60" };
-      car = 0;
-      for (u32 i = 0; i < 5; i++)
-        if (w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2] && !w[3])
-          car = (u8)(i + 1);
-    }
+  {  // the car standing on the divider; moving: the menu's Move the car
+    const WideOpts &o = wideOpts();
+    u8 car = o.car;
     v.car = car;
-    static bool move = true;  // the menu's Move the car (file hud_car_move_off: off)
-    if (g_wideCarTick % 50 == 1)
-      move = !readSwitch("hud_car_move_off", 0, 0);
-    if (car && move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
+    if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
       static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
       u32 span = (u32)(wv::W + wv::maskW(cars[car - 1]));  // the whole way, both edges included
       u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
@@ -1012,10 +997,8 @@ bool wideRound(const Guide &g) {
   if (g.type >= 28 && g.type <= 46)
     v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
   u32 m = g.dist;
-  {  // the menu's Blink near the turn (file hud_blink_off: off), read every 50th round
-    static bool on = true;
-    if (g_wideBlinkTick++ % 50 == 0)
-      on = !readSwitch("hud_blink_off", 0, 0);
+  {  // the menu's Blink near the turn
+    bool on = wideOpts().blink;
     bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
     v.blink = on && turn && m <= 50;
   }
