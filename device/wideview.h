@@ -623,7 +623,7 @@ char g_wideRoad[96];   // the maneuver's own road / description, kept before com
 bool g_wideShown;      // our junction view is up (frame 3 shown)
 u32 g_wideHash, g_wideCount, g_wideSecMax;
 bool g_wideFailLogged;
-u32 g_wideCarTick;  // rounds since the switch wideview_car was read (every 50th)
+u32 g_wideCarTick, g_wideArtTick;  // rounds since the switch wideview_car was read (every 50th)
 // the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
 extern int (*g_song)(char *, char *, unsigned, unsigned *);
 extern bool g_optSong;
@@ -789,7 +789,10 @@ void wideSongFill(wv::View &v) {  // the song line and its album art (5 s after 
   if (const char *song = wideSong(&songSeq)) {
     wv::scopy(v.song, sizeof v.song, song);
     unsigned artSeq = 0;
-    v.art = g_art && g_art(v.artRgb, 20, &artSeq) && artSeq == songSeq;  // this song's art (else the note)
+    static bool artOn = true;
+    if (g_wideArtTick++ % 50 == 0)
+      artOn = !readSwitch("hud_art_off", 0, 0);  // the menu's Album art
+    v.art = artOn && g_art && g_art(v.artRgb, 20, &artSeq) && artSeq == songSeq;  // this song's art (else the note)
     if (!v.art)
       for (u32 i = 0; i < sizeof v.artRgb; i++)
         v.artRgb[i] = 0;
@@ -905,8 +908,9 @@ bool wideRound(const Guide &g) {
     wv::scopy(v.name, sizeof v.name, "도착");
   else if (!wv::isDistance(g_wideRoad))
     wv::scopy(v.name, sizeof v.name, g_wideRoad);
-  wv::scopy(v.eta, sizeof v.eta, g.etaS);
-  {  // the iPhone's remaining distance "4.3 km": number and unit
+  if (!g_etaOff)  // the menu's Arrival time and distance
+    wv::scopy(v.eta, sizeof v.eta, g.etaS);
+  if (!g_etaOff) {  // the iPhone's remaining distance "4.3 km": number and unit
     u32 i = 0;
     while (g.remS[i] && g.remS[i] != ' ' && (g.remS[i] < 'a' || g.remS[i] > 'z'))
       i++;
@@ -915,7 +919,7 @@ bool wideRound(const Guide &g) {
       i++;
     wv::scopy(v.remUnit, sizeof v.remUnit, g.remS + i);
   }
-  v.nl = g.nl <= 8 ? g.nl : 0;
+  v.nl = g.nl <= 8 && !g_lanesOff ? g.nl : 0;  // the menu's Lane guidance
   for (u32 i = 0; i < v.nl; i++) {
     u32 bits = 0;
     for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {

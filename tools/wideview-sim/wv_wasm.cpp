@@ -37,6 +37,8 @@ static PosTexts g_pos;
 bool posSnap(PosTexts &t, u32 &seq) { t = g_pos; seq = 1; return g_pos.n != 0; }
 bool g_optAddr = true, g_adasOnly = false;
 volatile u32 g_driveBase;  // hud.h: when driving started (ms)
+bool g_etaOff, g_lanesOff;  // the menu's Arrival time and distance / Lane guidance
+bool readSwitch(const char *, u32 *, u32 *) { return false; }  // the menu's Album art: on
 static char g_carWord[8];  // the switch file wideview_car
 static void cp0(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[i] && i + 1 < cap; i++) d[i] = s[i]; d[i] = 0; }
 void readWord(const char *, char *w, u32 cap) { cp0(w, cap, g_carWord); }

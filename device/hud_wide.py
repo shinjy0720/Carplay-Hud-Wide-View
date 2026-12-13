@@ -13,6 +13,8 @@ import os
 import shutil
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 EDITS = [
@@ -109,6 +111,46 @@ def patch(path, edits, tag):
     open(path, 'w', encoding='utf-8').write(s)
 
 
+WIDE_OPT = r'''// Wide View: the menu's car type and "CarPlay directions in HUD" applied within 5 s (no restart): read with the other options
+void wideOptRead() {
+  static int lastG = -1;
+  int g = readSwitch("hud_guidance", 0, 0) ? 1 : 0;
+  if (lastG >= 0 && g != lastG) {  // only a change: installs without the file keep drawing
+    g_enabled = g;
+    if (!g)
+      wideClear(true);
+    if (g_log)
+      g_log(g ? "CarPlayMenu: HUD: wide view: CarPlay directions in HUD on (menu)" : "CarPlayMenu: HUD: wide view: CarPlay directions in HUD off (menu)");
+  }
+  lastG = g;
+  static char lastCar[12];
+  static bool init;
+  char w[12];
+  readWord("hud_car", w, sizeof w);
+  bool same = true;
+  for (u32 i = 0; i < sizeof w; i++) {
+    if (w[i] != lastCar[i]) {
+      same = false;
+      break;
+    }
+    if (!w[i])
+      break;
+  }
+  if (!same) {
+    for (u32 i = 0; i < sizeof w; i++)
+      lastCar[i] = w[i];
+    if (init) {  // the car type changed in the menu: choose the boxes / terminal again, the picture from the start
+      wideClear(true);
+      chooseBox();
+      if (g_log)
+        g_log("CarPlayMenu: HUD: wide view: car type changed in the menu, applied");
+    }
+  }
+  init = true;
+}
+'''
+
+
 def main():
     root = sys.argv[1]
     src = os.path.join(root, 'src')
@@ -132,9 +174,18 @@ def main():
     for f in ('picojpeg.c', 'picojpeg.h'):
         shutil.copy(os.path.join(HERE, 'third_party', f), os.path.join(src, 'third_party', f))
     open(p, 'w', encoding='utf-8').write(s)
+    s = open(p, encoding='utf-8').read()
+    for a, b in (('    bool f = !readSwitch("hud_fast_off", 0, 0);', '    bool f = true;  // Wide View: reduce latency always (not in its menu)'),
+                 ('void offOptRead() {\n  viewOptRead();', WIDE_OPT + 'void offOptRead() {\n  viewOptRead();\n  wideOptRead();')):
+        if s.count(a) != 1:
+            raise SystemExit('[hud_wide] hud.h: anchor found %d times: %r' % (s.count(a), a[:60]))
+        s = s.replace(a, b)
+    open(p, 'w', encoding='utf-8').write(s)
     patch(os.path.join(src, 'rghook.c'), RG_EDITS, 'rghook.c')
+    import menu_wide
+    menu_wide.apply(root)
     patch(os.path.join(src, 'rghud.cpp'), RGHUD_EDITS, 'rghud.cpp')
-    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art, free driving')
+    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line, album art, free driving, menu')
 
 
 if __name__ == '__main__':

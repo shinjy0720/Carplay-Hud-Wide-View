@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Wide View's own car menu (CarPlay Advanced Settings > HUD effects), patched into the plugin source by hud_wide.py.
+
+Kept:   Arrival time and distance, Lane guidance, Street and drive time (no route), Song title on change,
+        Yield to the car's camera warning, Speed cameras, HUD debug log (all read again by the HUD within 5 s).
+Out:    Turn arrow, Blink near the turn, Effect colour >, Compass (no route), Picture without a route >, Below without a route >,
+        Reduce latency (always on), Scroll long text, Lanes or next turn below the arrow, Distance bar, Orange turn arrow when speeding
+        (the Wide View picture replaces what they changed).
+New:    Car picture (no route) > None / 3-door (F56) / 5-door (F55) / Convertible (F57) / Clubman (F54) / Countryman (F60)
+        (file wideview_car), Album art (file hud_art_off, present = off).
+Ids 400..433 and texts 60..67 are unused by the plugin (its highest: id 329, text 57)."""
+import os
+import re
+
+CARS = [('off', 'None'), ('f56', '3-door (F56)'), ('f55', '5-door (F55)'), ('f57', 'Convertible (F57)'),
+        ('f54', 'Clubman (F54)'), ('f60', 'Countryman (F60)')]
+DROP = ['84', '88', '234', '250', '254', '270', '274', '322', '92', '290', '310']  # actions of the rows taken out
+ACT_SUB, STATE_SUB, ACT_CAR0, MOD_CAR0, TXM_CAR0, TXT_CAR0 = 400, 401, 402, 408, 414, 60
+TXM_SUB, BTN_SUB, CMP_CAR0 = 420, 421, 422
+ACT_ART, MOD_ART, TXM_ART, CMP_ART, TXT_SUB, TXT_ART = 430, 431, 432, 433, 66, 67
+
+
+def once(s, a, b, tag):
+    n = s.count(a)
+    if n != 1:
+        raise SystemExit('[menu_wide] %s: anchor found %d times: %r' % (tag, n, a[:70]))
+    return s.replace(a, b)
+
+
+def xml(path):
+    s = open(path, encoding='utf-8').read()
+    tag = os.path.basename(path)
+    m = re.search(r'(<hmiState id="81"[^>]*>\s*<components>)(.*?)(</components>\s*</hmiState>)', s, re.S)
+    if not m:
+        raise SystemExit('[menu_wide] %s: HUD effects state not found' % tag)
+    rows = m.group(2)
+    ind = re.search(r'\n([ \t]*)<', rows).group(1)
+    for a in DROP:
+        rows, n = re.subn(r'\n[ \t]*<(?:checkbox|button) action="%s" [^>]*/>' % a, '', rows)
+        if n != 1:
+            raise SystemExit('[menu_wide] %s: row %s found %d times' % (tag, a, n))
+    rows, n = re.subn(r'(\n[ \t]*<checkbox action="230" [^>]*/>)',
+                      r'\1\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ind, ACT_SUB, BTN_SUB, TXM_SUB), rows)
+    rows, k = re.subn(r'(\n[ \t]*<checkbox action="238" [^>]*/>)',
+                      r'\1\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % (ind, ACT_ART, CMP_ART, MOD_ART, TXM_ART), rows)
+    if n != 1 or k != 1:
+        raise SystemExit('[menu_wide] %s: rows 230 / 238 not found' % tag)
+    radios = ''.join('%s  <radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>\n' % (
+        ind[:-2] if len(ind) >= 2 else ind, ACT_CAR0 + i, CMP_CAR0 + i, MOD_CAR0 + i, TXM_CAR0 + i) for i in range(len(CARS)))
+    so = ind[:-4] if len(ind) >= 4 else ''
+    state = '\n%s<hmiState id="%d" text="Car picture (no route)" textModel="%d">\n%s  <components>\n%s%s  </components>\n%s</hmiState>' % (
+        so, STATE_SUB, TXM_SUB, so, radios.replace(ind[:-2] + '  <radio', so + '    <radio'), so, so)
+    s = s[:m.start()] + m.group(1) + rows + m.group(3) + state + s[m.end():]
+    acts = '<hmiAction id="%d" target="%d"/>' % (ACT_SUB, STATE_SUB) + ''.join('<raAction id="%d"/>' % (ACT_CAR0 + i) for i in range(len(CARS))) \
+        + '<raAction id="%d"/>' % ACT_ART
+    k = s.rfind('</actions>')
+    s = s[:k] + acts + '\n  ' + s[k:]
+    mods = '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB)
+    for i in range(len(CARS)):
+        mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_CAR0 + i, TXM_CAR0 + i, TXT_CAR0 + i)
+    mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_ART, TXM_ART, TXT_ART)
+    s = once(s, '</models>', mods + '\n  </models>', tag)
+    open(path, 'w', encoding='utf-8').write(s)
+
+
+CPM_CODE = r'''
+// Wide View (menu_wide.py): "HUD effects > Car picture (no route)" (file wideview_car: f56 f55 f57 f54 f60, none without the file)
+// and "HUD effects > Album art" (file hud_art_off, present = off). The HUD reads both again within 5 s.
+namespace widemenu {
+const unsigned kCarAct = %(ACT_CAR0)d, kCarModel = %(MOD_CAR0)d, kArtAct = %(ACT_ART)d, kArtModel = %(MOD_ART)d;
+const int kN = %(N)d;
+const char *const kWords[kN] = { %(WORDS)s };
+const char *const kLabels[kN] = { %(LABELS)s };
+const char *const kCarFile = "/var/opt/hmi/data/rw/carplaymenu/wideview_car";
+const char *const kArtFile = "/var/opt/hmi/data/rw/carplaymenu/hud_art_off";
+int carLevelW() {
+  int fd = open(kCarFile, 0);
+  if (fd < 0)
+    return 0;
+  char b[8] = { 0 };
+  long n = read(fd, b, sizeof b - 1);
+  close(fd);
+  for (int k = 1; k < kN; k++)
+    if (n >= 3 && b[0] == kWords[k][0] && b[1] == kWords[k][1] && b[2] == kWords[k][2])
+      return k;
+  return 0;
+}
+bool artOn() {
+  int fd = open(kArtFile, 0);
+  if (fd < 0)
+    return true;
+  close(fd);
+  return false;
+}
+bool setCarW(int k) {
+  mkdir(kCfgDir, 0777);
+  if (k == 0)
+    unlink(kCarFile);
+  else {
+    int fd = open(kCarFile, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, kWords[k], 3);
+      (void)w;
+      close(fd);
+    }
+  }
+  for (int j = 0; j < kN; j++)
+    g_app->updateModel(kCarModel + (unsigned)j, j == k);
+  char b[120];
+  snprintf(b, sizeof b, "CarPlayMenu: Car picture (no route) -> %%s (applies within 5 s)", kLabels[k]);
+  logLine(b);
+  return true;
+}
+bool onArt(void *, const bmw::Parcel &) {
+  bool on = !artOn();
+  mkdir(kCfgDir, 0777);
+  if (on)
+    unlink(kArtFile);
+  else {
+    int fd = open(kArtFile, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, "1", 1);
+      (void)w;
+      close(fd);
+    }
+  }
+  g_app->updateModel(kArtModel, on);
+  logLine(on ? "CarPlayMenu: Album art -> ON (applies within 5 s)" : "CarPlayMenu: Album art -> OFF (applies within 5 s)");
+  return true;
+}
+%(STUBS)s
+}  // namespace widemenu
+'''
+
+
+def cpm(path):
+    s = open(path, encoding='utf-8').read()
+    stubs = ''.join('bool onCar%d(void *, const bmw::Parcel &) {\n  return setCarW(%d);\n}\n' % (i, i) for i in range(len(CARS)))
+    code = CPM_CODE % dict(ACT_CAR0=ACT_CAR0, MOD_CAR0=MOD_CAR0, ACT_ART=ACT_ART, MOD_ART=MOD_ART, N=len(CARS),
+                           WORDS=', '.join('"%s"' % w for w, _ in CARS), LABELS=', '.join('"%s"' % l for _, l in CARS), STUBS=stubs)
+    s = once(s, 'bool appOnInit(bmw::PluginApp *self) {', code + '\nbool appOnInit(bmw::PluginApp *self) {', 'cpm.cpp')
+    reg = '''  {  // Wide View (menu_wide.py)
+    static const Stub wcars[widemenu::kN] = { %s };
+    for (int k = 0; k < widemenu::kN; k++) {
+      bmw::ActionDelegate d;
+      d.object = self;
+      d.stub = wcars[k];
+      self->addHandler(widemenu::kCarAct + (unsigned)k, d);
+    }
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = widemenu::onArt;
+    self->addHandler(widemenu::kArtAct, d);
+  }
+  static const Stub cols[3] = { onColOrange, onColGrey, onColWhite };''' % ', '.join('widemenu::onCar%d' % i for i in range(len(CARS)))
+    s = once(s, '  static const Stub cols[3] = { onColOrange, onColGrey, onColWhite };', reg, 'cpm.cpp')
+    s = once(s, '  int cl = colourLevel();', '''  {  // Wide View (menu_wide.py)
+    int wc = widemenu::carLevelW();
+    for (int k = 0; k < widemenu::kN; k++)
+      self->updateModel(widemenu::kCarModel + (unsigned)k, k == wc);
+    self->updateModel(widemenu::kArtModel, widemenu::artOn());
+  }
+  int cl = colourLevel();''', 'cpm.cpp')
+    s = once(s, 'kHudOnly ? "applies at the next CarPlay connection, or Restart to apply" : "applies after Restart to apply"',
+             '"applies within 5 s (Wide View)"', 'cpm.cpp')
+    open(path, 'w', encoding='utf-8').write(s)
+
+
+def texts(path):
+    s = open(path, encoding='utf-8').read()
+    add = ''.join("    %d: '%s',\n" % (TXT_CAR0 + i, l) for i, (_, l) in enumerate(CARS))
+    add += "    %d: 'Car picture (no route)',\n    %d: 'Album art',\n" % (TXT_SUB, TXT_ART)
+    s = once(s, "TEXTS = {\n", "TEXTS = {\n" + add, 'texts.py')
+    open(path, 'w', encoding='utf-8').write(s)
+
+
+def apply(root):
+    xml(os.path.join(root, 'plugin', 'CarPlayMenu.xml'))  # build.sh cuts the HUD-only menu out of it
+    b = os.path.join(root, 'build.sh')
+    t = open(b, encoding='utf-8').read()
+    t = once(t, 'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50}', 'keep_states = {20, 81, 93, 291, 311, 121, 41, 44, 50, %d}' % STATE_SUB,
+             'build.sh')
+    open(b, 'w', encoding='utf-8').write(t)
+    cpm(os.path.join(root, 'src', 'cpm.cpp'))
+    texts(os.path.join(root, 'src', 'texts.py'))

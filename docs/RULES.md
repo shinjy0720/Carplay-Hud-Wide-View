@@ -104,5 +104,26 @@
 ## 차 그림 (2026-12-14)
 - 목적지 없이 주행할 때 **구분선 바로 위 가운데에 차 옆모습**(높이 44 px, 바퀴가 선에 닿게). 카메라·구간단속은 그 위 좌측 최상단.
 - 차종: 스위치 `wideview_car` = `f56`(3도어) `f55`(5도어) `f57`(컨버터블) `f54`(클럽맨) `f60`(컨트리맨), 없거나 다른 값이면 차 없음. 50번째 그림마다 다시 읽음(몇 초).
-- 설치 앱(PC·안드로이드) CarPlay HUD 탭 "Wide View 차 그림" 버튼으로 고름(HudLayoutEngine.setWideCar).
+- 차의 HUD 메뉴(HUD effects > Car picture (no route))에서 고름(아래 '차 HUD 메뉴').
 - 그림: 사용자가 준 선 그림(`device/art/cars/*.png`, 바닥선 뺌)을 밝기 반전 → 평균으로 44 px → 2배 밝게 → 2비트.
+
+## 차 HUD 메뉴 (Wide View 빌드만, 2026-12-14, `device/menu_wide.py`)
+CarPlay Advanced Settings > HUD effects (기본 메뉴·HUD 전용 메뉴 둘 다):
+- Arrival time and distance (`hud_eta_off`) — 오른쪽 칸 도착시간·남은거리
+- Lane guidance (`hud_lanes_off`) — 차로 줄
+- Street and drive time (no route) (`hud_offnavi_off`) — 선 아래 동·도로·주행시간
+- **Car picture (no route) >** None / 3-door (F56) / 5-door (F55) / Convertible (F57) / Clubman (F54) / Countryman (F60) (`wideview_car`)
+- Song title on change (`hud_song_off`)
+- **Album art** (`hud_art_off`, 있으면 끔)
+- Yield to the car's camera warning (`hud_cam_yield_off`)
+- Speed cameras (`hud_adas`)
+- HUD debug log (`hud_debug`)
+뺀 것: Turn arrow, Blink near the turn, Effect colour >, Compass (no route), Picture / Below without a route >, Reduce latency(항상 켬),
+Scroll long text, Lanes or next turn below the arrow, Distance bar, Orange turn arrow when speeding.
+
+**전부 재부팅 없이 5초 안에 적용**: 위 항목은 HUD 가 5초마다 다시 읽음. 추가로 Wide View 는
+- Car and HUD type(`hud_car`)이 바뀌면 그림을 지우고 chooseBox() 다시(기존: 재시작 필요),
+- CarPlay directions in HUD(`hud_guidance`) 파일이 생기거나 지워지면 그리기 켜고 끔(HUD 전용 설치에서도 연결 중 바로).
+  단, 이 파일이 없는 상태로 CarPlay 가 연결되면 mm-ipod 에 HUD 가 아예 안 올라와서 켜는 건 다음 연결부터(재부팅은 아님).
+Car and HUD type 의 선택지와 감지는 MINI용 커스텀과 같음.
+메뉴 글자는 기존 메뉴처럼 영어.
