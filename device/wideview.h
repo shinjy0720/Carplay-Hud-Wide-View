@@ -453,7 +453,11 @@ void draw(const View &v) {
       char l[8];
       utoa(l, sizeof l, v.camLimit);
       text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
+      if (v.nl >= 4) {  // 4 lanes and more: the camera distance under the sign, the lanes get the wide row
+        int cw = distW(v.camNum, v.camUnit, 15, 12);
+        dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
+      } else
+        dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
     } else {
       const u16 c = v.secOver ? cRed() : white;
       mask(kWv_DISC, 58, 6, cRed());
@@ -497,7 +501,8 @@ void draw(const View &v) {
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
     static const int lwW[9] = { 0, 0, 0, 0, 29, 23, 19, 16, 14 };  // from x 128 (gen_assets LANE_WIDE_X0)
-    const bool wide = v.nl >= 4 && distEnd + 6 <= 128;  // 4 lanes and more, the distance clear of it: 30 px more
+    // 4 lanes and more: the row from x 128 (30 px more) with a camera (its distance under the sign) or with the big distance clear of it
+    const bool wide = v.nl >= 4 && (v.cam || (!v.sec && distEnd + 6 <= 128));
     int w = wide ? lwW[v.nl] : lw[v.nl], x0 = wide ? 128 : 158;
     for (u32 i = 0; i < v.nl; i++) {
       int x = x0 + (int)i * w;
@@ -1037,6 +1042,8 @@ bool wideRound(const Guide &g) {
     v.laneRec[i] = g.lanes[i].status >= 1;
   }
   wideAdas(v, false);
+  if (v.sec)
+    v.nl = 0;  // average speed check: the section alone, no lane row
   if (g.hasNext) {
     v.next = true;
     v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
