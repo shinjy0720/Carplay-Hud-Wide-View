@@ -252,6 +252,32 @@ void firstDirection(const char *s, char *out, u32 cap) {
     scat(out, cap, " 방면");
 }
 // the largest size that fits (sizes high to low): the whole name down to fullMin, then the first direction, then '…'
+// the song line: the whole text at 16, 14 or 12 px, else cut with an ellipsis at 12 px
+u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
+  static const u32 sizes[] = { 16, 14, 12 };
+  for (u32 i = 0; i < 3; i++)
+    if (textW(font(false, sizes[i]), s) <= maxw) {
+      scopy(out, cap, s);
+      return sizes[i];
+    }
+  const WvFont *f = font(false, 12);
+  scopy(out, cap, s);
+  for (u32 n = slen(out); n; n = slen(out)) {
+    char t[240];
+    scopy(t, sizeof t, out);
+    scat(t, sizeof t, "…");
+    if (textW(f, t) <= maxw) {
+      scopy(out, cap, t);
+      return 12;
+    }
+    u32 k = n - 1;
+    while (k && ((u8)out[k] & 0xC0) == 0x80)
+      k--;
+    out[k] = 0;
+  }
+  scopy(out, cap, "…");
+  return 12;
+}
 u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap) {
   for (u32 i = 0; i < ns; i++)
     if (sizes[i] >= fullMin && textW(font(false, sizes[i]), name) <= maxw) {
@@ -357,6 +383,7 @@ struct View {
   char nNum[12];
   const char *nUnit;
   char nName[160];
+  char song[200];  // "가수 - 제목" for 5 s after the song changed: drawn in place of the next-turn row
 };
 
 void draw(const View &v) {
@@ -432,7 +459,12 @@ void draw(const View &v) {
     dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
   }
   rect(0, 87, W - 1, 88, white);
-  if (v.next) {
+  if (v.song[0]) {
+    mask(kWv_NOTE, 6, 92, white);
+    char t[220];
+    u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
+    text(font(false, s), 32, 111, t, white);
+  } else if (v.next) {
     mask(smallMask(v.nKind), 6, 92, white);
     int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
     if (v.nName[0]) {
@@ -506,6 +538,53 @@ char g_wideRoad[96];   // the maneuver's own road / description, kept before com
 bool g_wideShown;      // our junction view is up (frame 3 shown)
 u32 g_wideHash, g_wideCount, g_wideSecMax;
 bool g_wideFailLogged;
+// the song (hud_offnavi: rghook.c reads iAP2 NowPlayingUpdate, hud.h's g_song hands it over; the car menu's song option)
+extern int (*g_song)(char *, char *, unsigned, unsigned *);
+extern bool g_optSong;
+void songTidy(const char *in, char *o, u32 cap);
+const u32 kWideSongMs = 5000;
+// "가수 - 제목" for 5 s after the song changes (not for the first song of the session), else 0
+const char *wideSong() {
+  static u32 seen, until;
+  static bool init;
+  static char line[200];
+  if (!g_song)
+    return 0;
+  char t[128], a[128];
+  unsigned seq = 0;
+  int known = g_song(t, a, sizeof t, &seq);
+  if (!init || !g_optSong) {
+    init = true;
+    seen = seq;
+    until = 0;
+    return 0;
+  }
+  if (known && seq != seen) {
+    seen = seq;
+    char tt[128], aa[128];
+    songTidy(t, tt, sizeof tt);
+    songTidy(a, aa, sizeof aa);
+    wv::scopy(line, sizeof line, aa);
+    if (aa[0] && tt[0])
+      wv::scat(line, sizeof line, " - ");
+    wv::scat(line, sizeof line, tt);
+    until = nowMs() + kWideSongMs;
+    if (!until)
+      until = 1;
+    if (g_log) {
+      char m[240];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: song for 5 s: %s", line);
+      g_log(m);
+    }
+  }
+  if (!until)
+    return 0;
+  if ((int)(nowMs() - until) >= 0) {
+    until = 0;
+    return 0;
+  }
+  return line[0] ? line : 0;
+}
 
 // force: also when this process never showed it (drawClear: a route's end, the probe's left-over clear after mm-ipod ended)
 void wideClear(bool force) {  // the cluster's own frame back (beta.9's kHvRestore)
@@ -603,6 +682,8 @@ bool wideRound(const Guide &g) {
     else if (!wv::isDistance(g.nRoad))
       wv::scopy(v.nName, sizeof v.nName, g.nRoad);
   }
+  if (const char *song = wideSong())
+    wv::scopy(v.song, sizeof v.song, song);
   u32 h = wideHashOf(v);
   g_shown = true;
   g_fresh = false;

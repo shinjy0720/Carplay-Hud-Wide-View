@@ -109,6 +109,15 @@ def lane_mask(dirs, lw, lh):
     return shape(lw, lh, dr)
 
 
+def note_mask(w, h):
+    """a music note for the song line: head, stem, flag."""
+    def dr(d):
+        d.ellipse([1 * K, 13 * K, 10 * K, 20 * K], fill=255)
+        d.rectangle([7.5 * K, 2 * K, 10 * K, 17 * K], fill=255)
+        d.polygon([(7.5 * K, 2 * K), (16 * K, 6 * K), (16 * K, 10 * K), (10 * K, 7 * K)], fill=255)
+    return shape(w, h, dr)
+
+
 def ring_mask(r, filled):
     n = 2 * r
 
@@ -194,6 +203,7 @@ def main():
         lw = int((LANE_X1 - LANE_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANE%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
+    mask('NOTE', note_mask(18, 22), 18, 22)
     mask('RING', ring_mask(13, False), 26, 26)
     mask('DISC', ring_mask(13, True), 26, 26)
 

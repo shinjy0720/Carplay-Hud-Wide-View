@@ -48,10 +48,14 @@ def main():
         if n != 1:
             raise SystemExit('[hud_wide] anchor found %d times: %r' % (n, a[:70]))
         s = s.replace(a, b)
+    for need in ('int (*g_song)(char *, char *, unsigned, unsigned *) = 0;', 'void songTidy(const char *in, char *o, u32 cap)',
+                 'bool g_optAddr = true, g_optCompass = true, g_optSong = true;'):
+        if s.count(need) != 1:  # wideview.h's song line uses hud_offnavi's song (rghook.c) and the car menu's song option
+            raise SystemExit('[hud_wide] hud_offnavi song not found: %r' % need[:60])
     for f in ('wideview.h', 'wideview_assets.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     open(p, 'w', encoding='utf-8').write(s)
-    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield')
+    print('[hud_wide] applied: showRound -> wideRound, drawClear -> wideClear, road kept, nav yield, song line')
 
 
 if __name__ == '__main__':

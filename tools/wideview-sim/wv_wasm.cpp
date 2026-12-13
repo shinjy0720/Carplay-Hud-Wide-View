@@ -16,13 +16,34 @@ static AdasView g_av; static bool g_avOn;
 bool adasView(AdasView &v) { v = g_av; return g_avOn; }
 u32 adasRoundDist(u32 m) { if (m >= 1000) return (m + 50) / 100 * 100; return (m + 25) / 50 * 50; }
 void adasNewPass() {}
-bool g_shown, g_fresh; void (*g_log)(const char *) = 0; bool verbose() { return false; } u32 nowMs() { return 0; }
+bool g_shown, g_fresh; void (*g_log)(const char *) = 0; bool verbose() { return false; }
+static u32 g_now; u32 nowMs() { return g_now; }
 enum { kRemoveAll = 0x220, kSetVisibility = 0x204 };
 static u32 g_calls, g_c05calls, g_bytes;
 bool call(u16 fkt, const u8 *, u32 n, bool = false, u32 = 0) { g_calls++; if (fkt == 0xC05) { g_c05calls++; g_bytes += n; } return true; }
 bool callH(u16 f, u16) { return call(f, 0, 2); }
 bool callHB(u16 f, u16, u8, bool = false) { return call(f, 0, 3); }
 bool switchVis(u16, u16) { return call(0x20e, 0, 4); }
+// the song as hud.h's g_song (rghook.c rg_song) would give it: title, artist, how many times it changed
+static char g_title[128], g_artist[128]; static unsigned g_seq;
+static void cp(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[i] && i + 1 < cap; i++) d[i] = s[i]; d[i] = 0; }
+static int simSong(char *t, char *a, unsigned cap, unsigned *seq) { cp(t, cap, g_title); cp(a, cap, g_artist); *seq = g_seq; return g_title[0] != 0; }
+int (*g_song)(char *, char *, unsigned, unsigned *) = simSong;
+bool g_optSong = true;
+void songTidy(const char *in, char *o, u32 cap) {  // hud.h songTidy: brackets (feat. ...) out, spaces tidied
+  u32 k = 0; int depth = 0; bool sp = false;
+  for (const char *q = in; *q && k + 1 < cap; q++) {
+    char c = *q;
+    if (c == '(' || c == '[') { depth++; continue; }
+    if ((c == ')' || c == ']') && depth) { depth--; continue; }
+    if (depth) continue;
+    if (c == ' ') { sp = k > 0; continue; }
+    if (sp && k + 2 < cap) o[k++] = ' ';
+    sp = false; o[k++] = c;
+  }
+  o[k] = 0;
+  if (!k) cp(o, cap, in);
+}
 #include "wideview.h"
 
 static Guide g_in;
@@ -41,10 +62,12 @@ EXPORT("set") void set_(int id, int v) {
   case 20: g_avOn = v != 0; break; case 21: g_av.camFound = v; break; case 22: g_av.camLimit = v; break; case 23: g_av.camDist = (u32)v; break;
   case 24: g_av.over = v; break; case 25: g_av.secActive = v; break; case 26: g_av.secLimit = v; break; case 27: g_av.secAvg = v; break;
   case 28: g_av.secRemain = (u32)v; break; case 29: g_wideSecMax = (u32)v; break;
+  case 30: g_now = (u32)v; break; case 31: g_seq++; break;  // clock (ms); the song changed
   }
 }
-// strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km")
+// strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km") 4 song title 5 artist
 EXPORT("setStr") void setStr_(int id) {
+  if (id == 4 || id == 5) { cp(id == 4 ? g_title : g_artist, 128, g_s); return; }
   char *d = id == 0 ? g_wideRoad : id == 1 ? g_in.nRoad : id == 2 ? g_in.etaS : g_in.remS;
   u32 cap = id == 0 ? sizeof g_wideRoad : id == 1 ? sizeof g_in.nRoad : id == 2 ? sizeof g_in.etaS : sizeof g_in.remS;
   wv::scopy(d, cap, g_s);

@@ -131,6 +131,14 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 </div>
 
 <div class="card">
+<h2>노래</h2>
+<div class="row"><label for="artist">가수</label><input id="artist" type="text" value="아이유"><span></span></div>
+<div class="row"><label for="title">제목</label><input id="title" type="text" value="밤편지"><span></span></div>
+<div class="btns" style="margin-top:8px"><button id="songGo">곡 바뀜</button></div>
+<p class="note">곡이 바뀌면 다음 안내 줄에 "가수 - 제목"을 5초 동안 보여 줍니다. 괄호 부분(feat. 등)은 뺍니다. 차에서는 연결 후 첫 곡은 띄우지 않습니다.</p>
+</div>
+
+<div class="card">
 <h2>다음 안내</h2>
 <div class="row"><label for="next">다음 안내</label><input id="next" type="checkbox" checked><span></span></div>
 <div class="row"><label for="nType">회전</label><select id="nType"></select><span></span></div>
@@ -198,6 +206,7 @@ function draw() {
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
+  ex.set(30, Math.round(performance.now()));
   const bytes = ex.render(), calls = ex.c05calls();
   const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
   for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = ((p>>10)&31)*255/31; img.data[i*4+1] = ((p>>5)&31)*255/31; img.data[i*4+2] = (p&31)*255/31; img.data[i*4+3] = 255; }
@@ -266,6 +275,10 @@ $('play').addEventListener('click', () => {
   playing = !playing; $('play').textContent = playing ? '멈춤' : '주행 재생';
   if (playing) { if (n('dist') <= 0) $('dist').value = 923; last = 0; pics = 0; busyUntil = 0; shownHash = 0; requestAnimationFrame(tick); }
 });
+$('songGo').addEventListener('click', () => {
+  setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(31, 1); refresh();
+  clearTimeout(window.songT); window.songT = setTimeout(refresh, 5050);
+});
 $('step').addEventListener('click', () => { const r = draw(); show(r.img); shownHash = r.h; stats(r); });
 
 
@@ -287,7 +300,7 @@ document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', 
     const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
     ({instance: {exports: ex}} = await WebAssembly.instantiate(bin, {}));
     $('cap').textContent = '헤드유닛 렌더러(WebAssembly) 준비됨 — 값을 바꾸면 바로 다시 그립니다.'; zoomTo(1);
-    apply(PRESETS['카메라']);
+    setStr(5, $('artist').value); setStr(4, $('title').value); apply(PRESETS['카메라']);
   } catch (err) { $('cap').textContent = 'WebAssembly를 불러오지 못했습니다: ' + err.message; }
 })();
 }
