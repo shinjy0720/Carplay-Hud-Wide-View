@@ -49,13 +49,14 @@ EXPORT("setStr") void setStr_(int id) {
   u32 cap = id == 0 ? sizeof g_wideRoad : id == 1 ? sizeof g_in.nRoad : id == 2 ? sizeof g_in.etaS : sizeof g_in.remS;
   wv::scopy(d, cap, g_s);
 }
-// lane i: status (0 not good, 1 good, 2 preferred) and ways (bits: 1 left, 2 straight, 4 right)
+// lane i: status (0 not good, 1 good, 2 preferred) and ways (bits: 1 left, 2 straight, 4 right, 8 U-turn)
 EXPORT("lane") void lane_(int i, int status, int bits) {
   if (i < 0 || i > 7) return;
   Lane &l = g_in.lanes[i]; l.status = (u32)status; l.na = 0;
   if (bits & 1) l.ang[l.na++] = -90;
   if (bits & 2) l.ang[l.na++] = 0;
   if (bits & 4) l.ang[l.na++] = 90;
+  if (bits & 8) l.ang[l.na++] = -180;
 }
 // draws the round as the head unit would; returns the C05 bytes sent (0: nothing new)
 EXPORT("render") u32 render_() { g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideRound(g_in); return g_bytes; }

@@ -80,13 +80,7 @@ def shape(w, h, draw):
 
 def arrow_mask(kind, w, h, small):
     def dr(d):
-        R_d = _Shim(d)
-        if kind == 'arrive':
-            R.dest_mark(R_d, 0, 0, w, h)
-        elif small:
-            R.arrow(R_d, R.turn_path(kind, 0, 0, w, h), w * 0.28, w * 0.34, w * 0.36, 255)
-        else:
-            R.arrow(R_d, R.turn_path(kind, 0, 0, w, h), w * 0.24, w * 0.3, w * 0.32, 255)
+        R.draw_turn(_Shim(d), kind, 0, 0, w, h, small, 255)
     return shape(w, h, dr)
 
 
@@ -101,7 +95,7 @@ class _Shim:  # hudrender draws with RGB colours on an RGB canvas; here 255 on a
         self.d.line(pts, fill=255, width=width)
 
     def ellipse(self, box, fill=None):
-        self.d.ellipse(box, fill=0 if fill == (0, 0, 0) else 255)
+        self.d.ellipse(box, fill=fill[0] if isinstance(fill, tuple) else 255)  # black cuts, the dim ring stays dim
 
     def rectangle(self, box, fill=None):
         self.d.rectangle(box, fill=255)
@@ -110,14 +104,8 @@ class _Shim:  # hudrender draws with RGB colours on an RGB canvas; here 255 on a
 def lane_mask(dirs, lw, lh):
     def dr(d):
         s = _Shim(d)
-        cx, y0, y1 = lw / 2, 0, lh
-        for dir_ in dirs:
-            if dir_ == 'straight':
-                pts = [(cx, y1), (cx, y0)]
-            else:
-                sg = 1 if dir_ == 'right' else -1
-                pts = R.rpath([(cx, y1), (cx, y0 + 16), (cx + sg * lw * 0.42, y0 + 7)], 4)
-            R.arrow(s, pts, 4, 4.5, 6, 255)
+        for pts, w, head, hl in R.lane_paths(dirs, lw / 2, lw, 0, lh):
+            R.arrow(s, pts, w, head, hl, 255)
     return shape(lw, lh, dr)
 
 
@@ -141,9 +129,14 @@ def label_mask(text, size):
     return dict(w=w, h=h, bx=x0, by=y0, lv=[q2(sharp(v, False)) for v in m.getdata()])
 
 
-KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive']
+KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive'] + ['rb%d' % a for a in R.RB_EXITS]
+
+
+def kname(k):
+    return k.upper().replace('-', 'M')
 LANE_DIRS = [('left',), ('straight',), ('right',), ('left', 'straight'), ('straight', 'right'), ('left', 'right'),
-             ('left', 'straight', 'right')]
+             ('left', 'straight', 'right'), ('uturn',), ('uturn', 'left'), ('uturn', 'straight'),
+             ('uturn', 'left', 'straight')]
 LANE_X0, LANE_X1, LANE_Y0, LANE_Y1 = 158, 246, 8, 46
 
 
@@ -193,9 +186,9 @@ def main():
         masks.append((mid, w, h, bx, by, add(levels, w, h)))
 
     for i, k in enumerate(KINDS):
-        mask('BIG_%s' % k.upper(), arrow_mask(k, 46, 72, False), 46, 72)
-        mask('CAM_%s' % k.upper(), arrow_mask(k, 44, 52, False), 44, 52)
-        mask('SMALL_%s' % k.upper(), arrow_mask(k, 18, 22, True), 18, 22)
+        mask('BIG_%s' % kname(k), arrow_mask(k, 46, 72, False), 46, 72)
+        mask('CAM_%s' % kname(k), arrow_mask(k, 44, 52, False), 44, 52)
+        mask('SMALL_%s' % kname(k), arrow_mask(k, 18, 22, True), 18, 22)
     lh = LANE_Y1 - LANE_Y0
     for n in range(1, 9):
         lw = int((LANE_X1 - LANE_X0) / n)

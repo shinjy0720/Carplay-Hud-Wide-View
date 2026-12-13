@@ -286,7 +286,8 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 }
 
 // ---- maneuvers
-enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive };
+// kRound + 0..7: roundabout exits -135, -90, -45, 0, 45, 90, 135, 180 degrees (gen_assets RB_EXITS)
+enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound };
 bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
 int kindOf(u32 type, int angle, u32 side) {
   bool lht = side == 1;
@@ -302,33 +303,36 @@ int kindOf(u32 type, int angle, u32 side) {
   }
   if (isArrival(type))
     return kArrive;
-  if (type == 6 || type == 7 || (type >= 28 && type <= 46)) {
-    int a = angle < 0 ? -angle : angle;
-    if (a <= 20) return kStraight;
-    if (a >= 160) return kUturn;
-    if (a <= 65) return angle < 0 ? kSlightLeft : kSlightRight;
-    return angle < 0 ? kLeft : kRight;
+  if (type == 6 || type == 7 || (type >= 28 && type <= 46)) {  // roundabout: the exit nearest the angle
+    if (angle >= 158 || angle <= -158)
+      return kRound + 7;
+    int i = (angle + 135 + 22) / 45;  // angle -157..157 -> 0..6 (no division by a variable)
+    return kRound + (i < 0 ? 0 : i > 6 ? 6 : i);
   }
   return kStraight;
 }
 int bigMask(int k, bool cam) {
   static const int big[] = { kWv_BIG_STRAIGHT, kWv_BIG_LEFT, kWv_BIG_RIGHT, kWv_BIG_SLIGHT_LEFT, kWv_BIG_SLIGHT_RIGHT,
-                             kWv_BIG_UTURN, kWv_BIG_ARRIVE };
+                             kWv_BIG_UTURN, kWv_BIG_ARRIVE, kWv_BIG_RBM135, kWv_BIG_RBM90, kWv_BIG_RBM45, kWv_BIG_RB0,
+                             kWv_BIG_RB45, kWv_BIG_RB90, kWv_BIG_RB135, kWv_BIG_RB180 };
   static const int camm[] = { kWv_CAM_STRAIGHT, kWv_CAM_LEFT, kWv_CAM_RIGHT, kWv_CAM_SLIGHT_LEFT, kWv_CAM_SLIGHT_RIGHT,
-                              kWv_CAM_UTURN, kWv_CAM_ARRIVE };
+                              kWv_CAM_UTURN, kWv_CAM_ARRIVE, kWv_CAM_RBM135, kWv_CAM_RBM90, kWv_CAM_RBM45, kWv_CAM_RB0,
+                              kWv_CAM_RB45, kWv_CAM_RB90, kWv_CAM_RB135, kWv_CAM_RB180 };
   return cam ? camm[k] : big[k];
 }
 int smallMask(int k) {
   static const int sm[] = { kWv_SMALL_STRAIGHT, kWv_SMALL_LEFT, kWv_SMALL_RIGHT, kWv_SMALL_SLIGHT_LEFT,
-                            kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE };
+                            kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE, kWv_SMALL_RBM135, kWv_SMALL_RBM90,
+                            kWv_SMALL_RBM45, kWv_SMALL_RB0, kWv_SMALL_RB45, kWv_SMALL_RB90, kWv_SMALL_RB135, kWv_SMALL_RB180 };
   return sm[k];
 }
-// lanes: n 1..8, dirs bits L 1, S 2, R 4
+// lanes: n 1..8, dirs bits L 1, S 2, R 4, U-turn 8
 int laneMask(u32 n, u32 bits) {
-  static const int combo[8] = { -1, 0, 1, 3, 2, 5, 4, 6 };  // bits -> LANE_DIRS order (L, S, R, LS, SR, LR, LSR)
-  if (n < 1 || n > 8 || !bits || bits > 7)
+  // bits -> LANE_DIRS order (L, S, R, LS, SR, LR, LSR, U, UL, US, ULS); a U-turn with a right arm drops the right
+  static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
+  if (n < 1 || n > 8 || !bits || bits > 15)
     return -1;
-  return kWv_LANE1_L + (int)(n - 1) * 7 + combo[bits];
+  return kWv_LANE1_L + (int)(n - 1) * 11 + combo[bits];
 }
 
 // ---- the state that makes one picture
@@ -560,7 +564,7 @@ bool wideRound(const Guide &g) {
     u32 bits = 0;
     for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
       int a = g.lanes[i].ang[j];
-      bits |= a < -20 ? 1u : a > 20 ? 4u : 2u;
+      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
     }
     if (!bits) {
       v.nl = 0;  // a lane without a way: no lane row

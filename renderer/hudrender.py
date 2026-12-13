@@ -98,18 +98,97 @@ def dest_mark(d, x, y, w, h, s=1.0):
     d.ellipse([(cx - ri) * K, (cy - ri) * K, (cx + ri) * K, (cy + ri) * K], fill=(0, 0, 0))
 
 
-def big_arrow(d, kind, box):
-    x, y, w, h = box
+RB_EXITS = [-135, -90, -45, 0, 45, 90, 135, 180]  # roundabout exits drawn (degrees from straight on, + right)
+
+
+def uturn_arrow(d, x, y, w, h, small, col):
+    """a wide U: up the right leg, over the top, down the left leg to a head pointing down (right-hand traffic)."""
+    sw = w * (0.2 if small else 0.19)
+    head, hl = w * (0.23 if small else 0.22), w * (0.26 if small else 0.24)
+    xl, xr = x + head + 0.5, x + w - sw / 2 - 0.5
+    r = (xr - xl) / 2
+    top = y + sw / 2 + 1
+    arrow(d, rpath([(xr, y + h), (xr, top), (xl, top), (xl, y + h * (0.62 if small else 0.6))], r), sw, head, hl, col)
+
+
+RING_DIM = (95, 95, 95)
+
+
+def round_arrow(d, angle, x, y, w, h, small, col):
+    """roundabout: a dim ring, entry from the bottom, the way round counter-clockwise (seen from above: bottom,
+    right, top, left) drawn bright, and the exit leaving the ring outward at the exit angle."""
+    cx = x + w / 2
+    sw = w * (0.17 if small else 0.13)
+    r = w * (0.22 if small else 0.21)
+    cy = y + h * (0.46 if small else 0.42)
+    rw = max(1.0, sw * 0.4)
+    d.ellipse([(cx - r - rw / 2) * K, (cy - r - rw / 2) * K, (cx + r + rw / 2) * K, (cy + r + rw / 2) * K], fill=RING_DIM)
+    ri = r - rw / 2
+    d.ellipse([(cx - ri) * K, (cy - ri) * K, (cx + ri) * K, (cy + ri) * K], fill=(0, 0, 0))
+    a_end = -90 if angle >= 180 else angle
+    pts = [(cx, y + h), (cx, cy + r + sw * 0.5)]
+    steps = 30
+    for i in range(1, steps + 1):
+        phi = math.radians(180 + (a_end - 180) * i / steps)
+        pts.append((cx + r * math.sin(phi), cy - r * math.cos(phi)))
+    head, hl = w * (0.2 if small else 0.16), w * (0.22 if small else 0.19)
+    if angle >= 180:  # all the way round and back down, left of the entry
+        pts.append((cx - r, cy + r + hl + (2 if small else 6)))
+        head *= 0.8
+    else:
+        phi = math.radians(a_end)
+        arm = w * (0.3 if small else 0.27)
+        pts.append((cx + (r + arm) * math.sin(phi), cy - (r + arm) * math.cos(phi)))
+    arrow(d, pts, sw, head, hl, col)
+
+
+def draw_turn(d, kind, x, y, w, h, small, col=None):
+    col = col or WH
     if kind == 'arrive':
         return dest_mark(d, x, y, w, h)
-    arrow(d, turn_path(kind, x, y, w, h), w * 0.24, w * 0.3, w * 0.32, WH)
+    if kind == 'uturn':
+        return uturn_arrow(d, x, y, w, h, small, col)
+    if kind.startswith('rb'):
+        return round_arrow(d, int(kind[2:]), x, y, w, h, small, col)
+    if small:
+        arrow(d, turn_path(kind, x, y, w, h), w * 0.28, w * 0.34, w * 0.36, col)
+    else:
+        arrow(d, turn_path(kind, x, y, w, h), w * 0.24, w * 0.3, w * 0.32, col)
+
+
+def big_arrow(d, kind, box):
+    draw_turn(d, kind, *box, False)
 
 
 def small_arrow(d, kind, box):
-    x, y, w, h = box
-    if kind == 'arrive':
-        return dest_mark(d, x, y, w, h)
-    arrow(d, turn_path(kind, x, y, w, h), w * 0.28, w * 0.34, w * 0.36, WH)
+    draw_turn(d, kind, *box, True)
+
+
+LANE_ARM_Y = 17     # where a left/right arm leaves the stem (from the top of the lane row)
+
+
+def lane_paths(dirs, cx, lw, y0, y1):
+    """centre lines of the arrows of one lane: left/right leave the stem at a right angle and point sideways,
+    the U-turn hooks over to the left and points down. Returns [(points, stroke, head half-width, head length)]."""
+    out = []
+    u = 'uturn' in dirs
+    alone = len(dirs) == 1
+    reach = max(5.0, min(lw * (0.62 if alone else 0.46), 17.0 if alone else 15.0))
+    for dr in dirs:
+        if dr == 'straight':
+            out.append(([(cx, y1), (cx, y0)], 4, 4.5, 6))
+        elif dr in ('left', 'right'):
+            s = 1 if dr == 'right' else -1
+            sx = cx - s * reach * 0.4 if alone else cx  # a lone turn: stem shifted away so the arm has room
+            ay = y0 + (LANE_ARM_Y + 7 if u and dr == 'left' else LANE_ARM_Y)
+            out.append((rpath([(sx, y1), (sx, ay), (sx + s * reach, ay)], 3.5), 4, 5, 6))
+        elif dr == 'uturn':
+            span = max(6.0, min(lw * 0.36, 11.0))
+            sx = cx + span / 2 if alone else cx
+            top = y0 + 3
+            end = y0 + (19 if alone or 'left' not in dirs else 13)
+            out.append((rpath([(sx, y1), (sx, top), (sx - span, top), (sx - span, end)], span / 2), 3.6, 4.2, 5))
+    return out
 
 
 def lanes_draw(d, lanes, x0, x1, y0, y1):
@@ -118,13 +197,8 @@ def lanes_draw(d, lanes, x0, x1, y0, y1):
     for i, ln in enumerate(lanes):
         cx = x0 + lw * (i + 0.5)
         col = GR if ln['rec'] else WH
-        for dr in ln['dirs']:
-            if dr == 'straight':
-                pts = [(cx, y1), (cx, y0)]
-            else:
-                s = 1 if dr == 'right' else -1
-                pts = rpath([(cx, y1), (cx, y0 + 16), (cx + s * lw * 0.42, y0 + 7)], 4)
-            arrow(d, pts, 4, 4.5, 6, col)
+        for pts, w, head, hl in lane_paths(ln['dirs'], cx, lw, y0, y1):
+            arrow(d, pts, w, head, hl, col)
         if i < n - 1:
             xs = x0 + lw * (i + 1)
             for yy in range(int(y0), int(y1), 6):

@@ -113,7 +113,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>차로</h2>
 <div class="row"><label for="nl">차로 수</label><input id="nl" type="range" min="0" max="8" step="1" value="3"><output id="nlV"></output></div>
 <div class="lanes" id="lanes"></div>
-<p class="note">위 버튼: 방향(좌·직·우 조합), 아래 버튼: 추천 여부(초록).</p>
+<p class="note">위 버튼: 방향(좌·직·우·유턴 조합), 아래 버튼: 추천 여부(초록).</p>
 </div>
 
 <div class="card">
@@ -134,6 +134,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>다음 안내</h2>
 <div class="row"><label for="next">다음 안내</label><input id="next" type="checkbox" checked><span></span></div>
 <div class="row"><label for="nType">회전</label><select id="nType"></select><span></span></div>
+<div class="row"><label for="nAngle">출구 각도</label><input id="nAngle" type="range" min="-180" max="180" step="5" value="0"><output id="nAngleV"></output></div>
 <div class="row"><label for="nStep">거리</label><input id="nStep" type="range" min="0" max="10000" step="50" value="1200"><output id="nStepV"></output></div>
 <div class="row"><label for="nRoad">이름</label><input id="nRoad" type="text" list="names" value="일산, 덕양 방면"><span></span></div>
 </div>
@@ -144,7 +145,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 const WASM = '__WASM_B64__';
 const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[11,'출발'],[12,'도착']];
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
-const BITS = [2,1,4,3,6,5,7], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우'};
+const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
 let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
 const opts = s => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
@@ -153,8 +154,10 @@ $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
 
 const PRESETS = {
   '기본': {type:2,dist:12,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:1100,nRoad:'서부간선로 방면'},
-  '차로': {type:1,dist:165,road:'강변북로(일산) 방면',nl:4,lanesSet:[{b:1,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0}],cam:0,sec:0,next:1,nType:2,nStep:1400,nRoad:'의정부, 판교 방면'},
+  '차로': {type:1,dist:165,road:'강변북로(일산) 방면',nl:4,lanesSet:[{b:9,r:1},{b:3,r:0},{b:2,r:0},{b:4,r:0}],cam:0,sec:0,next:1,nType:2,nStep:1400,nRoad:'의정부, 판교 방면'},
   '카메라': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
+  '유턴': {type:4,dist:240,road:'호수로 방면',nl:4,lanesSet:[{b:8,r:1},{b:3,r:0},{b:2,r:0},{b:2,r:0}],cam:0,sec:0,next:1,nType:4,nStep:650,nRoad:'서부간선로 방면'},
+  '회전교차로': {type:6,angle:-90,dist:180,road:'양평로23길 방면',nl:0,cam:0,sec:0,next:1,nType:6,nAngle:90,nStep:400,nRoad:'호수로 방면'},
   '카메라 과속': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:1,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
   '구간단속': {type:3,dist:2300,road:'분기 후 합류',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:0,sec:1,secAvg:86,secRem:1100,next:1,nType:2,nStep:5400,nRoad:'의정부, 판교 방면'},
   '긴 이름': {type:2,dist:273,road:'한국지역난방공사, 고양벤처타운 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:100,sec:0,next:1,nType:2,nStep:304,nRoad:'일산병원, 일산동구청 방면'},
@@ -194,7 +197,7 @@ function draw() {
   ex.set(20, cam || sec ? 1 : 0);
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
-  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
+  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
   const bytes = ex.render(), calls = ex.c05calls();
   const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
   for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = ((p>>10)&31)*255/31; img.data[i*4+1] = ((p>>5)&31)*255/31; img.data[i*4+2] = (p&31)*255/31; img.data[i*4+3] = 255; }
@@ -241,11 +244,12 @@ function apply(p) {
   }
   if (!('over' in p)) $('over').checked = false;
   if (!('rem' in p)) $('rem').value = '4.3 km';
+  if (!('angle' in p)) $('angle').value = 0; if (!('nAngle' in p)) $('nAngle').value = 0;
   labels(); lanesUi(); refresh();
 }
 function labels() {
   $('spdV').textContent = n('spd') + ' km/h'; $('perCallV').textContent = n('perCall') + ' ms';
-  $('angleV').textContent = n('angle') + '°'; $('distV').textContent = Math.round(n('dist')) + ' m';
+  $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°'; $('distV').textContent = Math.round(n('dist')) + ' m';
   $('camDistV').textContent = n('camDist') + ' m'; $('secAvgV').textContent = n('secAvg') + ' km/h';
   $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km'; $('secLenV').textContent = (n('secLen') / 1000).toFixed(1) + ' km';
   $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';
