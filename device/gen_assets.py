@@ -160,6 +160,7 @@ LANE_DIRS = [('left',), ('straight',), ('right',), ('left', 'straight'), ('strai
              ('left', 'straight', 'right'), ('uturn',), ('uturn', 'left'), ('uturn', 'straight'),
              ('uturn', 'left', 'straight')]
 LANE_X0, LANE_X1, LANE_Y0, LANE_Y1 = 158, 246, 8, 46
+LANE_WIDE_X0 = 128
 
 
 def main():
@@ -216,6 +217,10 @@ def main():
         lw = int((LANE_X1 - LANE_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANE%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
+    for n in range(4, 9):  # 4 lanes and more, no camera: the row from x LANE_WIDE_X0 (wider cells)
+        lw = int((LANE_X1 - LANE_WIDE_X0) / n)
+        for dirs in LANE_DIRS:
+            mask('LANEW%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
     mask('NOTE', note_mask(18, 22), 18, 22)
     for c in CARS:
         lv, w = car_mask(c)

@@ -375,6 +375,13 @@ int laneMask(u32 n, u32 bits) {
     return -1;
   return kWv_LANE1_L + (int)(n - 1) * 11 + combo[bits];
 }
+// the wide row (4..8 lanes from x 128, no camera)
+int laneMaskW(u32 n, u32 bits) {
+  static const int combo[16] = { -1, 0, 1, 3, 2, 5, 4, 6, 7, 8, 9, 10, 7, 8, 9, 10 };
+  if (n < 4 || n > 8 || !bits || bits > 15)
+    return -1;
+  return kWv_LANEW4_L + (int)(n - 4) * 11 + combo[bits];
+}
 
 // ---- the state that makes one picture
 struct View {
@@ -433,7 +440,7 @@ void draw(const View &v) {
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
-  int nameX, nameY, nameW;
+  int nameX, nameY, nameW, distEnd = W;  // distEnd: where the big distance ends (no camera)
   if (v.cam || v.sec) {
     mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
@@ -476,7 +483,7 @@ void draw(const View &v) {
     mask(exitRoad(v.kind, 0), 4, 8, cRoad());
     mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
     ringNumber(v, 4 + 23, 8 + 40);  // the ring's centre in the 46 x 72 picture
-    dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
+    distEnd = dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;
     nameW = lanes ? 186 : 94;
@@ -489,10 +496,12 @@ void draw(const View &v) {
   }
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
-    int w = lw[v.nl];
+    static const int lwW[9] = { 0, 0, 0, 0, 29, 23, 19, 16, 14 };  // from x 128 (gen_assets LANE_WIDE_X0)
+    const bool wide = v.nl >= 4 && distEnd + 6 <= 128;  // 4 lanes and more, the distance clear of it: 30 px more
+    int w = wide ? lwW[v.nl] : lw[v.nl], x0 = wide ? 128 : 158;
     for (u32 i = 0; i < v.nl; i++) {
-      int x = 158 + (int)i * w;
-      mask(laneMask(v.nl, v.laneBits[i]), x, 8, v.laneRec[i] ? cGreen() : white);
+      int x = x0 + (int)i * w;
+      mask(wide ? laneMaskW(v.nl, v.laneBits[i]) : laneMask(v.nl, v.laneBits[i]), x, 8, v.laneRec[i] ? cGreen() : white);
       if (i + 1 < v.nl)
         for (int y = 8; y < 46; y += 6)
           rect(x + w, y, x + w, y + 2, white);
