@@ -1,0 +1,63 @@
+// The head unit's Wide View renderer (device/wideview.h, unchanged) built for the browser simulator (WebAssembly).
+// The MOST calls are counted, not sent; the picture and the C05 bytes are exactly what the head unit would make.
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32;
+extern "C" {
+void *memset(void *d, int c, unsigned long n) { u8 *p = (u8 *)d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = (u8 *)d; const u8 *q = (const u8 *)s; while (n--) *p++ = *q++; return d; }
+int snprintf(char *b, unsigned long n, const char *, ...) { if (n) b[0] = 0; return 0; }
+}
+inline int udiv(int a, int b) { return b ? a / b : 0; }
+struct Lane { u32 status; int hl; int ang[4]; u32 na; };
+struct Guide { bool active, hold, arrived; u32 type, index, dist, step, units, side, jtype, nang, nl; int angle, ang[8];
+  char distS[24], road[96]; u32 roadFrom; Lane lanes[8]; bool hasNext; u32 nType, nSide, nStep; int nAngle; char nStr[16];
+  char nRoad[96]; char remS[20], etaS[20]; };
+struct AdasView { int curLimit, limitOff, over, mismatch, camFound, camLimit, secActive, secAvg, secLimit; u32 camDist, secRemain; };
+static AdasView g_av; static bool g_avOn;
+bool adasView(AdasView &v) { v = g_av; return g_avOn; }
+u32 adasRoundDist(u32 m) { if (m >= 1000) return (m + 50) / 100 * 100; return (m + 25) / 50 * 50; }
+void adasNewPass() {}
+bool g_shown, g_fresh; void (*g_log)(const char *) = 0; bool verbose() { return false; } u32 nowMs() { return 0; }
+enum { kRemoveAll = 0x220, kSetVisibility = 0x204 };
+static u32 g_calls, g_c05calls, g_bytes;
+bool call(u16 fkt, const u8 *, u32 n, bool = false, u32 = 0) { g_calls++; if (fkt == 0xC05) { g_c05calls++; g_bytes += n; } return true; }
+bool callH(u16 f, u16) { return call(f, 0, 2); }
+bool callHB(u16 f, u16, u8, bool = false) { return call(f, 0, 3); }
+bool switchVis(u16, u16) { return call(0x20e, 0, 4); }
+#include "wideview.h"
+
+static Guide g_in;
+static char g_s[256];
+#define EXPORT(n) extern "C" __attribute__((export_name(n)))
+EXPORT("str") char *str_() { return g_s; }
+EXPORT("px") u16 *px_() { return wv::g_px; }
+EXPORT("reset") void reset_() { memset(&g_in, 0, sizeof g_in); memset(&g_av, 0, sizeof g_av); g_avOn = false; g_in.active = true; g_wideRoad[0] = 0; }
+// numbers: 0 type 1 dist 2 angle 3 side 4 hasNext 5 nType 6 nStep 7 nAngle 8 nl
+// 20 adasOn 21 camFound 22 camLimit 23 camDist 24 over 25 secActive 26 secLimit 27 secAvg 28 secRemain 29 secMax(reset)
+EXPORT("set") void set_(int id, int v) {
+  switch (id) {
+  case 0: g_in.type = (u32)v; break; case 1: g_in.dist = (u32)v; break; case 2: g_in.angle = v; break; case 3: g_in.side = (u32)v; break;
+  case 4: g_in.hasNext = v != 0; break; case 5: g_in.nType = (u32)v; break; case 6: g_in.nStep = (u32)v; break; case 7: g_in.nAngle = v; break;
+  case 8: g_in.nl = (u32)v; break;
+  case 20: g_avOn = v != 0; break; case 21: g_av.camFound = v; break; case 22: g_av.camLimit = v; break; case 23: g_av.camDist = (u32)v; break;
+  case 24: g_av.over = v; break; case 25: g_av.secActive = v; break; case 26: g_av.secLimit = v; break; case 27: g_av.secAvg = v; break;
+  case 28: g_av.secRemain = (u32)v; break; case 29: g_wideSecMax = (u32)v; break;
+  }
+}
+// strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km")
+EXPORT("setStr") void setStr_(int id) {
+  char *d = id == 0 ? g_wideRoad : id == 1 ? g_in.nRoad : id == 2 ? g_in.etaS : g_in.remS;
+  u32 cap = id == 0 ? sizeof g_wideRoad : id == 1 ? sizeof g_in.nRoad : id == 2 ? sizeof g_in.etaS : sizeof g_in.remS;
+  wv::scopy(d, cap, g_s);
+}
+// lane i: status (0 not good, 1 good, 2 preferred) and ways (bits: 1 left, 2 straight, 4 right)
+EXPORT("lane") void lane_(int i, int status, int bits) {
+  if (i < 0 || i > 7) return;
+  Lane &l = g_in.lanes[i]; l.status = (u32)status; l.na = 0;
+  if (bits & 1) l.ang[l.na++] = -90;
+  if (bits & 2) l.ang[l.na++] = 0;
+  if (bits & 4) l.ang[l.na++] = 90;
+}
+// draws the round as the head unit would; returns the C05 bytes sent (0: nothing new)
+EXPORT("render") u32 render_() { g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideRound(g_in); return g_bytes; }
+EXPORT("calls") u32 calls_() { return g_calls; }
+EXPORT("c05calls") u32 c05calls_() { return g_c05calls; }

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wide View HUD 시뮬레이터</title>
+<meta name="claude:search" content="MINI HUD의 교차로 뷰 칸에 그리는 CarPlay 길안내 그림을 헤드유닛 코드 그대로 브라우저에서 그려 보는 시뮬레이터. 회전, 거리, 방면, 차로, 과속카메라, 구간단속, 다음 안내를 바꾸고 주행을 재생하면서 HUD 화면과 C05 전송량을 본다. 어두운 계기판 화면 같은 도구.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d10;--panel:#14171c;--line:#262b33;--ink:#e8ebef;--sub:#9aa3ad;--acc:#6ee528;--red:#ff5a4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow-x:clip}
+h1{font:700 30px/1.08 "Inter Tight",Inter,sans-serif;margin:0}
+button,select,input{font:inherit;color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding:20px 20px 8px;max-width:1280px;margin:auto}
+.top p{color:var(--sub);margin:6px 0 0;max-width:820px}
+.glass{background:#000;border-bottom:1px solid var(--line)}
+.glass .in{max-width:1280px;margin:auto;padding:16px 20px;display:grid;gap:14px}
+canvas{image-rendering:pixelated;display:block;width:100%;height:auto}
+.hud{background:#000;border-radius:10px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--sub);font-size:14px}
+.stats b{color:var(--ink);font:600 18px "Inter Tight",Inter,sans-serif;margin-right:4px}
+.stats .warn b{color:var(--red)}
+.cap{color:var(--sub);font-size:13px}
+</style>
+<header class="top">
+<h1>Wide View HUD 시뮬레이터</h1>
+<p>헤드유닛 코드(<code>device/wideview.h</code>)를 WebAssembly로 그대로 빌드해서 그립니다. 그림과 C05 바이트는 차에서 만들어지는 것과 같습니다. 회색 점선 안이 교차로 뷰 칸(248 × 116)이고, 왼쪽은 순정 속도 자리입니다.</p>
+</header>
+<section class="glass">
+<div class="in">
+<canvas id="hud" class="hud" width="410" height="119" aria-label="HUD 전체 화면"></canvas>
+<div class="stats" id="stats"></div>
+<div class="cap" id="cap">불러오는 중…</div>
+</div>
+</section>
+
+<style>
+main{max-width:1280px;margin:auto;padding:16px 20px 40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font:600 15px "Inter Tight",Inter,sans-serif;margin:0 0 10px;color:var(--acc)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;align-items:center;gap:8px;margin:6px 0}
+.row label{color:var(--sub);font-size:14px}
+.row output{color:var(--sub);font-variant-numeric:tabular-nums;min-width:4.2em;text-align:right;font-size:14px}
+input[type=text],input[type=number],select{width:100%;min-height:40px;background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btns button,.btn{min-height:40px;padding:6px 12px;background:#1d2128;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.btns button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.play{background:var(--acc)!important;color:#08110a!important;font-weight:600;border:0!important}
+.lanes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lane{display:grid;gap:4px;justify-items:center;background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px}
+.lane button{min-width:44px;min-height:36px;background:#1d2128;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}
+.lane .rec{border-color:var(--acc);color:var(--acc)}
+.note{color:var(--sub);font-size:13px;margin:8px 0 0}
+</style>
+<main>
+<div class="card">
+<h2>상황</h2>
+<div class="btns" id="presets"></div>
+<div class="row" style="margin-top:12px"><label for="spd">주행 속도</label><input id="spd" type="range" min="10" max="120" step="10" value="50"><output id="spdV"></output></div>
+<div class="row"><label for="lag">전송 시간 반영</label><input id="lag" type="checkbox" checked><span class="cap">호출당</span></div>
+<div class="row"><label for="perCall">호출당 ms</label><input id="perCall" type="range" min="20" max="150" step="5" value="60"><output id="perCallV"></output></div>
+<div class="btns" style="margin-top:8px"><button id="play" class="play">주행 재생</button><button id="step">한 장 그리기</button></div>
+<p class="note">"전송 시간 반영"을 켜면 그림 한 장을 다 보낼 때까지 HUD가 앞 그림을 유지합니다(실차 로그의 호출당 약 60ms).</p>
+</div>
+
+<div class="card">
+<h2>현재 안내</h2>
+<div class="row"><label for="type">회전</label><select id="type"></select><span></span></div>
+<div class="row"><label for="angle">출구 각도</label><input id="angle" type="range" min="-180" max="180" step="5" value="0"><output id="angleV"></output></div>
+<div class="row"><label for="dist">회전까지</label><input id="dist" type="range" min="0" max="3000" step="1" value="923"><output id="distV"></output></div>
+<div class="row"><label for="road">이름</label><input id="road" type="text" list="names" value="일산, 의정부 방면"><span></span></div>
+<div class="row"><label for="eta">도착시간</label><input id="eta" type="text" value="15:07"><span></span></div>
+<div class="row"><label for="rem">남은거리</label><input id="rem" type="text" value="4.3 km"><span></span></div>
+<datalist id="names"></datalist>
+<p class="note">이름 목록은 카카오내비 로그에 실제로 온 값입니다. "325m"처럼 거리가 이름 자리에 오면 그리지 않습니다.</p>
+</div>
+
+<div class="card">
+<h2>차로</h2>
+<div class="row"><label for="nl">차로 수</label><input id="nl" type="range" min="0" max="8" step="1" value="3"><output id="nlV"></output></div>
+<div class="lanes" id="lanes"></div>
+<p class="note">위 버튼: 방향(좌·직·우 조합), 아래 버튼: 추천 여부(초록).</p>
+</div>
+
+<div class="card">
+<h2>과속카메라 · 구간단속</h2>
+<div class="row"><label for="cam">카메라</label><input id="cam" type="checkbox" checked><span></span></div>
+<div class="row"><label for="camLim">제한속도</label><input id="camLim" type="number" value="60" min="10" max="130" step="10"><span></span></div>
+<div class="row"><label for="camDist">카메라까지</label><input id="camDist" type="range" min="0" max="1000" step="50" value="150"><output id="camDistV"></output></div>
+<div class="row"><label for="over">과속 중</label><input id="over" type="checkbox"><span></span></div>
+<div class="row"><label for="sec">구간단속</label><input id="sec" type="checkbox"><span></span></div>
+<div class="row"><label for="secLim">구간 제한</label><input id="secLim" type="number" value="80" min="10" max="130" step="10"><span></span></div>
+<div class="row"><label for="secAvg">구간 평균</label><input id="secAvg" type="range" min="0" max="130" step="1" value="74"><output id="secAvgV"></output></div>
+<div class="row"><label for="secRem">남은 구간</label><input id="secRem" type="range" min="0" max="10000" step="100" value="3200"><output id="secRemV"></output></div>
+<div class="row"><label for="secLen">구간 길이</label><input id="secLen" type="range" min="500" max="10000" step="100" value="6800"><output id="secLenV"></output></div>
+<p class="note">헤드유닛은 카메라·구간 거리를 50 m 단위로 받습니다.</p>
+</div>
+
+<div class="card">
+<h2>다음 안내</h2>
+<div class="row"><label for="next">다음 안내</label><input id="next" type="checkbox" checked><span></span></div>
+<div class="row"><label for="nType">회전</label><select id="nType"></select><span></span></div>
+<div class="row"><label for="nStep">거리</label><input id="nStep" type="range" min="0" max="10000" step="50" value="1200"><output id="nStepV"></output></div>
+<div class="row"><label for="nRoad">이름</label><input id="nRoad" type="text" list="names" value="일산, 덕양 방면"><span></span></div>
+</div>
+</main>
+
+<script>
+{
+const WASM = '__WASM_B64__';
+const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[11,'출발'],[12,'도착']];
+const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
+const BITS = [2,1,4,3,6,5,7], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우'};
+const $ = id => document.getElementById(id);
+let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
+const opts = s => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+$('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = '1';
+$('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
+
+const PRESETS = {
+  '기본': {type:2,dist:12,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:1100,nRoad:'서부간선로 방면'},
+  '차로': {type:1,dist:165,road:'강변북로(일산) 방면',nl:4,lanesSet:[{b:1,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0}],cam:0,sec:0,next:1,nType:2,nStep:1400,nRoad:'의정부, 판교 방면'},
+  '카메라': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
+  '카메라 과속': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:1,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
+  '구간단속': {type:3,dist:2300,road:'분기 후 합류',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:0,sec:1,secAvg:86,secRem:1100,next:1,nType:2,nStep:5400,nRoad:'의정부, 판교 방면'},
+  '긴 이름': {type:2,dist:273,road:'한국지역난방공사, 고양벤처타운 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:100,sec:0,next:1,nType:2,nStep:304,nRoad:'일산병원, 일산동구청 방면'},
+  '이름 대신 거리': {type:2,dist:325,road:'325m',nl:0,cam:0,sec:0,next:1,nType:1,nStep:747,nRoad:'747m'},
+  '도착 직전': {type:2,dist:350,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:12,nStep:130,nRoad:'14m',rem:'480 m'},
+  '도착': {type:12,dist:80,road:'14m',nl:0,cam:0,sec:0,next:0,rem:'80 m'},
+};
+$('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
+
+let ex, mem;
+const C = $('hud'), cx = C.getContext('2d');
+const show = (shown) => { // shown: ImageData of the 248x116 picture
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, 410, 119);
+  cx.fillStyle = '#5a5f66'; cx.font = '600 38px Inter, sans-serif'; cx.fillText('62', 22, 92);
+  cx.font = '13px Inter, sans-serif'; cx.fillText('km/h', 68, 92); cx.fillText('순정 속도 자리', 14, 112);
+  if (shown) cx.putImageData(shown, 158, 0);
+  cx.setLineDash([3, 3]); cx.strokeStyle = '#4a4f57'; cx.strokeRect(157.5, 0.5, 249, 116); cx.setLineDash([]);
+};
+const setStr = (id, s) => { const b = new TextEncoder().encode(s.slice(0, 90) + '\0'); new Uint8Array(ex.memory.buffer).set(b, ex.str()); ex.setStr(id); };
+const n = id => +$(id).value, on = id => $(id).checked ? 1 : 0;
+
+function lanesUi() {
+  const k = n('nl'); $('nlV').textContent = k;
+  $('lanes').innerHTML = lanes.slice(0, k).map((l, i) =>
+    `<div class="lane"><button data-d="${i}" aria-label="${i + 1}차로 방향">${BITN[l.b]}</button><button data-r="${i}" class="${l.r ? 'rec' : ''}" aria-pressed="${!!l.r}">${l.r ? '추천' : '—'}</button></div>`).join('');
+}
+function draw() {
+  ex.reset();
+  ex.set(0, n('type')); ex.set(1, n('dist')); ex.set(2, n('angle')); ex.set(3, 0);
+  setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
+  const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r ? 2 : 0, l.b));
+  const cam = on('cam'), sec = on('sec');
+  ex.set(20, cam || sec ? 1 : 0);
+  ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, Math.round(n('camDist') / 50) * 50); ex.set(24, on('over'));
+  ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50); ex.set(29, n('secLen'));
+  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
+  const bytes = ex.render(), calls = ex.c05calls();
+  const px = new Uint16Array(ex.memory.buffer, ex.px(), 248 * 116), img = new ImageData(248, 116);
+  for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = ((p>>10)&31)*255/31; img.data[i*4+1] = ((p>>5)&31)*255/31; img.data[i*4+2] = (p&31)*255/31; img.data[i*4+3] = 255; }
+  let h = 0; for (let i = 0; i < px.length; i += 3) h = (h * 31 + px[i]) | 0;
+  return {img, bytes, calls, high: Math.ceil(bytes / 2012), h};
+}
+let pending = null, shownHash = 0, sentAt = 0, busyUntil = 0, pics = 0, t0 = 0;
+function stats(r, ms) {
+  const per = n('perCall');
+  $('stats').innerHTML =
+    `<span><b>${r.bytes.toLocaleString()}</b>바이트</span><span><b>${r.calls}</b>번 C05 호출(438바이트)</span>` +
+    `<span class="${r.calls * per > 1500 ? 'warn' : ''}"><b>${(r.calls * per / 1000).toFixed(1)}</b>초 / 장(호출당 ${per}ms)</span>` +
+    `<span><b>${r.high}</b>번(MOST High 2002바이트일 때)</span>` + (ms ? `<span><b>${ms}</b>장 / 분 보냄</span>` : '');
+}
+function refresh() {
+  const r = draw();
+  stats(r);
+  if (!$('lag').checked || !playing) { show(r.img); shownHash = r.h; pending = null; return; }
+  if (r.h !== shownHash) pending = r;
+}
+let playing = false, last = 0;
+function tick(t) {
+  if (!playing) return;
+  const dt = last ? (t - last) / 1000 : 0; last = t;
+  const mps = n('spd') / 3.6;
+  let d = n('dist') - mps * dt;
+  if (d <= 0) { d = 0; playing = false; $('play').textContent = '주행 재생'; }
+  $('dist').value = d; $('distV').textContent = Math.round(d) + ' m';
+  if (on('cam')) { const c = Math.max(0, n('camDist') - mps * dt); $('camDist').value = c; $('camDistV').textContent = Math.round(c) + ' m'; }
+  if (on('sec')) { const s = Math.max(0, n('secRem') - mps * dt); $('secRem').value = s; $('secRemV').textContent = (s / 1000).toFixed(1) + ' km'; }
+  refresh();
+  if ($('lag').checked && pending && t >= busyUntil) { // the last picture is out: send the newest one
+    const r = pending; pending = null; show(r.img); shownHash = r.h; pics++;
+    busyUntil = t + r.calls * n('perCall');
+    $('cap').textContent = `주행 중: 그림 ${pics}장 보냄, 장당 ${(r.calls * n('perCall') / 1000).toFixed(1)}초 — 보내는 동안의 값은 건너뜀`;
+  }
+  requestAnimationFrame(tick);
+}
+function apply(p) {
+  for (const [k, v] of Object.entries(p)) {
+    if (k === 'lanesSet') { v.forEach((l, i) => lanes[i] = {...l}); continue; }
+    const el = $(k); if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+  }
+  if (!('over' in p)) $('over').checked = false;
+  if (!('rem' in p)) $('rem').value = '4.3 km';
+  labels(); lanesUi(); refresh();
+}
+function labels() {
+  $('spdV').textContent = n('spd') + ' km/h'; $('perCallV').textContent = n('perCall') + ' ms';
+  $('angleV').textContent = n('angle') + '°'; $('distV').textContent = Math.round(n('dist')) + ' m';
+  $('camDistV').textContent = n('camDist') + ' m'; $('secAvgV').textContent = n('secAvg') + ' km/h';
+  $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km'; $('secLenV').textContent = (n('secLen') / 1000).toFixed(1) + ' km';
+  $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';
+}
+document.addEventListener('input', e => { if (e.target.closest('main')) { if (e.target.id === 'nl') lanesUi(); labels(); refresh(); } });
+$('presets').addEventListener('click', e => { const k = e.target.dataset.p; if (k) apply(PRESETS[k]); });
+$('lanes').addEventListener('click', e => {
+  const d = e.target.dataset.d, r = e.target.dataset.r;
+  if (d !== undefined) { const l = lanes[+d]; l.b = BITS[(BITS.indexOf(l.b) + 1) % BITS.length]; }
+  else if (r !== undefined) lanes[+r].r ^= 1; else return;
+  lanesUi(); refresh();
+});
+$('play').addEventListener('click', () => {
+  playing = !playing; $('play').textContent = playing ? '멈춤' : '주행 재생';
+  if (playing) { if (n('dist') <= 0) $('dist').value = 923; last = 0; pics = 0; busyUntil = 0; shownHash = 0; requestAnimationFrame(tick); }
+});
+$('step').addEventListener('click', () => { const r = draw(); show(r.img); shownHash = r.h; stats(r); });
+
+(async () => {
+  try {
+    const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
+    ({instance: {exports: ex}} = await WebAssembly.instantiate(bin, {}));
+    $('cap').textContent = '헤드유닛 렌더러(WebAssembly) 준비됨 — 값을 바꾸면 바로 다시 그립니다.';
+    apply(PRESETS['카메라']);
+  } catch (err) { $('cap').textContent = 'WebAssembly를 불러오지 못했습니다: ' + err.message; }
+})();
+}
+</script>
+</body>
+</html>

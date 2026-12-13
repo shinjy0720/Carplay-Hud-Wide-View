@@ -100,6 +100,7 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 | `device/wideview.h` | 헤드유닛 렌더러(PC 렌더러와 같은 규칙) + C05 압축 + 교차로 뷰 전송. 부동소수점·변수 나눗셈 없음 |
 | `device/hud_wide.py` | MINI용 커스텀 소스에 붙이는 패치: `showRound` → `wideRound`, `drawClear` → frame 1 복귀 |
 | `device/build_release.py` | MINI-Custom-App-Installer의 빌드 단계를 그대로 돌리고, 컴파일 직전에 `hud_wide.py`만 끼움 |
+| `tools/wideview-sim/` | 시뮬레이터: `wideview.h`를 그대로 WebAssembly로 빌드한 한 장짜리 HTML(`build.py` → `out/wideview-sim.html`). 기존 MINI HUD 에뮬레이터·시뮬레이터와 별개 |
 | `.github/workflows/release.yml` | 태그 `v<버전>`을 올리면 빌드해서 릴리스(`mini-hud-payload-V<버전>.zip` + `SHA256SUMS.txt`) 발행 |
 
 ## 다음 단계
