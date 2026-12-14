@@ -168,6 +168,12 @@ HUD_EDITS = [  # hud_offnavi's song: wideview.h's song line and album art use it
 ]
 
 
+# Album art (rghook.c's iAP2 file transfer reader, wvart_hook.h, picojpeg) off since 0.1.0-beta.7: on 2026-12-14 the car could not
+# connect the iPhone at all with beta.6 (mm-ipod died before its first log line). Off, the -most library is beta.6 without it (the
+# song panel shows the note), to tell whether that part is the cause.
+ALBUM_ART = False
+
+
 def main():
     root = sys.argv[1]
     src = os.path.join(root, 'src')
@@ -175,8 +181,9 @@ def main():
     out = {}  # path -> new text: everything checked before anything is written
     s = edited(read(hud), EDITS + HUD_EDITS, 'hud.h')
     out[hud] = s
-    out[os.path.join(src, 'rghook.c')] = edited(read(os.path.join(src, 'rghook.c')), RG_EDITS, 'rghook.c')
-    out[os.path.join(src, 'rghud.cpp')] = edited(read(os.path.join(src, 'rghud.cpp')), RGHUD_EDITS, 'rghud.cpp')
+    if ALBUM_ART:
+        out[os.path.join(src, 'rghook.c')] = edited(read(os.path.join(src, 'rghook.c')), RG_EDITS, 'rghook.c')
+        out[os.path.join(src, 'rghud.cpp')] = edited(read(os.path.join(src, 'rghud.cpp')), RGHUD_EDITS, 'rghud.cpp')
     import menu_wide
     out.update(menu_wide.patched(root))
     for f in ('wideview.h', 'wideview_assets.h', 'wvart.h', 'wvart_hook.h'):
@@ -186,7 +193,8 @@ def main():
         shutil.copy(os.path.join(HERE, 'third_party', f), os.path.join(src, 'third_party', f))
     for path, text in out.items():
         open(path, 'w', encoding='utf-8').write(text)
-    print('[hud_wide] applied: picture, clear, road kept, nav yield, free driving, song, album art, live options, menu (%d files)' % len(out))
+    print('[hud_wide] applied: picture, clear, road kept, nav yield, free driving, song, %slive options, menu (%d files)'
+          % ('album art, ' if ALBUM_ART else 'NO album art, ', len(out)))
 
 
 if __name__ == '__main__':
