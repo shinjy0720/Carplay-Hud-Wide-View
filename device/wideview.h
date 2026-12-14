@@ -395,6 +395,10 @@ struct View {
   u32 limVal;
   char road[160];   // no route: "동 · 도로" under the divider
   char drive[12];   // no route: driving time "h:mm" at the right of that row
+  bool np;          // no route, no car: the song playing now above the divider (art 48 x 48, artist, title)
+  bool npArt;
+  char npArtist[128], npTitle[128];
+  u8 npRgb[48 * 48 * 3];
   u8 rbExit;        // a roundabout's exit number (iAP2 types 28..46: 1..19), 0 none: written in the ring
   bool blink;       // within 50 m of a turn: this picture white in 0x13, green in 0x14, shown in turn
   bool green;       // the turn arrow green (the blink's other phase)
@@ -575,6 +579,28 @@ void drawFree(const View &v) {
     }
   } else {  // nothing to warn about: the maker's line, centred at the top
     text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);  // centred, royal blue (#4169E1)
+  }
+  if (v.np) {  // no car: the song playing now, sized to the space above the divider
+    if (v.npArt)
+      for (int y = 0; y < 48; y++)
+        for (int x = 0; x < 48; x++) {
+          const u8 *p = v.npRgb + (y * 48 + x) * 3;
+          g_px[(35 + y) * W + 6 + x] = rgb(p[0], p[1], p[2]);
+        }
+    else
+      mask(kWv_NOTE, 21, 48, white);
+    char t[200];
+    if (v.npArtist[0]) {
+      const WvFont *f = font(false, 14);
+      if (textW(f, v.npArtist) <= W - 4 - 62)
+        text(f, 62, 54, v.npArtist, rgb(170, 175, 182));
+      else {
+        fitCut(v.npArtist, f, 14, W - 4 - 62, t, sizeof t);
+        text(f, 62, 54, t, rgb(170, 175, 182));
+      }
+    }
+    u32 sz = fitSong(v.npTitle, W - 4 - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
+    text(font(false, sz), 62, v.npArtist[0] ? 77 : 66, t, white);
   }
   if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
     static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
@@ -905,7 +931,8 @@ bool wideSend(const wv::View &v, bool guide, u32 type, u32 dist) {
   u32 t0 = nowMs();
   u32 n = 0, segs = 0;
   if (v.blink) {  // white into 0x13, green into 0x14: the worker then only switches between them (one call)
-    wv::View g = v;
+    static wv::View g;  // static: the View is a few KB
+    g = v;
     g.green = true;
     if (!wideSendPic(v, wv::kHandle, n, segs) || !wideSendPic(g, wv::kHandle2, n, segs))
       return true;
@@ -984,6 +1011,24 @@ bool wideFree() {
     }
   }
   wideSongFill(v);
+  if (!v.car && g_song) {  // no car: the song playing now in its place (and not again in the row below)
+    char t[128], a[128];
+    unsigned seq = 0;
+    if (g_song(t, a, sizeof t, &seq) && t[0]) {
+      v.np = true;
+      wideTidy(t, v.npTitle, sizeof v.npTitle);
+      wideTidy(a, v.npArtist, sizeof v.npArtist);
+      unsigned artSeq = 0;
+      v.npArt = wideOpts().art && g_art && g_art(v.npRgb, 48, &artSeq) && artSeq == seq;
+      if (!v.npArt)
+        for (u32 i = 0; i < sizeof v.npRgb; i++)
+          v.npRgb[i] = 0;
+      v.song[0] = 0;
+      v.art = false;
+      for (u32 i = 0; i < sizeof v.artRgb; i++)
+        v.artRgb[i] = 0;
+    }
+  }
   return wideSend(v, false, 0, 0);
 }
 bool wideRound(const Guide &g) {

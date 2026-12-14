@@ -44,11 +44,12 @@ static char g_carWord[8];  // the switch file wideview_car
 static void cp0(char *d, unsigned cap, const char *s) { unsigned i = 0; for (; s[i] && i + 1 < cap; i++) d[i] = s[i]; d[i] = 0; }
 void readWord(const char *, char *w, u32 cap) { cp0(w, cap, g_carWord); }
 #include "wvart.h"
-static unsigned char g_jpg[400000], g_artRgb[WVART_N * WVART_N * 3];
+static unsigned char g_jpg[400000], g_artRgb[WVART_N * WVART_N * 3], g_artBig[WVART_BIG * WVART_BIG * 3];
 static int g_artOk; static unsigned g_artSeq;
 static int simArt(unsigned char *rgb, unsigned n, unsigned *seq) {
-  if (!g_artOk || n != WVART_N) return 0;
-  for (unsigned i = 0; i < sizeof g_artRgb; i++) rgb[i] = g_artRgb[i];
+  if (!g_artOk || (n != WVART_N && n != WVART_BIG)) return 0;
+  const unsigned char *src = n == WVART_N ? g_artRgb : g_artBig;
+  for (unsigned i = 0; i < n * n * 3; i++) rgb[i] = src[i];
   *seq = g_artSeq; return 1;
 }
 int (*g_art)(unsigned char *, unsigned, unsigned *) = simArt;
@@ -63,7 +64,7 @@ EXPORT("jpg") unsigned char *jpg_() { return g_jpg; }
 EXPORT("setArt") int setArt_(unsigned len) {
   g_artOk = 0;
   if (!len || len > sizeof g_jpg) return len ? 201 : 0;
-  int r = wvart_decode(g_jpg, len, g_artRgb);
+  int r = wvart_decode(g_jpg, len, g_artRgb, g_artBig);
   g_artOk = r == 0; g_artSeq = g_seq;
   return r;
 }
@@ -80,7 +81,7 @@ EXPORT("set") void set_(int id, int v) {
   case 24: g_av.over = v; break; case 25: g_av.secActive = v; break; case 26: g_av.secLimit = v; break; case 27: g_av.secAvg = v; break;
   case 28: g_av.secRemain = (u32)v; break; case 29: g_wideSecMax = (u32)v; break;
   case 30: g_now = (u32)v; break; case 31: g_seq++; break;  // clock (ms); the song changed
-  case 32: g_av.curLimit = v; break; case 33: g_driveBase = g_now - (u32)v * 60000u; break; case 34: g_carStill = v != 0; break;  // driven for v minutes  // the road's speed limit (no route, speeding without a camera)
+  case 32: g_av.curLimit = v; break; case 33: g_driveBase = g_now - (u32)v * 60000u; break; case 34: g_carStill = v != 0; break; case 35: g_optAddr = v != 0; break;  // the menu's street and drive time  // driven for v minutes  // the road's speed limit (no route, speeding without a camera)
   }
 }
 // strings from str(): 0 road 1 next road 2 eta 3 remaining ("4.3 km") 4 song title 5 artist 6 current road 7 district (no route) 8 wideview_car
@@ -106,6 +107,6 @@ EXPORT("renderFree") u32 renderFree_() { g_wideOptTick = 0; g_wideShown = false;
 EXPORT("render") u32 render_() { g_wideOptTick = 0; g_wideShown = false; g_wideHash = 0; g_calls = g_c05calls = g_bytes = 0; wideRound(g_in); return g_bytes; }
 // the blink (within 50 m of a turn): 1 while the last picture blinks; phase(1) draws its green half into px(), phase(0) the white
 EXPORT("blinking") int blinking_() { return g_wideLast.blink ? 1 : 0; }
-EXPORT("phase") void phase_(int green) { wv::View v = g_wideLast; v.green = green != 0; wv::draw(v); }
+EXPORT("phase") void phase_(int green) { static wv::View v; v = g_wideLast; v.green = green != 0; wv::draw(v); }
 EXPORT("calls") u32 calls_() { return g_calls; }
 EXPORT("c05calls") u32 c05calls_() { return g_c05calls; }

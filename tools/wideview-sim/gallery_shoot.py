@@ -1,4 +1,5 @@
-import asyncio, base64, json
+"""Every situation the Wide View draws, from the simulator (out/wideview-sim.html): python3 gallery_shoot.py shots.json"""
+import asyncio, base64, json, sys
 from playwright.async_api import async_playwright
 
 # (label, preset, {id: value}, extra)  extra: 'song', 'song_noart', 'green', 'nolanes'
@@ -42,6 +43,9 @@ S = [
  ('경로 없음: 카메라 없이 과속', '경로 없음', {'over': True}, None),
  ('경로 없음: 곡이 바뀜', '경로 없음', {}, 'song'),
  ('경로 없음: 차가 지나가는 중', '경로 없음', {'carFast': '30'}, 'move'),
+ ('경로 없음 + 차 없음: 지금 곡 (커버)', '경로 없음 노래', {}, 'art_keep'),
+ ('경로 없음 + 차 없음: 지금 곡 (커버 없음)', '경로 없음 노래', {}, 'art_none'),
+ ('경로 없음 + 차 없음 + 아래 칸 끔', '경로 없음 노래', {'addr': False}, None),
  ('차 그림', None, None, None),
  ('3도어 (F56)', '경로 없음', {'car': 'f56'}, None),
  ('5도어 (F55)', '경로 없음', {'car': 'f55'}, None),
@@ -65,8 +69,8 @@ async def main():
         for label, preset, sets, extra in S:
             if preset is None:
                 out.append({'head': label}); continue
-            await pg.click(f'#presets >> text="{preset}"', exact=True) if False else await pg.locator('#presets button', has_text=preset).filter(has_text=preset).first.click() if False else await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", preset)
-            await pg.select_option('#carFast', '0'); await pg.select_option('#car', 'f54')
+            await pg.select_option('#carFast', '0'); await pg.select_option('#car', 'f54')  # before the preset: it may choose its own car
+            await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", preset)
             for k, v in sets.items():
                 t = await pg.evaluate("id => document.getElementById(id).type", k)
                 if t == 'checkbox':
@@ -75,6 +79,10 @@ async def main():
                     await pg.select_option('#' + k, str(v))
                 else:
                     await pg.fill('#' + k, str(v)); await pg.dispatch_event('#' + k, 'input')
+            if extra == 'art_none':
+                await pg.select_option('#artSel', 'none'); await pg.wait_for_timeout(100); await pg.click('#songGo'); await pg.wait_for_timeout(5300)
+            if extra == 'art_keep':
+                await pg.select_option('#artSel', 'sample'); await pg.wait_for_timeout(200); await pg.click('#songGo'); await pg.wait_for_timeout(5300)
             if extra in ('song', 'song_noart'):
                 await pg.select_option('#artSel', 'none' if extra == 'song_noart' else 'sample'); await pg.wait_for_timeout(200)
                 await pg.click('#songGo'); await pg.wait_for_timeout(100)
@@ -97,7 +105,7 @@ async def main():
             out.append({'label': label, 'png': data.split(',')[1], 'stats': st})
             if extra in ('song', 'song_noart'):
                 await pg.wait_for_timeout(5200)  # the song line goes away
-        json.dump(out, open('/tmp/gal/shots.json', 'w'))
+        json.dump(out, open(sys.argv[1] if len(sys.argv) > 1 else '/tmp/gal/shots.json', 'w'))
         print(errs, len(out))
         await b.close()
 asyncio.run(main())

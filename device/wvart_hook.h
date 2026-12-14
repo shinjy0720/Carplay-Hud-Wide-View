@@ -4,7 +4,8 @@
      wa_datagram  a file transfer datagram [id][control][data]: Setup 0x04 (size u64, file type u16; 0x0002 = now-playing artwork),
                   then First 0x80 / Data 0x00 / Last 0x40 / FirstAndOnly 0xC0. The JPEG is gathered on the reader thread (no decoding
                   there: the iPhone's whole link waits on it) and handed over under st_lock.
-     rg_art       the HUD worker: the current song's art as an n x n RGB square (decoded once per picture, wvart.h), 0 without. */
+     rg_art       the HUD worker: the current song's art as an n x n RGB square, n 20 or 48 (decoded once per picture, wvart.h),
+                  0 without. */
 #include "wvart.h"
 #define WA_CAP 196608u /* a 600 x 600 artwork JPEG is about 40-120 KB */
 static int wa_sess = -1;
@@ -12,7 +13,7 @@ static u8 wa_rx[WA_CAP], wa_ready[WA_CAP];
 static u32 wa_len, wa_id, wa_on, wa_size, wa_seq_pkt = 0x100;
 static u32 wa_ready_len, wa_ready_n, wa_ready_song, wa_busy, wa_logged;
 static u32 wa_done_n, wa_done_song, wa_ok;
-static u8 wa_rgb[WVART_N * WVART_N * 3];
+static u8 wa_rgb[WVART_N * WVART_N * 3], wa_big[WVART_BIG * WVART_BIG * 3];
 static void wa_syn(const u8 *pk, u32 ln) {
   wa_sess = -1;
   for (u32 q = 9 + 10; q + 3 <= ln - 1; q += 3)
@@ -81,7 +82,7 @@ static void wa_datagram(u32 seq, const u8 *p, u32 n) {
   }
 }
 int rg_art(unsigned char *rgb, unsigned n, unsigned *seq) {
-  if (n != WVART_N)
+  if (n != WVART_N && n != WVART_BIG)
     return 0;
   st_lock();
   u32 want = wa_ready_n, len = wa_ready_len, song = wa_ready_song;
@@ -90,7 +91,7 @@ int rg_art(unsigned char *rgb, unsigned n, unsigned *seq) {
     wa_busy = 1;
   st_unlock();
   if (fresh) { /* decoded here, on the HUD worker, once per artwork; wa_ready is not written while wa_busy */
-    int r = wvart_decode(wa_ready, len, wa_rgb);
+    int r = wvart_decode(wa_ready, len, wa_rgb, wa_big);
     st_lock();
     wa_busy = 0;
     wa_done_n = want;
@@ -105,8 +106,10 @@ int rg_art(unsigned char *rgb, unsigned n, unsigned *seq) {
   int ok = wa_ok;
   *seq = wa_done_song;
   st_unlock();
-  if (ok)
-    for (u32 i = 0; i < WVART_N * WVART_N * 3; i++)
-      rgb[i] = wa_rgb[i];
+  if (ok) {
+    const u8 *src = n == WVART_N ? wa_rgb : wa_big;
+    for (u32 i = 0; i < n * n * 3; i++)
+      rgb[i] = src[i];
+  }
   return ok;
 }

@@ -102,10 +102,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="free">목적지 없음</label><input id="free" type="checkbox"><span></span></div>
 <div class="row"><label for="car">차 그림</label><select id="car"><option value="off">없음</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div>
 <div class="row"><label for="carFast">차 움직임</label><select id="carFast"><option value="1">실제 속도 (5분에 한 번)</option><option value="30" selected>30배 빠르게 보기</option><option value="0">멈춤(가운데)</option></select><span></span></div>
+<div class="row"><label for="addr">동·도로·주행시간</label><input id="addr" type="checkbox" checked><span></span></div>
 <div class="row"><label for="dong">동</label><input id="dong" type="text" value="장항동"><span></span></div>
 <div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
 <div class="row"><label for="driveMin">주행시간</label><input id="driveMin" type="range" min="0" max="300" step="1" value="23"><output id="driveMinV"></output></div>
-<p class="note">목적지 없이 주행 중이면 카메라·구간단속을 좌측 최상단에 그리고, 구분선 아래에 "동 · 도로"와 주행시간을 둡니다. 곡이 바뀌면 5초 동안 그 자리에 노래. 카메라 없이 과속이면 제한속도 표지만(카메라 카드의 제한속도).</p>
+<p class="note">목적지 없이 주행 중이면 카메라·구간단속을 좌측 최상단에 그리고, 구분선 아래에 "동 · 도로"와 주행시간을 둡니다. 차 그림이 "없음"이면 그 자리에 지금 곡(앨범 커버 48×48, 가수, 제목)을 띄웁니다. 곡이 바뀌면 5초 동안 그 자리에 노래. 카메라 없이 과속이면 제한속도 표지만(카메라 카드의 제한속도).</p>
 </div>
 
 <div class="card">
@@ -182,6 +183,7 @@ const PRESETS = {
   '회전교차로': {type:30,angle:-90,dist:180,road:'양평로23길 방면',nl:0,cam:0,sec:0,next:1,nType:6,nAngle:90,nStep:400,nRoad:'호수로 방면'},
   '경로 없음': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0},
   '경로 없음 카메라': {free:1,curRoad:'호수로',cam:1,over:0,camDist:350,sec:0},
+  '경로 없음 노래': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0,car:'off'},
   '경로 없음 구간단속': {free:1,curRoad:'자유로',cam:0,sec:1,secAvg:86,secRem:3200},
   '턴 직전 깜빡임': {type:2,dist:40,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:600,nRoad:'서부간선로 방면'},
   '진출': {type:23,dist:420,road:'서부간선로 방면',nl:2,lanesSet:[{b:2,r:0},{b:6,r:1}],cam:0,sec:0,next:1,nType:22,nStep:1200,nRoad:'강변북로(일산) 방면'},
@@ -227,7 +229,7 @@ function draw() {
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
   const spd = on('free') ? +$('carFast').value : 1;
   ex.set(30, Math.round(performance.now() * (spd || 1)) >>> 0); ex.set(33, n('driveMin')); ex.set(34, spd === 0 ? 1 : 0);
-  ex.set(32, n('camLim')); setStr(6, $('curRoad').value); setStr(7, $('dong').value); setStr(8, $('car').value);
+  ex.set(32, n('camLim')); setStr(6, $('curRoad').value); setStr(7, $('dong').value); setStr(8, $('car').value); ex.set(35, on('addr'));
   const free = on('free');
   const bytes = free ? ex.renderFree() : ex.render(), calls = ex.c05calls();
   blinkOn = !free && ex.blinking() === 1;
@@ -281,6 +283,7 @@ function apply(p) {
   }
   if (!('over' in p)) $('over').checked = false;
   if (!('free' in p)) $('free').checked = false;
+  if (!('addr' in p)) $('addr').checked = true;
   if (!('rem' in p)) $('rem').value = '4.3 km';
   if (!('angle' in p)) $('angle').value = 0; if (!('nAngle' in p)) $('nAngle').value = 0;
   labels(); lanesUi(); refresh();
