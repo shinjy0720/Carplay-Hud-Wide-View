@@ -18,6 +18,12 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+# device/TEST_MODE "pad": no Wide View at all, the plain MINI custom build with only extra data in librghook (rodata KB, bss KB): does
+# the larger library alone stop mm-ipod? (2026-12-14: beta.6 and beta.7 in the car, the iPhone never connected)
+_tm = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'TEST_MODE')
+PAD = (800, 160) if os.path.exists(_tm) and open(_tm).read().strip() == 'pad' else None
+
+
 def main():
     repo, version = os.path.abspath(sys.argv[1]), sys.argv[2]
     subprocess.run([sys.executable, os.path.join(HERE, 'gen_assets.py')], check=True)
@@ -31,10 +37,20 @@ def main():
         started = started or name.startswith('Unpack upstream source')
         if not started or 'run' not in st:
             continue
-        if name.startswith('Move menu to ConnectedDrive'):
+        if PAD and name.startswith('Build plugin from source'):  # the size test: the plain build, plus only padding
+            print('== size test (device/TEST_MODE pad): the plain MINI custom build + %d KB rodata, %d KB bss in librghook' % PAD, flush=True)
+            hud = os.path.join(repo, env['ROOT'], 'src', 'rghud.cpp')
+            t = open(hud, encoding='utf-8').read()
+            t += ('\n// size test (Carplay-Hud-Wide-View device/TEST_MODE pad): data only, never read\n'
+                  'extern "C" {\n__attribute__((used, visibility("default"))) const unsigned char wv_pad_ro[%d * 1024] = { 1 };\n'
+                  '__attribute__((used, visibility("default"))) unsigned char wv_pad_bss[%d * 1024];\n}\n' % PAD)
+            open(hud, 'w', encoding='utf-8').write(t)
+        if PAD and (name.startswith('Move menu to ConnectedDrive') or name.startswith('Build plugin from source')):
+            pass
+        elif name.startswith('Move menu to ConnectedDrive'):
             print('== Wide View (device/ko_wide.py: the menu in Korean)', flush=True)
             subprocess.run([sys.executable, os.path.join(HERE, 'ko_wide.py'), os.path.join(repo, env['ROOT'], 'plugin')], check=True)
-        if name.startswith('Build plugin from source'):
+        if not PAD and name.startswith('Build plugin from source'):
             print('== Wide View (device/hud_wide.py)', flush=True)
             subprocess.run([sys.executable, os.path.join(HERE, 'hud_wide.py'), os.path.join(repo, env['ROOT'])], check=True)
         genv = tempfile.NamedTemporaryFile('w', delete=False)

@@ -1,3 +1,6 @@
+#ifndef WV_ART
+#define WV_ART 1  // album art arrays in the View (hud_wide.py sets 0 while ALBUM_ART is off)
+#endif
 // CarPlay HUD Wide View: the whole guidance as ONE 248 x 116 picture in the cluster's junction view (handle 0x13, frame 3).
 // Included into hud.h (namespace hud) by patch/hud_wide.py, before showRound. Freestanding: no libc beyond what hud.h uses,
 // no floating point, no division by a variable (udiv), no static constructors.
@@ -14,7 +17,7 @@ namespace wv {
 enum { W = 248, H = 116, kSeg = 438, kHandle = 0x13, kHandle2 = 0x14 };  // the junction view's pair (the blink's other phase in 0x14)
 
 u16 g_px[W * H];
-u8 g_c05[65536];
+u8 g_c05[32768];  // a picture is 3-20 KB (0.1.0-beta.8: halved, the library's memory)
 
 inline u16 rgb(u32 r, u32 g, u32 b) { return (u16)(0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)); }
 const u16 kBlack = 0x8000;
@@ -80,7 +83,15 @@ const WvFont *font(bool num, u32 size) {
       return &kWvFonts[i];
   return 0;
 }
+const WvGlyph *glyph1(const WvFont *f, u32 cp);
+// Hangul is kept at 16 and 12 px only (the library's size, 0.1.0-beta.8): a 18 px name takes the 16 px syllables, 14 px the 12 px ones
 const WvGlyph *glyph(const WvFont *f, u32 cp) {
+  const WvGlyph *g = glyph1(f, cp);
+  if (g || !f || f->num || cp < 0x3131)
+    return g;
+  return glyph1(font(false, f->size >= 15 ? 16 : 12), cp);
+}
+const WvGlyph *glyph1(const WvFont *f, u32 cp) {
   if (!f)
     return 0;
   int lo = 0, hi = (int)f->n - 1;
@@ -140,7 +151,7 @@ int text(const WvFont *f, int x, int y, const char *s, u16 c, int align = 0) {
       continue;
     }
     if (g->w)
-      blitBits(kWvData + g->off, g->w, g->h, x + g->bx, y + g->by, c);
+      blitBits(kWvData + ((u32)g->offHi << 16 | g->offLo), g->w, g->h, x + g->bx, y + g->by, c);
     x += g->adv;
   }
   return x;
@@ -389,7 +400,7 @@ struct View {
   char nName[160];
   char song[200];  // "가수 - 제목" for 5 s after the song changed: drawn in place of the next-turn row
   bool art;        // the song's album art in place of the note
-  u8 artRgb[20 * 20 * 3];
+  u8 artRgb[WV_ART ? 20 * 20 * 3 : 1];  // WV_ART 0: no album art on the device (the arrays are never read then)
   bool free;       // no route: camera / section top left, the road in the middle, the song below
   bool lim;        // no route, speeding without a camera: the speed limit sign alone
   u32 limVal;
@@ -399,7 +410,7 @@ struct View {
   bool np;          // no route, no car: the song playing now above the divider (art 48 x 48, artist, title)
   bool npArt;
   char npArtist[128], npTitle[128];
-  u8 npRgb[48 * 48 * 3];
+  u8 npRgb[WV_ART ? 48 * 48 * 3 : 1];
   u8 rbExit;        // a roundabout's exit number (iAP2 types 28..46: 1..19), 0 none: written in the ring
   bool blink;       // within 50 m of a turn: this picture white in 0x13, green in 0x14, shown in turn
   bool green;       // the turn arrow green (the blink's other phase)

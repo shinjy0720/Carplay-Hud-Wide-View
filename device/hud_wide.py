@@ -180,6 +180,8 @@ def main():
     hud = os.path.join(src, 'hud.h')
     out = {}  # path -> new text: everything checked before anything is written
     s = edited(read(hud), EDITS + HUD_EDITS, 'hud.h')
+    if not ALBUM_ART:
+        s = s.replace('#include "wideview.h"  // CarPlay HUD Wide View\n', '#define WV_ART 0\n#include "wideview.h"  // CarPlay HUD Wide View\n', 1)
     out[hud] = s
     if ALBUM_ART:
         out[os.path.join(src, 'rghook.c')] = edited(read(os.path.join(src, 'rghook.c')), RG_EDITS, 'rghook.c')
