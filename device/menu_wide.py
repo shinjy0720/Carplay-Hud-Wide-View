@@ -7,19 +7,27 @@ Out:    Turn arrow, Effect colour >, Compass (no route), Picture without a route
         Reduce latency (always on), Scroll long text, Lanes or next turn below the arrow, Distance bar, Orange turn arrow when speeding
         (the Wide View picture replaces what they changed).
 Changed: Blink near the turn: the green blink of the Wide View arrow within 50 m (file hud_blink_off, on by default).
-New:    Car picture (no route) > None / 3-door (F56) / 5-door (F55) / Convertible (F57) / Clubman (F54) / Countryman (F60)
+New:    Middle without a route > Song now (always) / Song now (on a change) / Nothing / 3-door (F56) / 5-door (F55) / Convertible (F57) / Clubman (F54) / Countryman (F60)
         (file wideview_car), Album art (file hud_art_off, present = off).
-Ids 400..433 and texts 60..67 are unused by the plugin (its highest: id 329, text 57)."""
+Ids 400..473 and texts 60..70 are unused by the plugin (its highest: id 329, text 57)."""
 import os
 import re
 
-CARS = [('off', 'None'), ('f56', '3-door (F56)'), ('f55', '5-door (F55)'), ('f57', 'Convertible (F57)'),
-        ('f54', 'Clubman (F54)'), ('f60', 'Countryman (F60)')]
+# the middle without a route, in menu order: the song (always / on a change), nothing, or a car (file wideview_car; 'off' = no file)
+CARS = [('off', 'Song now (always)'), ('chg', 'Song now (on a change)'), ('nil', 'Nothing'), ('f56', '3-door (F56)'),
+        ('f55', '5-door (F55)'), ('f57', 'Convertible (F57)'), ('f54', 'Clubman (F54)'), ('f60', 'Countryman (F60)')]
 DROP = ['84', '234', '250', '254', '270', '274', '322', '92', '290', '310']  # actions of the rows taken out
 ACT_SUB, STATE_SUB, ACT_CAR0, MOD_CAR0, TXM_CAR0, TXT_CAR0 = 400, 401, 402, 408, 414, 60
 TXM_SUB, BTN_SUB, CMP_CAR0 = 420, 421, 422
 ACT_ART, MOD_ART, TXM_ART, CMP_ART, TXT_SUB, TXT_ART = 430, 431, 432, 433, 66, 67
 ACT_MOV, MOD_MOV, TXM_MOV, CMP_MOV, TXT_MOV = 434, 435, 436, 437, 68
+
+
+def ids(i):  # (action, model, text model, component, text) of row i: the first six kept their beta.2 ids, the rest from 440 / text 69
+    if i < 6:
+        return ACT_CAR0 + i, MOD_CAR0 + i, TXM_CAR0 + i, CMP_CAR0 + i, TXT_CAR0 + i
+    j = i - 6
+    return 440 + j, 450 + j, 460 + j, 470 + j, 69 + j
 
 
 def once(s, a, b, tag):
@@ -48,18 +56,18 @@ def xml(s, path):
     if n != 1 or k != 1:
         raise SystemExit('[menu_wide] %s: rows 230 / 238 not found' % tag)
     radios = ''.join('%s  <radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>\n' % (
-        ind[:-2] if len(ind) >= 2 else ind, ACT_CAR0 + i, CMP_CAR0 + i, MOD_CAR0 + i, TXM_CAR0 + i) for i in range(len(CARS)))
+        ind[:-2] if len(ind) >= 2 else ind, ids(i)[0], ids(i)[3], ids(i)[1], ids(i)[2]) for i in range(len(CARS)))
     so = ind[:-4] if len(ind) >= 4 else ''
-    state = '\n%s<hmiState id="%d" text="Car picture (no route)" textModel="%d">\n%s  <components>\n%s%s  </components>\n%s</hmiState>' % (
+    state = '\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>\n%s%s  </components>\n%s</hmiState>' % (
         so, STATE_SUB, TXM_SUB, so, radios.replace(ind[:-2] + '  <radio', so + '    <radio'), so, so)
     s = s[:m.start()] + m.group(1) + rows + m.group(3) + state + s[m.end():]
-    acts = '<hmiAction id="%d" target="%d"/>' % (ACT_SUB, STATE_SUB) + ''.join('<raAction id="%d"/>' % (ACT_CAR0 + i) for i in range(len(CARS))) \
+    acts = '<hmiAction id="%d" target="%d"/>' % (ACT_SUB, STATE_SUB) + ''.join('<raAction id="%d"/>' % ids(i)[0] for i in range(len(CARS))) \
         + '<raAction id="%d"/><raAction id="%d"/>' % (ACT_ART, ACT_MOV)
     k = s.rfind('</actions>')
     s = s[:k] + acts + '\n  ' + s[k:]
     mods = '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB)
     for i in range(len(CARS)):
-        mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_CAR0 + i, TXM_CAR0 + i, TXT_CAR0 + i)
+        mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (ids(i)[1], ids(i)[2], ids(i)[4])
     mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_ART, TXM_ART, TXT_ART)
     mods += '<raBoolModel id="%d"/><textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (MOD_MOV, TXM_MOV, TXT_MOV)
     s = once(s, '</models>', mods + '\n  </models>', tag)
@@ -70,7 +78,8 @@ CPM_CODE = r'''
 // Wide View (menu_wide.py): "HUD effects > Car picture (no route)" (file wideview_car: f56 f55 f57 f54 f60, none without the file)
 // and "HUD effects > Album art" (file hud_art_off, present = off). The HUD reads both again within 5 s.
 namespace widemenu {
-const unsigned kCarAct = %(ACT_CAR0)d, kCarModel = %(MOD_CAR0)d, kArtAct = %(ACT_ART)d, kArtModel = %(MOD_ART)d;
+const unsigned kCarActs[] = { %(ACTS)s }, kCarModels[] = { %(MODS)s };
+const unsigned kArtAct = %(ACT_ART)d, kArtModel = %(MOD_ART)d;
 const unsigned kMovAct = %(ACT_MOV)d, kMovModel = %(MOD_MOV)d;
 const int kN = %(N)d;
 const char *const kWords[kN] = { %(WORDS)s };
@@ -135,9 +144,9 @@ bool setCarW(int k) {
     }
   }
   for (int j = 0; j < kN; j++)
-    g_app->updateModel(kCarModel + (unsigned)j, j == k);
+    g_app->updateModel(kCarModels[j], j == k);
   char b[120];
-  snprintf(b, sizeof b, "CarPlayMenu: Car picture (no route) -> %%s (applies within 5 s)", kLabels[k]);
+  snprintf(b, sizeof b, "CarPlayMenu: Middle without a route -> %%s (applies within 5 s)", kLabels[k]);
   logLine(b);
   return true;
 }
@@ -151,7 +160,7 @@ bool onArt(void *, const bmw::Parcel &) {
 
 def cpm(s, path):
     stubs = ''.join('bool onCar%d(void *, const bmw::Parcel &) {\n  return setCarW(%d);\n}\n' % (i, i) for i in range(len(CARS)))
-    code = CPM_CODE % dict(ACT_CAR0=ACT_CAR0, MOD_CAR0=MOD_CAR0, ACT_ART=ACT_ART, MOD_ART=MOD_ART, ACT_MOV=ACT_MOV, MOD_MOV=MOD_MOV, N=len(CARS),
+    code = CPM_CODE % dict(ACTS=', '.join(str(ids(i)[0]) for i in range(len(CARS))), MODS=', '.join(str(ids(i)[1]) for i in range(len(CARS))), ACT_ART=ACT_ART, MOD_ART=MOD_ART, ACT_MOV=ACT_MOV, MOD_MOV=MOD_MOV, N=len(CARS),
                            WORDS=', '.join('"%s"' % w for w, _ in CARS), LABELS=', '.join('"%s"' % l for _, l in CARS), STUBS=stubs)
     s = once(s, 'bool appOnInit(bmw::PluginApp *self) {', code + '\nbool appOnInit(bmw::PluginApp *self) {', 'cpm.cpp')
     reg = '''  {  // Wide View (menu_wide.py)
@@ -160,7 +169,7 @@ def cpm(s, path):
       bmw::ActionDelegate d;
       d.object = self;
       d.stub = wcars[k];
-      self->addHandler(widemenu::kCarAct + (unsigned)k, d);
+      self->addHandler(widemenu::kCarActs[k], d);
     }
     bmw::ActionDelegate d;
     d.object = self;
@@ -174,7 +183,7 @@ def cpm(s, path):
     s = once(s, '  int cl = colourLevel();', '''  {  // Wide View (menu_wide.py)
     int wc = widemenu::carLevelW();
     for (int k = 0; k < widemenu::kN; k++)
-      self->updateModel(widemenu::kCarModel + (unsigned)k, k == wc);
+      self->updateModel(widemenu::kCarModels[k], k == wc);
     self->updateModel(widemenu::kArtModel, widemenu::artOn());
     self->updateModel(widemenu::kMovModel, widemenu::offFileOn(widemenu::kMovFile));
   }
@@ -188,8 +197,8 @@ def cpm(s, path):
 
 
 def texts(s, path):
-    add = ''.join("    %d: '%s',\n" % (TXT_CAR0 + i, l) for i, (_, l) in enumerate(CARS))
-    add += "    %d: 'Car picture (no route)',\n    %d: 'Album art',\n    %d: 'Move the car (no route)',\n" % (TXT_SUB, TXT_ART, TXT_MOV)
+    add = ''.join("    %d: '%s',\n" % (ids(i)[4], l) for i, (_, l) in enumerate(CARS))
+    add += "    %d: 'Middle without a route',\n    %d: 'Album art',\n    %d: 'Move the car (no route)',\n" % (TXT_SUB, TXT_ART, TXT_MOV)
     s = once(s, "TEXTS = {\n", "TEXTS = {\n" + add, 'texts.py')
     return s
 

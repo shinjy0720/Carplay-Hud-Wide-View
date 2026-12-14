@@ -236,6 +236,15 @@ def main():
     def inner(d):  # the sign's white face: radius 9.5 inside the 13 px disc (hudrender.camera_sign)
         d.ellipse([0.5 * K, 0.5 * K, 19.5 * K, 19.5 * K], fill=255)
     mask('FACE', shape(20, 20, inner), 20, 20)
+    for sid, r in (('L', 25), ('M', 21)):  # the centred camera (no route, nothing in the middle): the same sign, larger
+        mask('DISC_' + sid, ring_mask(r, True), 2 * r, 2 * r)
+        fr = 9.5 * r / 13.0  # the face keeps the small sign's proportion
+        fw = 2 * int(fr + 1)
+
+        def face(d, fr=fr, fw=fw):
+            o = fw / 2.0 - fr
+            d.ellipse([o * K, o * K, (o + 2 * fr) * K, (o + 2 * fr) * K], fill=255)
+        mask('FACE_' + sid, shape(fw, fw, face), fw, fw)
     for lid, text, size in LABELS:
         lm = label_mask(text, size)
         mask('L_' + lid, lm['lv'], lm['w'], lm['h'], lm['bx'], lm['by'])

@@ -395,6 +395,7 @@ struct View {
   u32 limVal;
   char road[160];   // no route: "동 · 도로" under the divider
   char drive[12];   // no route: driving time "h:mm" at the right of that row
+  bool center;      // no route, nothing in the middle (the menu's Clear): the camera / section centred and larger
   bool np;          // no route, no car: the song playing now above the divider (art 48 x 48, artist, title)
   bool npArt;
   char npArtist[128], npTitle[128];
@@ -545,10 +546,54 @@ void songRow(const View &v) {
 
 // no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge;
 // under the divider (always drawn) "동 · 도로" and the driving time, the song in their place for 5 s when it changes
+// a speed sign of the larger size at (x, y): the red disc, the white face unless over, the limit centred
+void bigSign(int x, int y, bool large, u32 limit, bool over) {
+  const int d = large ? 50 : 42;
+  mask(large ? kWv_DISC_L : kWv_DISC_M, x, y, cRed());
+  if (!over) {
+    int fid = large ? kWv_FACE_L : kWv_FACE_M, fo = (d - maskW(fid)) >> 1;
+    mask(fid, x + fo, y + fo, cWhite());
+  }
+  char l[8];
+  utoa(l, sizeof l, limit);
+  const bool three = limit >= 100;
+  const u32 sz = large ? (three ? 17 : 24) : (three ? 15 : 17);
+  text(font(true, sz), x + (d >> 1), y + (d >> 1) + (int)(sz * 7 / 20), l, over ? cWhite() : cDark(), 1);
+}
+// no route, nothing in the middle: the camera or section in the space above the divider, centred and larger
+void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseline 22), above the divider (87)
+  const u16 white = cWhite();
+  if (v.cam) {  // the sign and its distance side by side, the pair centred
+    int gw = 42 + 12 + distW(v.camNum, v.camUnit, 26, 15), x = (W - gw) >> 1;
+    bigSign(x, 36, false, v.camLimit, v.camOver);
+    dist(x + 54, 66, v.camNum, v.camUnit, 26, 15, v.camOver ? cRed() : white);
+  } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
+    const u16 c = v.secOver ? cRed() : white;
+    const WvFont *t12 = font(false, 12);
+    const int cw = 150, x = (W - (42 + 12 + cw)) >> 1, cx = x + 54;
+    bigSign(x, 34, false, v.secLimit, v.secOver);
+    char a[8];
+    utoa(a, sizeof a, v.secAvg);
+    int e = text(t12, cx, 50, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
+    e = text(font(true, 24), e, 50, a, c) + 3;
+    text(t12, e, 50, "km/h", c);
+    rect(cx, 57, cx + cw, 61, cBarBg());
+    if (v.secFrac)
+      rect(cx, 57, cx + (int)udiv((int)v.secFrac * cw, 96), 61, c);
+    int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
+    int sx = text(t12, cx + cw - w, 77, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+    sx = text(t12, sx, 77, v.secNum, white) + 1;
+    text(t12, sx, 77, v.secUnit, white);
+  } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
+    bigSign((W - 50) >> 1, 32, true, v.limVal, true);
+}
 void drawFree(const View &v) {
   clear();
   const u16 white = cWhite();
-  if (v.cam || v.sec || v.lim) {
+  if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
+    text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);
+    centerWarn(v);
+  } else if (v.cam || v.sec || v.lim) {
     u32 lim = v.cam ? v.camLimit : v.sec ? v.secLimit : v.limVal;
     bool over = v.cam ? v.camOver : v.sec ? v.secOver : true;
     mask(kWv_DISC, 4, 4, cRed());
@@ -577,7 +622,7 @@ void drawFree(const View &v) {
       text(t10, e, 16, v.secUnit, white);
       mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
     }
-  } else {  // nothing to warn about: the maker's line, centred at the top
+  } else {  // nothing to warn about: the maker's line, centred at the top (also with the middle cleared)
     text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);  // centred, royal blue (#4169E1)
   }
   if (v.np) {  // no car: the song playing now, sized to the space above the divider
@@ -693,6 +738,7 @@ struct WideOpts {
   bool move;   // hud_car_move_off: off
   bool art;    // hud_art_off: off
   bool blink;  // hud_blink_off: off
+  u8 mid;      // no car: 0 the song always (no file), 1 the song on a change ("chg"), 2 nothing ("nil")
 };
 WideOpts g_wideOpts;
 u32 g_wideOptTick;  // 0: read at the next round
@@ -702,6 +748,7 @@ const WideOpts &wideOpts() {
     readWord("wideview_car", w, sizeof w);
     static const char *const names[5] = { "f56", "f55", "f57", "f54", "f60" };
     g_wideOpts.car = 0;
+    g_wideOpts.mid = w[0] == 'c' && w[1] == 'h' && w[2] == 'g' ? 1 : w[0] == 'n' && w[1] == 'i' && w[2] == 'l' ? 2 : 0;
     for (u32 i = 0; i < 5; i++)
       if (w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2] && !w[3])
         g_wideOpts.car = (u8)(i + 1);
@@ -1011,7 +1058,8 @@ bool wideFree() {
     }
   }
   wideSongFill(v);
-  if (!v.car && g_song) {  // no car: the song playing now in its place (and not again in the row below)
+  const u8 mid = wideOpts().mid;
+  if (!v.car && g_song && (mid == 0 || (mid == 1 && v.song[0]))) {  // no car: the song now in its place (always, or for 5 s on a change)
     char t[128], a[128];
     unsigned seq = 0;
     if (g_song(t, a, sizeof t, &seq) && t[0]) {
@@ -1029,6 +1077,7 @@ bool wideFree() {
         v.artRgb[i] = 0;
     }
   }
+  v.center = !v.car && !v.np;  // the middle empty: the camera / section there, larger
   return wideSend(v, false, 0, 0);
 }
 bool wideRound(const Guide &g) {
