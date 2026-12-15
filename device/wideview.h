@@ -706,7 +706,9 @@ void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers
   if (!n)
     return;
   int l = xl + climTempW(v.climDT), r = xr - climTempW(v.climPT);
-  int d = r - l - sum, gap = n == 1 ? d / 2 : n == 2 ? d / 3 : n == 3 ? d / 4 : n == 4 ? d / 5 : d / 6;  // constant divisors (no __aeabi_idiv)
+  u32 d = r - l - sum > 0 ? (u32)(r - l - sum) : 0u;  // unsigned, constant divisors: no __aeabi_idiv / uidiv on the unit
+  static const u32 inv[6] = { 0, 32768, 21846, 16384, 13108, 10923 };  // 65536 / (n + 1): the compiler would merge constant divisors
+  int gap = (int)((d * inv[n]) >> 16);
   if (gap < 2)
     gap = 2;
   int x = l + gap;
@@ -725,7 +727,7 @@ void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers
         rect(bx, 113 - h, bx + 2, 113, k < v.climFan ? cWhite() : cClimOff());
       }
     else {  // A/C over AUTO, centred in their column; one of them alone at the row's middle
-      int cx = x + wd[4] / 2;
+      int cx = x + (int)((u32)wd[4] >> 1);
       if (v.climAc >= 0)
         text(f10, cx, v.climAuto >= 0 ? 101 : 107, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
       if (v.climAuto >= 0)
