@@ -673,26 +673,31 @@ void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the f
   }
 }
 void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers x 0..30), temperatures at 17 px
-  // beta.18 (the user, 12/16): the fan in the middle under AUTO, the driver's seat left of it and the passenger's right of it (when
-  // the seats are known: not on MOST yet); the A/C is not on MOST (the byte read as A/C was AUTO), the car has no heated wheel
+  // beta.18 (the user, 12/16): left to right the driver's temperature, the steering wheel's heating, the driver's seat, the fan in
+  // the middle, the passenger's seat, A/C over AUTO, the passenger's temperature. Each part only when the car sends it (MOST has the
+  // temperatures, AUTO and the fan so far; the seats, the A/C and the wheel: -1, not drawn)
   const int cx = 138;
   climTemp(v.climDT, kRowX + 2, 0);
   climTemp(v.climPT, W - 4, 2);
-  if (v.climAuto >= 0)
-    text(font(false, 10), cx, 99, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
+  if (v.climWheel >= 0)  // the steering wheel's heating: on red, off grey
+    mask(kWv_WHEEL, cx - 62, 93, v.climWheel > 0 ? cRed() : cClimOff());
+  if (v.climSeatL >= 0) {
+    mask(kWv_SEAT, cx - 38, 91, climSeatColor(v.climSeatL));
+    climDots(cx - 31, 112, v.climSeatL, 3);
+  }
   if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` filled white
     for (int i = 0; i < 7; i++) {
-      int x = cx - 16 + i * 5, h = 3 + i * 3 / 2;
+      int x = cx - 16 + i * 5, h = 4 + i * 2;
       rect(x, 113 - h, x + 2, 113, i < v.climFan ? cWhite() : cClimOff());
     }
-  if (v.climSeatL >= 0) {
-    mask(kWv_SEAT, cx - 40, 91, climSeatColor(v.climSeatL));
-    climDots(cx - 33, 112, v.climSeatL, 3);
-  }
   if (v.climSeatR >= 0) {
-    mask(kWv_SEAT, cx + 26, 91, climSeatColor(v.climSeatR));
-    climDots(cx + 33, 112, v.climSeatR, 3);
+    mask(kWv_SEAT, cx + 24, 91, climSeatColor(v.climSeatR));
+    climDots(cx + 31, 112, v.climSeatR, 3);
   }
+  if (v.climAc >= 0)
+    text(font(false, 10), cx + 58, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
+  if (v.climAuto >= 0)
+    text(font(false, 10), cx + 58, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
 }
 
 // Sport mode: the rev counter under the divider (as an M cluster's bar): 21 slanted segments of one shape for 0..7000 rpm, lit up to
