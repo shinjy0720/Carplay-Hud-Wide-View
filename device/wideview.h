@@ -458,23 +458,11 @@ void ringNumber(const View &v, int cx, int cy) {
   text(f, cx, cy + (v.rbExit >= 10 ? 4 : 6), t, v.green ? cGreen() : cWhite(), 1);
 }
 // The cluster's own speed ("0 km/h") sits over the picture's left edge in the row under the divider: the next turn's arrow was under
-// "km/h" (car 12/16), and the user wants the picture to start after it. kRowX: that row's start; kTopX: the big arrow's (the
-// camera layout keeps x 4: its left part is above the speed). kEtaCx: the arrival time / remaining distance column's centre.
-enum { kTopX = 30, kRowX = 30, kEtaCx = 222 };
+// "km/h" (car 12/16), so that row starts at kRowX. Above the divider everything keeps its place (the user, 0.2.0-beta.15).
+enum { kTopX = 4, kRowX = 30, kEtaCx = 222 };  // kEtaCx: the arrival column at the divider's right end (the user)
 struct Box {
   int x, y, w;
 };
-int etaColLeft(const View &v) {
-  int w = maskW(kWv_L_ETA), r = maskW(kWv_L_REM);
-  if (r > w)
-    w = r;
-  int e = textW(font(true, 14), v.eta), d = distW(v.remNum, v.remUnit, 14, 10);
-  if (e > w)
-    w = e;
-  if (d > w)
-    w = d;
-  return kEtaCx - ((w + 1) >> 1);
-}
 bool camLayout(const View &v) { return v.cam || v.sec || v.nl >= 5; }
 // the current turn's name: draw() and rgwide.cpp's scrolling use the same box
 Box topNameBox(const View &v) {
@@ -484,8 +472,8 @@ Box topNameBox(const View &v) {
     int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
     b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
   } else {
-    b.x = kTopX + 52, b.y = lanes ? 78 : 72;
-    b.w = (lanes || !(v.eta[0] || v.remNum[0]) ? 246 : etaColLeft(v) - 6) - b.x;
+    b.x = kTopX + 56, b.y = lanes ? 78 : 72;
+    b.w = lanes || !(v.eta[0] || v.remNum[0]) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
   return b;
 }
@@ -577,7 +565,7 @@ void draw(const View &v) {
     mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)
       ringNumber(v, kTopX + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
-    dist(kTopX + 52, 40, v.dNum, v.dUnit, 26, 15, white);
+    dist(kTopX + 56, 40, v.dNum, v.dUnit, 26, 15, white);
   }
   nameIn(v.name, topNameBox(v), kTopSizes, 4, v.nameScroll, white);
   if (lanes) {
@@ -596,13 +584,13 @@ void draw(const View &v) {
         for (int y = 8; y < 46; y += 6)
           rect(x + w, y, x + w, y + 2, white);
     }
-  } else if (v.eta[0] || v.remNum[0]) {  // 0.2.0-beta.14: right of the name, 4 px higher (the user: "too low")
+  } else if (v.eta[0] || v.remNum[0]) {
     const int cx = kEtaCx;
-    mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 14, white);
-    text(font(true, 14), cx, 30, v.eta, white, 1);
-    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 47, white);
+    mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
+    text(font(true, 14), cx, 34, v.eta, white, 1);
+    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 52, white);
     int w = distW(v.remNum, v.remUnit, 14, 10);
-    dist(cx - (w >> 1), 63, v.remNum, v.remUnit, 14, 10, white);
+    dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
   }
   rect(0, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
   if (v.clim) {  // the order under the divider: a climate change (4 s), a song change (5 s), Sport's rev counter, the next turn
