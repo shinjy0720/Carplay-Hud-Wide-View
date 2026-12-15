@@ -24,7 +24,9 @@ struct rg_wide {
   unsigned has_next, next_type, next_side, next_step; /* the maneuver after the current one: iAP2 type, side, its step length (m) */
   int next_angle;
   char next_road[128];
-  char eta_s[40], rem_s[32];                  /* the iPhone's own texts: "오후 3:07", "4.3 km" */
+  char eta_s[40], rem_s[32];                  /* the iPhone's own texts: "오후 3:07", "4.3 km" (eta_s: field 6, often not text) */
+  unsigned eta, rem_units;                    /* 0x5201 field 5 arrival (Unix seconds), field 9 the remaining distance's unit
+                                                 (0 km, 1 mi, 2 m, 3 yd, 4 ft): a Korean iPhone sends field 8 as "5.7" alone */
   char title[128], artist[128];               /* NowPlayingUpdate (0x5001): the song now */
   unsigned song_seq, song_known;              /* song_seq counts changes after the first song of the session */
 };
