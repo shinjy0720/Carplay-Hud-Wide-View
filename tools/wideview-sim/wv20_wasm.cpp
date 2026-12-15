@@ -202,6 +202,7 @@ int chs_bitmap(chs_t *, uint8_t, uint8_t, const struct chs_bitmap *b) {
 }
 
 // ---------------------------------------------------------------- the 2.0 glue itself (a copy of v2/rgwide.cpp, unchanged)
+#define WV_SIM  // beta.18: no USB request watcher in the simulator
 #include "rgwide.cpp"
 
 // ---------------------------------------------------------------- the page's calls

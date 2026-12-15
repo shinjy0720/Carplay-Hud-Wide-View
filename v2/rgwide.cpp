@@ -8,6 +8,11 @@ extern "C" {
 #include "rgwide.h"
 int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 char *getenv(const char *);
+#ifndef WV_SIM
+void *dlopen(const char *, int);
+void *dlsym(void *, const char *);
+int unlink(const char *);
+#endif
 }
 
 typedef unsigned char u8;
@@ -702,8 +707,43 @@ extern "C" void rgw_remove(struct chs *c) {
   g_h.key = 0;
 }
 
+// 0.2.0-beta.18: the menu's "USB에서 업데이트" / "로그 USB에 옮기기" (menu20.py usbup) asks here, in mm-ipod (root: it may install and
+// write the stick), as 1.6's HUD worker did (MINI Custom App patch/hud_usb.py): /dev/shmem/carplaymenu-usbreq "USB2 update|logs"; the
+// one that removes it starts /dev/shmem/carplaymenu-usb.sh without mm-ipod's LD_PRELOAD (P_NOWAITO: it outlives mm-ipod)
+void usbWatch(u32 now) {
+#ifndef WV_SIM
+  static u32 s_ms;
+  if (s_ms && now - s_ms < 500u)
+    return;
+  s_ms = now ? now : 1;
+  char b[48];
+  int n = rg_file_read("/dev/shmem/carplaymenu-usbreq", b, sizeof b);
+  if (n < 9 || b[0] != 'U' || b[1] != 'S' || b[2] != 'B' || b[3] != '2' || b[4] != ' ')
+    return;
+  bool logs = b[5] == 'l';
+  if (!logs && !(b[5] == 'u' && b[6] == 'p'))
+    return;
+  if (unlink("/dev/shmem/carplaymenu-usbreq") != 0)
+    return;  // the menu or another took it
+  typedef int (*SpawnLE)(int, const char *, const char *, ...);
+  static SpawnLE sp;
+  if (!sp)
+    sp = (SpawnLE)dlsym(dlopen("libc.so.3", 2), "spawnle");
+  static char *const envp[] = { (char *)"PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot", 0 };
+  int pid = sp ? sp(3 /* P_NOWAITO */, "/bin/ksh", "ksh", "/dev/shmem/carplaymenu-usb.sh", logs ? "logs" : "update", "mm-ipod",
+                    (char *)0, envp)
+               : -1;
+  char m[120];
+  snprintf(m, sizeof m, "wide view: USB %s asked by the menu: usb20.sh started (pid %d)", logs ? "logs" : "update", pid);
+  say(m);
+#else
+  (void)now;
+#endif
+}
+
 extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *g, int have, int route, unsigned now) {
   g_aNow = now;
+  usbWatch(now);  // beta.18
   if (!g_t0)
     g_t0 = now ? now : 1;
   crashCheck(now);

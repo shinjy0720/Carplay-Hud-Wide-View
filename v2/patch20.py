@@ -949,6 +949,15 @@ def main():
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))
+    # 0.2.0-beta.18: USB update and USB logs (v2/usb20.sh) as a C string for the menu (menu20.py usbup)
+    sh = open(os.path.join(HERE, 'usb20.sh'), encoding='utf-8').read()
+    lines = []
+    for ln in sh.splitlines(True):
+        e = ln.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
+        lines.append('"%s"' % e)
+    with open(os.path.join(src, 'hudusb20.h'), 'w', encoding='utf-8') as f:
+        f.write('// v2/usb20.sh as a string (v2/patch20.py writes it; change usb20.sh)\n#pragma once\nstatic const char kUsbSh[] =\n' +
+                '\n'.join(lines) + ';\n')
     sys.path.insert(0, HERE)
     import menu20
     menu20.apply(root)  # the car menu: Wide View's rows, everything in Korean
