@@ -291,13 +291,12 @@ EXPORT("sw") void sw_(int i, int on) {
 }
 // beta.19: the chosen model's paint (0 = the line art)
 EXPORT("paint") void paint_(int k) {
-  if (k <= 0)
-    sim_paint[0] = 0;
-  else {
-    sim_paint[0] = (char)('0' + k / 10), sim_paint[1] = (char)('0' + k % 10), sim_paint[2] = 0;
-    if (k < 10)
-      sim_paint[0] = (char)('0' + k), sim_paint[1] = 0;
-  }
+  int n = 0;
+  if (k >= 10)
+    sim_paint[n++] = (char)('0' + k / 10 % 10);
+  if (k > 0)
+    sim_paint[n++] = (char)('0' + k % 10);
+  sim_paint[n] = 0;  // "" = the line art
 }
 // lane i: status 0 / 1 recommended, bits as the menu's buttons (1 left, 2 straight, 4 right, 8 U-turn) -> the iPhone's angles
 EXPORT("lane") void lane_(int i, int rec, int bits) {

@@ -7,6 +7,7 @@ Everything is a 2-bit coverage mask (0..3), rows packed 4 pixels a byte, high bi
 in a colour: no font engine, no floating point there. Shapes are drawn 4x and reduced (smooth edges); text is drawn at its real
 size with the font's hinting and its edge ramp steepened (sharp), as the PC renderer does (renderer/hudrender.py).
 """
+import json
 import math
 import os
 import sys
@@ -174,11 +175,22 @@ CARS = ['f56', 'f55', 'f57', 'f54', 'f60']  # MINI 3-door, 5-door, convertible, 
 CAR_H = 44
 
 
+def car_height(name):
+    """beta.19: the line art as tall as the model's colour picture (device/gen_cars.py: one scale for the five models), so a model has
+    one size whether drawn in lines or in a paint; CAR_H without the colour table."""
+    try:
+        with open(os.path.join(HERE, 'art', 'cars_color', 'colors.json'), encoding='utf-8') as f:
+            return json.load(f)[name]['h']
+    except (OSError, KeyError, ValueError):
+        return CAR_H
+
+
 def car_mask(name):
-    """the side view line art at CAR_H px: dark lines turned light, box-averaged down, brightened (thin lines stay visible)."""
+    """the side view line art at the model's height: dark lines turned light, box-averaged down, brightened (thin lines stay visible)."""
     im = Image.open(os.path.join(HERE, 'art', 'cars', name + '.png')).convert('L')
-    w = round(im.width * CAR_H / im.height)
-    s = Image.eval(im, lambda v: 255 - v).resize((w, CAR_H), Image.BOX)
+    ch = car_height(name)
+    w = round(im.width * ch / im.height)
+    s = Image.eval(im, lambda v: 255 - v).resize((w, ch), Image.BOX)
     return [q2(min(255, v * 2)) for v in s.getdata()], w
 
 
@@ -287,7 +299,7 @@ def main():
     mask('WHEEL', wheel_mask(18, 18), 18, 18)  # and steering wheel heating
     for c in CARS:
         lv, w = car_mask(c)
-        mask('CAR_%s' % c.upper(), lv, w, CAR_H)
+        mask('CAR_%s' % c.upper(), lv, w, car_height(c))
     mask('RING', ring_mask(13, False), 26, 26)
     mask('DISC', ring_mask(13, True), 26, 26)
 

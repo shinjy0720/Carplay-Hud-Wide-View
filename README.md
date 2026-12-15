@@ -4,9 +4,72 @@ BMW / MINI NBT Evo의 HUD에 CarPlay 길안내를 **한국 내비 스타일 한 
 
 지금의 HUD 길안내(폴리곤 화살표 + 순정 글자 칸)는 작은 화살표 칸에 갇혀 있습니다. 이 프로젝트는 클러스터가 순정 내비용으로 만들어 둔 **교차로 뷰 칸(junction view)**에 248 × 116 비트맵을 통째로 넣어서, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보를 한 화면에 그립니다.
 
-![상황별 화면](docs/images/scenarios.png)
+## 지금 상태 (0.2.0-beta.19, 2026-12-16)
 
-> 상태: **헤드유닛용 첫 시험판(0.1.0-beta.1) 빌드, 실차 미검증.** 교차로 뷰 칸에 비트맵을 넣는 경로 자체는 업스트림이 MINI F54(ID5, HMI 1703)에서 지도 영상으로 확인했습니다. 우리 그림으로는 아직 차에서 띄워 보지 않았습니다.
+**0.2.x** 가 지금 줄입니다. st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 바탕이고, MINI F5x(HUD)에서 실차로 쓰고 있습니다. 설치는 MINI Custom App Installer(앱)의 릴리스 목록 또는 차 메뉴의 **USB에서 업데이트**로 합니다. 2.0 위에서 바뀐 구조는 [v2/README.md](v2/README.md)에 있습니다.
+
+### 그리는 모든 상황
+
+![그리는 모든 상황](docs/images/wideview-0.2-situations.png)
+
+경로 없을 때 가운데 차는 차종별로 공장 색상을 고를 수 있습니다(블랙 제외, 선 그림 포함). 같은 차종은 색이 달라도 크기·모양이 같고, 다섯 차종은 같은 비율입니다.
+
+![차종별 색상](docs/images/wideview-0.2-car-paints.png)
+
+두 그림은 헤드유닛 코드(`v2/rgwide.cpp` + `device/wideview.h`)를 그대로 WebAssembly로 돌린 시뮬레이터에서 찍었습니다(`tools/wideview-sim/gallery_shoot20.py` → `gallery_make20.py`).
+
+### 차 메뉴: CP HUD 고급설정 (Connected 메뉴, '차량 앱' 아래)
+
+| 메뉴 | 내용 |
+|---|---|
+| CarPlay 전체 화면 | CarPlay 를 창 대신 화면 전체로 |
+| Wide View (HUD) > | Wide View 화면, 도착시간·남은거리, 차로 안내, 경로 없을 때 동·도로·주행시간, 곡이 바뀌면 5초, 턴 직전 초록, 과속·구간단속 카메라, 경로 없을 때 차 움직이기, 공조 바뀔 때 표시, Sport 모드에서 회전수 막대, MOST 기록 |
+| └ 경로 없을 때 가운데 화면 > | 지금 곡(항상 / 바뀔 때만), 비우기, 차종 5개, **차종별 색상 >** (beta.19) |
+| 차량 및 HUD 종류 > | MINI 6WA 아날로그 계기판 + HUD, MINI 6WB 전자식 계기판 + HUD (설정이 없으면 MINI 6WA) |
+| CarPlay 다시 연결 | |
+| USB에서 업데이트 | USB 맨 위의 Wide View payload 폴더(가장 높은 버전) 또는 `cameras.bin` 설치, USB 에 `mini_hud_update_<날짜>.log` |
+| 로그 USB에 옮기기 | HUD·카플레이·MOST 기록·설치 로그와 스위치 목록, 차량 데이터 경로 조사를 `mini_hud_logs/carplay-hud-<시각>.log.txt` 로 |
+| 재시작하여 적용 | 시스템의 앱 재시작(OnOffDSICommander appreset). 하드 재부팅은 하지 않음(HMI 데이터가 지워진 적이 있어서) |
+
+CarPlay 지도(HUD·클러스터 지도), 턴 화살표, iDrive 컨트롤러 메뉴는 이 릴리스에 없습니다.
+
+### 어디서 무엇을 받나
+
+| 표시 | 출처 |
+|---|---|
+| 회전·거리·방면·차로·도착시간·남은거리·다음 턴 | 아이폰의 iAP2 길안내(0x5201 / 0x5202 / 0x5204), mm-ipod 안 `librghook-chs.so` |
+| 노래 | iAP2 NowPlaying(0x5001) |
+| 동·도로, GPS, 시동 | 헤드유닛 MOST: 52/00 27B, 52/00 C17, e0 543 → `/dev/shmem/carplaymenu-pos`, `-gps` |
+| 과속·구간단속 카메라 | GPS + `cameras.bin`(설치 앱의 DB) |
+| 공조: 운전석·조수석 온도(1도), AUTO, 바람 세기 | MOST 71/00 222·223 → `/dev/shmem/carplaymenu-climate` |
+| 시트 열선, 핸들 열선, A/C | **아직 못 찾음**(MOST 에 안 보임). 자리만 있고 값이 오면 그려짐 |
+| 주행 모드 (Sport 빨간 구분선, Green 초록) | MOST 05/00 C73 (03 Mid, 04 Sport, 07 Green: Green 은 미확인) |
+| Sport 회전수 | MOST 에 없음: Sport 일 때만 진단 게이트웨이(169.254.21.3:6801, HSFZ)로 DME 에 OBD 01 0C, 안 되면 UDS 22 F40C. 받기 전엔 막대가 꺼진 채 `--`. **실차 확인 전** |
+
+30초마다 HUD 로그와 카플레이 로그에 상태 한 줄(GPS·위치·공조·주행 모드·회전수가 어디까지 됐는지)이 남습니다.
+
+### 릴리스 기록 (0.2.x)
+
+| 버전 | 내용 |
+|---|---|
+| beta.14 | 도착시간(필드 5)·남은거리 단위, 그림을 계기판 속도 뒤에서 시작, 긴 이름 흐르기 |
+| beta.15 | 동·도로 다시, CarPlay 지도 뺌, HUD 놓치지 않기, 구분선 위 원래 자리, 다음 턴 어둡게 |
+| beta.16 | '재시작하여 적용' 을 앱 재시작으로(하드 재부팅 안 함) |
+| beta.17 | 공조·주행 모드를 MOST 에서, Sport 회전수를 DME 에서 |
+| beta.18 | 메뉴 이름 CP HUD 고급설정·Connected 로 이동, MINI 차량 종류 2개, AUTO·1도 온도, 공조 줄 간격 정렬, 회전수 막대 바로 표시, 안내 깜빡임 억제, USB 업데이트·로그 |
+| beta.19 | 경로 없을 때 차를 차종별 색상으로 |
+
+### 시험 (CI 에서 매 릴리스)
+
+`v2/test_e2e.py`(실제 rghook.c + clusterhud 호스트 서비스), `test_guard.py`, `test_hmi_rx.py`(실차 MOST 바이트), `test_rpm.py`(가짜 HSFZ 게이트웨이), `test_restart.py`, `test_layout.py`, `test_usb20.sh`(mksh, 가짜 USB).
+
+---
+
+## 0.1.x (1.6.5 바탕, 지금은 쓰지 않음)
+
+아래는 처음 설계(0.1.x) 기록입니다.
+
+![상황별 화면 (0.1)](docs/images/scenarios.png)
 
 ## 원리
 
@@ -101,6 +164,8 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 | `device/hud_wide.py` | MINI용 커스텀 소스에 붙이는 패치: `showRound` → `wideRound`, `drawClear` → frame 1 복귀 |
 | `device/build_release.py` | MINI-Custom-App-Installer의 빌드 단계를 그대로 돌리고, 컴파일 직전에 `hud_wide.py`만 끼움 |
 | `tools/wideview-sim/` | 시뮬레이터: `wideview.h`를 그대로 WebAssembly로 빌드한 한 장짜리 HTML(`build.py` → `out/wideview-sim.html`). 기존 MINI HUD 에뮬레이터·시뮬레이터와 별개 |
+| `tools/wideview-sim/gallery_shoot20.py`, `gallery_make20.py` | 2.0 시뮬레이터로 모든 상황·차 색상을 찍어 `docs/images/wideview-0.2-*.png` 로 |
+| `device/gen_cars.py` | 차종별 색상 차 그림(`device/wvcars.h`, `device/art/cars_color/`): 차종마다 칠리 레드 차를 기준으로 차체 음영 + 나머지 회색, 색은 각 색 차에서 잼 |
 | `tools/wideview-sim/build20.py` | 2.0 시뮬레이터: `v2/rgwide.cpp`(0.2, mm-ipod 코드)를 그대로 WebAssembly로 빌드한 한 장짜리 HTML(`out/wideview-sim-2.0.html`). 카메라·구간단속 값만 페이지에서 넣음(`sim20/rgadas.h`) |
 | `.github/workflows/release.yml` | 태그 `v<버전>`을 올리면 빌드해서 릴리스(`mini-hud-payload-V<버전>.zip` + `SHA256SUMS.txt`) 발행 |
 

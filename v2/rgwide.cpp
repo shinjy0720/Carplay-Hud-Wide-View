@@ -606,8 +606,7 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   v.car = o.car;
   v.carPaint = o.paint;
   if (o.car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
-    static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
-    u32 span = (u32)(wv::W + (o.paint ? (int)kWvCarPics[o.car - 1].w : wv::maskW(cars[o.car - 1])));
+    u32 span = (u32)(wv::W + wv::carW(o.car, o.paint));
     u32 t = udiv(now, 2000u) % 150u;
     v.carMove = true;
     v.carX = wv::W - (int)udiv(t * span, 149u);
