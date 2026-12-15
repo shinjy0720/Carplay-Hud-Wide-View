@@ -594,6 +594,11 @@ int scrollAt(Scroll &s, const char *name, int over, u32 now) {
 // ---------------------------------------------------------------- the service side
 struct Hud {
   bool claimed, owns, said_no, probed, sent;
+  // 0.2.0-beta.15 (the user, car 12/16: "the old guidance came up a few times"): the HUD is not given back to the plain 2.0 drawing
+  // for a passing refusal any more. A refused claim is tried again every 2 s, a refused picture is skipped (the last one stays up);
+  // only gave_up (8 refusals in a row) or a HUD that takes no picture (said_no) lets the plain drawing come back
+  bool gave_up;
+  u32 fails;
   int claim_res;
   u32 claim_ms, key, sent_ms, busy_ms, count;
   bool free_ok;  // CHS_EV_BITMAP_FREE since the last picture (0.5.14): the next one goes out at once
@@ -606,7 +611,19 @@ Hud g_h;
 
 extern "C" int rgw_on(void) { return !has("wideview_off"); }
 
-extern "C" int rgw_owns_hud(void) { return g_h.owns; }
+// the plain 2.0 GUIDANCE drawing stays off the HUD while Wide View holds it or is still getting it (the first claim, a claim again
+// after a refusal): before 0.2.0-beta.15 it came up in those gaps (the "old guidance")
+extern "C" int rgw_owns_hud(void) {
+  return g_h.owns || (g_optMs && g_o.on && !g_h.gave_up && !g_h.said_no);
+}
+void hudFail(const char *why) {
+  if (++g_h.fails >= 8 && !g_h.gave_up) {
+    g_h.gave_up = true;
+    char b[140];
+    snprintf(b, sizeof b, "wide view: %s 8 times in a row: the plain 2.0 drawing takes the HUD back for this session", why);
+    say(b);
+  }
+}
 
 extern "C" void rgw_event(const struct chs_event *ev) {
   if (ev->display != CHS_DISPLAY_HUD || ev->area != CHS_AREA_MAP)
@@ -617,14 +634,18 @@ extern "C" void rgw_event(const struct chs_event *ev) {
     char b[96];
     snprintf(b, sizeof b, "wide view: the service refused %s on the HUD (%d)", ev->app, -(int)ev->detail);
     say(b);
-    if (ev->app[0] == 'c')  // the claim: not again this session; the HUD's GUIDANCE drawing comes back
-      g_h.claim_res = -(int)ev->detail, g_h.owns = false;
+    if (ev->app[0] == 'c') {  // the claim: claimed again in 2 s (rgw_step), the plain drawing stays off meanwhile (beta.15)
+      g_h.claim_res = -(int)ev->detail, g_h.owns = false, g_h.claimed = false;
+      hudFail("the claim refused");
+    }
   }
   if (ev->type == CHS_EV_RESTARTED)  // the library resent its state; ours goes again
     g_h.key = 0, g_h.free_ok = true;
 }
 
 extern "C" void rgw_remove(struct chs *c) {
+  if (!g_crashOff)  // the session ended as sessions do (no crash): not a start in a crash loop (beta.15: a few failed connections in
+    crashWrite(0, g_aNow);  // a row counted as one and turned Wide View off for the whole boot)
   if (!g_h.sent)
     return;
   struct chs_bitmap bm;
@@ -677,8 +698,10 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_h.owns = false;
     return;
   }
+  if (g_h.gave_up)
+    return;
   if (!g_h.claimed) {
-    if (g_h.claim_ms && now - g_h.claim_ms < 1000u)
+    if (g_h.claim_ms && now - g_h.claim_ms < (g_h.fails ? 2000u : 1000u))
       return;
     g_h.claim_ms = now ? now : 1;
     int n = chs_claim(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, CHS_KIND_BITMAP, 0);
@@ -689,8 +712,11 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     char b[120];
     snprintf(b, sizeof b, "wide view: HUD MAP claimed: %d (family %s, HUD %u x %u)", n, caps->family, dc.width, dc.height);
     say(b);
-    if (n != CHS_OK)
+    if (n != CHS_OK) {
+      g_h.claimed = false;  // again in 2 s
+      hudFail("the claim failed");
       return;
+    }
     g_h.owns = true;
     g_h.free_ok = true;
   }
@@ -749,12 +775,14 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     zero(&lim, sizeof lim);
     chs_last_limit(c, &lim);
     char b[120];
-    snprintf(b, sizeof b, "wide view: picture refused: %d (limit %u: %d, asked %d): the plain 2.0 drawing takes the HUD back", n, lim.what,
+    snprintf(b, sizeof b, "wide view: picture refused: %d (limit %u: %d, asked %d): skipped, the last one stays up", n, lim.what,
              lim.limit, lim.asked);
     say(b);
-    g_h.owns = false;
+    g_h.key = key;  // not this picture again; the next change goes out (beta.15: the HUD was given back to the plain drawing here)
+    hudFail("a picture refused");
     return;
   }
+  g_h.fails = 0;
   g_h.key = key;
   g_h.sent = true;
   g_h.sent_ms = now ? now : 1;
