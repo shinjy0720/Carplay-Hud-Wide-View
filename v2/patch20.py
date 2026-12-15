@@ -270,6 +270,86 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
     g_wvIgnOn++;  // mm-ipod starts the driving time again
   g_wvIgnWas = d[1];
 }
+// 0.2.0-beta.17: the climate and the driving mode, found with the MOST capture (car 12/16, MINI F5x, IHKA FBlock 71):
+//   71/00 222 op c (driver) and 223 (passenger), 11 bytes: [8] fan 3 per step (03 06 09 0c), [9] A/C 0 on / 1 off, [10] the set
+//   temperature in quarter degrees from 12 (0x34 = 25.0: the driver's 25 at the start); AUTO, the seats and the steering wheel are not
+//   on MOST (-1). The driver's message carries the fan and the A/C.
+//   05/00 c73 op c, [0]: 03 Mid, 04 Sport, 07 Green (Green not confirmed: the capture started in it or before it).
+// /dev/shmem/carplaymenu-climate "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>" (tenths; seq up when
+// one of them changes) and /dev/shmem/carplaymenu-drive "drv1 <seq> <mode 1 Sport 2 Green 0 Mid -1> <rpm>" (again every 500 ms: mm-ipod
+// takes it as not known after 2 s; rpm 0 = not known: the revs are not on MOST).
+const char *const kWvClimFile = "/dev/shmem/carplaymenu-climate", *const kWvDriveFile = "/dev/shmem/carplaymenu-drive";
+int g_wvCl[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+u32 g_wvClSeq, g_wvClN, g_wvDrSeq, g_wvDrMs, g_wvDrN;
+int g_wvMode = -1;
+int wvTemp(u8 v) {  // quarter degrees from 12 -> tenths (25.0 -> 250); 0 and ff: LO / HI as the climate row reads them
+  if (v == 0)
+    return 0;
+  if (v == 0xff)
+    return 999;
+  return 120 + (int)v * 5 / 2;
+}
+void wvClimSeen(bool passenger, const u8 *d, u32 n) {
+  if (n < 11)
+    return;
+  int c[8];
+  for (int i = 0; i < 8; i++)
+    c[i] = g_wvCl[i];
+  c[passenger ? 1 : 0] = wvTemp(d[10]);
+  if (!passenger) {
+    c[2] = d[9] == 0 ? 1 : d[9] == 1 ? 0 : -1;  // A/C
+    c[4] = d[8] <= 0x15 ? (int)d[8] / 3 : -1;   // fan 0..7
+  }
+  bool same = true;
+  for (int i = 0; i < 8; i++)
+    same = same && c[i] == g_wvCl[i];
+  if (same)
+    return;
+  for (int i = 0; i < 8; i++)
+    g_wvCl[i] = c[i];
+  char b[120];
+  int k = snprintf(b, sizeof b, "clim1 %u %d %d %d %d %d %d %d %d\n", ++g_wvClSeq, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+  if (k > 0 && (u32)k < sizeof b)
+    wvFileWrite(kWvClimFile, b, (u32)k);
+  if (g_log && g_wvClN++ < 40) {
+    char m[160];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: climate (71/00 %s): driver %d passenger %d A/C %d fan %d", passenger ? "223" : "222",
+             c[0], c[1], c[2], c[4]);
+    g_log(m);
+  }
+}
+void wvDriveWrite() {
+  char b[64];
+  int k = snprintf(b, sizeof b, "drv1 %u %d 0\n", ++g_wvDrSeq, g_wvMode);
+  if (k > 0 && (u32)k < sizeof b)
+    wvFileWrite(kWvDriveFile, b, (u32)k);
+  g_wvDrMs = nowMs() | 1u;
+}
+void wvModeSeen(const u8 *d, u32 n) {
+  if (n < 1)
+    return;
+  int m = d[0] == 4 ? 1 : d[0] == 7 ? 2 : d[0] == 3 ? 0 : -1;
+  if (m != g_wvMode && g_log && g_wvDrN++ < 40) {
+    char t[100];
+    snprintf(t, sizeof t, "CarPlayMenu: HUD: wide view: driving mode (05/00 c73) %02x -> %s", d[0],
+             m == 1 ? "Sport" : m == 2 ? "Green" : m == 0 ? "Mid" : "not known");
+    g_log(t);
+  }
+  g_wvMode = m;
+  wvDriveWrite();
+}
+bool g_wvClBase;
+void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
+  if (!g_wvClBase) {  // the climate's baseline (nothing known): its messages come only on a change, so the first one already shows
+    g_wvClBase = true;
+    char b[64];
+    int k = snprintf(b, sizeof b, "clim1 %u -1 -1 -1 -1 -1 -1 -1 -1\n", ++g_wvClSeq);
+    if (k > 0 && (u32)k < sizeof b)
+      wvFileWrite(kWvClimFile, b, (u32)k);
+  }
+  if (g_wvMode >= 0 && nowMs() - g_wvDrMs >= 500u)
+    wvDriveWrite();
+}
 // MOST capture (switch most_capture, menu "MOST 기록"): every message that changed, to /dev/shmem/carplaymenu-most.log, to find
 // where the climate (temperatures, A/C, fan, seat and steering wheel heating) comes from. A line: "<ms> <fb>.<inst> <fkt> <op> <len>:
 // <hex of the first 32 bytes>"; a repeat with the same bytes is left out (a 1024-entry table of the last bytes' FNV per message);
@@ -337,6 +417,12 @@ HUD = [
      "      wvGpsSeen(p + 32, an);\n"
      "    if (fb == 0xe0 && fkt == 0x543 && op == 0xC)  // Wide View: the ignition (the driving time)\n"
      "      wvIgnSeen(p + 32, an);\n"
+     "    if (fb == 0x71 && inst == 0 && op == 0xC && (fkt == 0x222 || fkt == 0x223))  // Wide View: the climate (beta.17)\n"
+     "      wvClimSeen(fkt == 0x223, p + 32, an);\n"
+     "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xC73)  // Wide View: the driving mode (beta.17)\n"
+     "      wvModeSeen(p + 32, an);\n"
+     "    if (fb == 0x05)\n"
+     "      wvDriveTick();\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
 ]
 

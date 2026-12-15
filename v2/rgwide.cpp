@@ -184,9 +184,10 @@ bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
       u32 seq = (u32)sNum(q);
       if (seq != g_cl.seq || !g_clSeen) {
         g_cl.seq = seq;
+        bool any = false;
         for (int i = 0; i < 8; i++)
-          g_cl.v[i] = sNum(q);
-        if (g_clSeen)
+          g_cl.v[i] = sNum(q), any = any || g_cl.v[i] != -1;
+        if (g_clSeen && any)  // beta.17: the HMI's baseline (all -1) is not a change to show
           g_clUntil = (now + 4000u) | 1u;
         g_clSeen = true;
       }
@@ -739,7 +740,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     fillFree(g_v, g_w, o, now);
   if (!sportNow(now) && greenNow(now))  // Green mode: the divider green (the menu's rev counter switch does not matter)
     g_v.eco = true;
-  if (o.tacho && sportNow(now)) {  // Sport mode: the rev counter under a red divider
+  if (sportNow(now) && !(o.tacho && g_drRpm))  // Sport without the revs (beta.17: not on MOST): only the divider red
+    g_v.sport = true;
+  if (o.tacho && sportNow(now) && g_drRpm) {  // Sport mode: the rev counter under a red divider
     g_v.tacho = true;
     g_v.rpm = (g_drRpm + 50u) / 100u;
     if (g_v.rpm > 99)
