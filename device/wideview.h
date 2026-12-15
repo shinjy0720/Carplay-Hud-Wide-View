@@ -574,14 +574,26 @@ void songRow(const View &v) {
 
 // the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the
 // passenger's right; between them A/C over AUTO, the steering wheel, the two seats with their heating level as dots, the fan's bars.
-// On = orange (the pop-up's), off = grey; a part not known is left out and the rest keep their places.
+// Colours: temperatures blue (23° and below) or red (24° and above), deeper the further from 23-24°; A/C and AUTO orange when on;
+// the steering wheel red when heated, else white; a seat yellow / orange / red for 1 / 2 / 3, else white; the fan white. Off = grey;
+// a part not known is left out and the rest keep their places.
 inline u16 cClimOn() { return rgb(255, 140, 30); }
 inline u16 cClimOff() { return rgb(110, 115, 122); }
+// the temperature's colour: 23° and below light blue, deeper towards 16° (LO the deepest); 24° and above light red, deeper towards
+// 28° (HI the deepest); 23.5° still blue
+u16 climTempColor(int t) {
+  if (t == 0 || (t > 0 && t < 240)) {
+    int k = t == 0 ? 70 : t >= 230 ? 0 : t <= 160 ? 70 : 230 - t;  // 0 light .. 70 deep
+    return rgb((u32)(165 - k * 135 / 70), (u32)(210 - k * 115 / 70), 255);
+  }
+  int k = t >= 280 ? 40 : t <= 240 ? 0 : t - 240;  // 0 light .. 40 deep (HI 999: the deepest)
+  return rgb((u32)(255 - k * 20 / 40), (u32)(165 - k * 135 / 40), (u32)(155 - k * 125 / 40));
+}
 void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline 112
   if (t < 0)
     return;
   if (t == 0 || t >= 999) {
-    text(font(false, 16), x, 111, t == 0 ? "LO" : "HI", cWhite(), align);
+    text(font(false, 16), x, 111, t == 0 ? "LO" : "HI", climTempColor(t), align);
     return;
   }
   char b[12];
@@ -591,12 +603,16 @@ void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline
     scat(b, sizeof b, f);
   }
   scat(b, sizeof b, "\xc2\xb0");  // °
-  text(font(true, 24), x, 112, b, cWhite(), align);
+  text(font(true, 24), x, 112, b, climTempColor(t), align);
 }
-void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the first `level` lit
+// a seat's heating: 1 yellow, 2 orange, 3 red, off white
+u16 climSeatColor(int lv) {
+  return lv >= 3 ? rgb(235, 35, 35) : lv == 2 ? rgb(255, 140, 30) : lv == 1 ? rgb(255, 215, 40) : cWhite();
+}
+void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the first `level` lit in the level's colour
   for (int i = 0; i < n; i++) {
     int x = cx - (n * 5 - 2) / 2 + i * 5;
-    rect(x, y, x + 2, y + 2, i < level ? cClimOn() : cClimOff());
+    rect(x, y, x + 2, y + 2, i < level ? climSeatColor(level) : cClimOff());
   }
 }
 void climateRow(const View &v) {
@@ -606,20 +622,20 @@ void climateRow(const View &v) {
     text(font(false, 10), 62, 101, "A/C", v.climAc ? cClimOn() : cClimOff(), 1);
   if (v.climAuto >= 0)
     text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cClimOn() : cClimOff(), 1);
-  if (v.climWheel >= 0)
-    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cClimOn() : cClimOff());
+  if (v.climWheel >= 0)  // the steering wheel's heating: on red, off white
+    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cRed() : cWhite());
   if (v.climSeatL >= 0) {
-    mask(kWv_SEAT, 104, 91, v.climSeatL > 0 ? cClimOn() : cClimOff());
+    mask(kWv_SEAT, 104, 91, climSeatColor(v.climSeatL));
     climDots(111, 112, v.climSeatL, 3);
   }
   if (v.climSeatR >= 0) {
-    mask(kWv_SEAT, 124, 91, v.climSeatR > 0 ? cClimOn() : cClimOff());
+    mask(kWv_SEAT, 124, 91, climSeatColor(v.climSeatR));
     climDots(131, 112, v.climSeatR, 3);
   }
-  if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` lit (AUTO's own level included)
+  if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` filled white
     for (int i = 0; i < 7; i++) {
       int x = 146 + i * 6, h = 4 + i * 2;
-      rect(x, 113 - h, x + 3, 113, i < v.climFan ? cClimOn() : cClimOff());
+      rect(x, 113 - h, x + 3, 113, i < v.climFan ? cWhite() : cClimOff());
     }
 }
 
