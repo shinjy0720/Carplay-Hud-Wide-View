@@ -399,6 +399,41 @@ CPM = [
      "  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD) {  // one player"),
 ]
 
+# 0.2.0-beta.16 (car 12/16): the menu's "Restart to apply" rebooted the head unit at once (2.0's restart.sh: libcpreboot.so, sync +
+# sysmgr_reboot). After that the HMI came back with its data folder reset: the driver profiles, our plugin and its switches gone, the
+# normal state reached only 13 minutes after the boot (a store cut off half way, as it looks). Now the way the installer app restarts
+# (InstallEngine.reboot, HuEngine APPRESET_CMDS): the system's own OnOffDSICommander appreset, which ends the HMI, Connectivity and
+# mm-ipod in order and starts them again; never a hard reboot. Without it: nothing, the log says to switch the ignition off and on.
+RESTART = r"""#!/bin/ksh
+# CarPlay Advanced Settings (plugin CarPlayMenu): "Restart to apply" (Wide View 0.2.0-beta.16). Started by the plugin as its own process,
+# so it outlives the HMI. The system's own app reset (OnOffDSICommander appreset), as the installer app does after an install: the HMI,
+# Connectivity and mm-ipod end in order and start again, so they read the switches. Never a hard reboot: 2.0's sync + sysmgr_reboot
+# (libcpreboot.so) left a car with its HMI data reset (profiles and this plugin gone). Without the commander: nothing; switch the
+# ignition off and on (lock the car, a minute) to apply.
+LOG=/dev/shmem/carplaymenu.log
+log() { echo "CarPlayMenu: restart.sh: $*" >> $LOG; }
+
+sleep 1                                            # let the plugin's handler return first
+sync
+for c in "on -f hu-jacinto /opt/car/bin/OnOffDSICommander" /opt/car/bin/OnOffDSICommander /opt/core/bin/OnOffDSICommander \
+         "on -f hu-omap /opt/core/bin/OnOffDSICommander"; do
+  set -- $c
+  eval "b=\${$#}"
+  case "$1" in
+    on) ;;                                         # on the other node: tried as it is
+    *) [ -x "$b" ] || continue ;;
+  esac
+  log "app reset: $c appreset"
+  if $c appreset > /dev/null 2>&1; then
+    log "app reset sent"
+    exit 0
+  fi
+done
+log "no app reset here: not restarted (switch the ignition off and on to apply)"
+exit 0
+"""
+
+
 BUILD = [
     ('  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n',
      '  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n'
@@ -434,6 +469,7 @@ def main():
         os.path.join(src, 'cpm.cpp'): edited(rd(os.path.join(src, 'cpm.cpp')), CPM, 'cpm.cpp'),
         os.path.join(root, 'build.sh'): edited(rd(os.path.join(root, 'build.sh')), BUILD, 'build.sh'),
         os.path.join(root, 'plugin', 'boot.sh'): edited(rd(os.path.join(root, 'plugin', 'boot.sh')), BOOT, 'boot.sh'),
+        os.path.join(root, 'plugin', 'restart.sh'): RESTART,
     }
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:
