@@ -184,7 +184,7 @@ bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
 }
 
 // ---------------------------------------------------------------- Sport mode's rev counter (0.2.0-beta.5)
-// /dev/shmem/carplaymenu-drive: "drv1 <seq> <Sport: 1 on, 0 off, -1 not known> <rpm>\n", written by the HMI from MOST (where the
+// /dev/shmem/carplaymenu-drive: "drv1 <seq> <mode: 1 Sport, 2 Green, 0 Mid, -1 not known> <rpm>\n", written by the HMI from MOST (where the
 // driving mode and the revs come from: the MOST capture). Read at most every 100 ms; older than 2 s = not known (no rev counter).
 const char *const kDriveFile = "/dev/shmem/carplaymenu-drive";
 u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm;
@@ -205,6 +205,9 @@ bool sportNow(u32 now) {
     }
   }
   return g_drSport == 1 && g_drSeenMs && now - g_drSeenMs < 2000u;
+}
+bool greenNow(u32 now) {  // Green mode (the same file; sportNow reads it)
+  return g_drSport == 2 && g_drSeenMs && now - g_drSeenMs < 2000u;
 }
 
 // ---------------------------------------------------------------- the song (as the 1.6 glue: device/wideview.h wideTidy / wideSong)
@@ -643,6 +646,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     fillRoute(g_v, *g, g_w, o);
   else
     fillFree(g_v, g_w, o, now);
+  if (!sportNow(now) && greenNow(now))  // Green mode: the divider green (the menu's rev counter switch does not matter)
+    g_v.eco = true;
   if (o.tacho && sportNow(now)) {  // Sport mode: the rev counter under a red divider
     g_v.tacho = true;
     g_v.rpm = (g_drRpm + 50u) / 100u;

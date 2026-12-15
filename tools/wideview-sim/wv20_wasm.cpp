@@ -318,7 +318,7 @@ EXPORT("setClim") void setClim_(int i, int v) {
 }
 EXPORT("climChanged") void climChanged_() { sim_clim[0]++; }
 // Sport mode and the revs, as the HMI writes them (a new seq each time: fresh)
-EXPORT("drive") void drive_(int sport, int rpm) {
+EXPORT("drive") void drive_(int sport, int rpm) {  // sport: the mode (1 Sport, 2 Green, 0 Mid)
   sim_drive[0]++, sim_drive[1] = sport, sim_drive[2] = rpm;
 }
 EXPORT("owns") int owns_() { return rgw_owns_hud(); }
