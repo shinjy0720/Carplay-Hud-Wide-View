@@ -604,7 +604,7 @@ void draw(const View &v) {
     int w = distW(v.remNum, v.remUnit, 14, 10);
     dist(cx - (w >> 1), 63, v.remNum, v.remUnit, 14, 10, white);
   }
-  rect(kTopX, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
+  rect(0, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
   if (v.clim) {  // the order under the divider: a climate change (4 s), a song change (5 s), Sport's rev counter, the next turn
     climateRow(v);
   } else if (v.song[0]) {
@@ -857,7 +857,7 @@ void drawFree(const View &v) {
     int id = cars[v.car - 1];
     mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
   }
-  rect(kTopX, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
+  rect(0, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
     climateRow(v);
     return;
