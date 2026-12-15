@@ -62,7 +62,8 @@ class WideView(T.EndToEnd):
         cls.exe = d / 'h'
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
-            'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing')
+            'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
+            'test_no_route_camera_and_road_from_the_hmi_files')
 
     def setUp(self):
         super().setUp()
@@ -120,6 +121,46 @@ class WideView(T.EndToEnd):
         self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
         text = self.wait_log(lambda t: 'show_drawing d=1 a=0' in t)
         self.assertFalse(self.shows(text))
+
+    def test_no_route_camera_and_road_from_the_hmi_files(self):
+        # the HMI's files (patch20.py wvPosSeen / wvGpsSeen) as on the unit, and a camera list: a fixed camera 445 m ahead (the demo list's, 890 m from its base)
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        import build_camera_db as B
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
+        (shm / 'carplaymenu-pos').write_bytes('pos1\n서울특별시\n중구\n태평로1가\n세종대로\n.\n'.encode())
+        stop = [False]
+        import threading
+
+        def feed():  # the GPS once a second (c17), driving north at 50 km/h
+            seq = 1
+            while not stop[0]:
+                (shm / 'carplaymenu-gps').write_text('gps1 %u 3757050 12697800 0 50 4 1\n' % seq)
+                seq += 1
+                import time
+                time.sleep(0.5)
+        t = threading.Thread(target=feed, daemon=True)
+        t.start()
+        try:
+            self.start_service()
+            self.start_client()
+            self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+            self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+            self.wait_log(lambda t: self.shows(t))
+            self.msg(0x5201, T.update(state=0, idx=0, metres=0, text=''))
+            r = self.wait_rglog(lambda r: re.search(r'picture \d+ \(no route[^)]*camera[^)]*road', r), timeout=14)
+            self.assertIn('camera list cameras.bin: 6 cameras', r)
+        finally:
+            stop[0] = True
+            for f in ('carplaymenu-pos', 'carplaymenu-gps'):
+                try:
+                    (shm / f).unlink()
+                except OSError:
+                    pass
 
 
 if __name__ == '__main__':

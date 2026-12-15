@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Wide View 0.2: its own rows in the 2.0 car menu, and the whole menu in Korean. Run by patch20.py on a 2.0 tree.
+
+    CarPlay Advanced Settings > Wide View (HUD)
+        Wide View picture, Arrival time and distance, Lane guidance, Street and drive time (no route), Song title on a change,
+        Green blink near the turn, Speed cameras and zones, Car moves (no route), Middle without a route >
+    Middle without a route: Song now (always) / Song now (on a change) / Nothing / 3-door (F56) / 5-door (F55) / Convertible (F57) /
+        Clubman (F54) / Countryman (F60)   (file wideview_car: no file / chg / nil / f56 / f55 / f57 / f54 / f60)
+
+Every row is a switch file in the menu's folder that rgwide.cpp reads again within 5 s (the "..._off" files: present = off). Ids 800..899
+and texts 300..330 are unused by 2.0 (its highest: id 756, text 184).
+
+Korean: src/menu_texts/ko.json (the 2.0 rows and ours), used for every HMI language: the car's menu reads Korean whatever language
+iDrive is set to (as 0.1's ko_wide.py did). The file has no Hangul font problem: the HMI draws Korean with its own fonts.
+"""
+import json
+import os
+import re
+
+ROWS = [  # (file, label in English, label in Korean); ticked = the file absent
+    ('wideview_off', 'Wide View picture', 'Wide View 화면'),
+    ('hud_eta_off', 'Arrival time and distance', '도착시간·남은거리'),
+    ('hud_lanes_off', 'Lane guidance', '차로 안내'),
+    ('hud_offnavi_off', 'Street and drive time (no route)', '경로 없을 때 동·도로·주행시간'),
+    ('hud_song_off', 'Song title on a change', '곡이 바뀌면 가수 - 제목 5초'),
+    ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임'),
+    ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라'),
+    ('hud_car_move_off', 'Car moves (no route)', '경로 없을 때 차 움직이기'),
+]
+MIDS = [  # (word or None for no file, English, Korean)
+    (None, 'Song now (always)', '지금 곡 (항상)'),
+    ('chg', 'Song now (on a change)', '지금 곡 (바뀔 때만)'),
+    ('nil', 'Nothing', '비우기'),
+    ('f56', '3-door (F56)', '3도어 (F56)'),
+    ('f55', '5-door (F55)', '5도어 (F55)'),
+    ('f57', 'Convertible (F57)', '컨버터블 (F57)'),
+    ('f54', 'Clubman (F54)', '클럽맨 (F54)'),
+    ('f60', 'Countryman (F60)', '컨트리맨 (F60)'),
+]
+ACT_SUB, ST_SUB, CMP_SUB, TXM_SUB, TXT_SUB = 800, 801, 802, 803, 300
+ACT_MID, ST_MID, CMP_MID, TXM_MID, TXT_MID = 850, 851, 852, 853, 310
+TXT_SUB_HELP = 330
+
+
+def row_ids(k):  # action, component, bool model, text model, text
+    return 810 + k, 820 + k, 830 + k, 840 + k, 301 + k
+
+
+def mid_ids(j):
+    return 860 + j, 870 + j, 880 + j, 890 + j, 311 + j
+
+
+# the 2.0 menu in Korean (src/texts.py TEXTS); tester-only explanations shortened
+KO = {
+    1: 'CarPlay 고급 설정', 2: 'CarPlay 전체 화면', 105: '턴 화살표', 5: '클러스터·HUD 턴 화살표', 111: '화살표 모양',
+    19: '턴까지 채우기', 20: '턴 직전 깜빡임', 112: '효과 색', 22: '자동', 23: '회색', 24: '검정',
+    18: 'HUD·클러스터 지도 (베타)', 108: '지도 또는 턴 카드 사용', 109: '표시', 34: 'HUD에 지도', 58: '클러스터에 지도',
+    60: 'HUD에 길안내', 181: '클러스터에 길안내', 106: '지도 설정', 35: '지도 크기', 36: '보통', 37: 'HUD 전체',
+    42: '지도 배율', 43: '작게: 넓은 지도', 44: '중간', 45: '크게: 읽기 쉬움', 46: '지도 선명도', 47: '보통 (1x)',
+    140: '1.25x', 48: '선명 (1.5x)', 141: '1.75x', 142: '길안내 설정', 143: '지도와 함께', 144: 'Apple 지도 방식', 145: 'Waze 방식',
+    146: '아이폰이 그린 그대로 지도 위 턴 막대. Apple 지도와 Waze. 재시작 후 적용.',
+    147: 'Apple 지도 턴 카드만: 화살표, 거리, 도로. 회색 배경은 뺌. 경로 없으면 표시 안 함. 재시작 후 적용.',
+    148: 'Waze 검은 턴 막대만: 화살표와 거리. 아래 지도는 뺌. 턴이 가까워질 때만 표시. 재시작 후 적용.',
+    49: '가장 선명 (2x)', 38: '지도 색 수', 39: '64색', 40: '128색', 183: '1024색', 184: '2048색', 41: '모든 색',
+    50: '턴 근처에서도 지도 유지', 61: '지도 배경 검정', 51: '시험용 옵션', 52: 'MOST 방식', 27: '자동',
+    53: '타입 0 (제어)', 54: '타입 1 (MOST High)', 149: '타입 4 (묶음)', 150: '크기 시험',
+    151: '2~63 KB 시험 그림을 2초씩 지도 위로 보냄. 로그 참고.', 152: 'Check Control 필터',
+    153: 'Check Control 팝업을 로그에 남김. cc_filter의 ID는 안 띄움. 기본 꺼짐. 재시작 후 적용.', 154: '대기 시간',
+    155: '클러스터 호출 사이 시간. 응답 대기: 응답이 오면 다음 호출. 시간: 응답과 상관없이 그때. 재시작 후 적용.',
+    156: '응답 대기', 157: '10 ms', 158: '20 ms', 159: '50 ms', 160: '75 ms', 161: 'FPS 표시',
+    162: '지도 그림 구석에 1~100 번호를 씀. 초당 그림 수 확인용. 재시작 후 적용.', 163: '시험 영상',
+    164: '아이폰 없이 15초 움직이는 시험 그림을 지도 위로 재생. 초당 그림 수는 로그에.', 165: '비면 바로 그림',
+    166: '클러스터가 이전 그림을 받으면 바로 최신 지도 그림을 보냄(기본 켜짐). 지연 감소. 재시작 후 적용.',
+    167: '그림 전 지우기 생략', 168: '첫 그림 뒤로는 지우기를 뺌: 그림당 호출 1번. 재시작 후 적용.', 169: '프레임 수',
+    170: '아이폰이 지도로 보내는 초당 그림 수(기본 25). 많으면 지연은 줄지만 헤드유닛 부담이 큼. 재시작 후 적용.',
+    171: '10 fps', 172: '15 fps', 173: '20 fps', 176: '25 fps', 177: '30 fps', 178: '40 fps', 179: '길안내 중에만 지도',
+    180: '아이폰이 경로 안내 중일 때만 지도를 보여 줌. Waze는 안내 정보를 안 보낼 수 있음: 그때는 지도 없음. 바로 적용.',
+    55: '모든 호출을 MOST High로', 25: 'HUD 디버그 로그', 56: 'clusterhud 상세 로그', 59: '다이얼 줌 예전 핀치 방식',
+    26: '차량 및 HUD 종류', 28: 'BMW 6WA 클러스터', 29: 'BMW 6WB 클러스터', 30: 'BMW 6WB 클러스터 + HUD', 33: 'BMW 6WB, HUD만',
+    31: 'MINI', 9: 'iDrive 컨트롤러', 3: 'CarPlay에서 다이얼 기울이기', 16: '다이얼 돌려 지도 줌', 57: '줌 방향 반대로',
+    10: '터치패드', 4: '터치패드 사용', 11: '탭하여 선택', 7: '두 손가락 탭으로 뒤로', 12: '터치패드 감도', 13: '낮음',
+    14: '중간', 15: '높음', 32: 'CarPlay 다시 연결', 6: '재시작하여 적용',
+    64: 'CarPlay를 창 대신 화면 전체로. 재시작 후 적용.',
+    107: '아이폰의 다음 턴을 클러스터와 HUD에 화살표로 보여 주고 모양을 정함.',
+    69: 'CarPlay 지도나 아이폰 턴 카드를 HUD 또는 클러스터에 표시.',
+    70: '차의 클러스터와 HUD 종류. 화살표가 안 나오거나 엉뚱한 곳에 나올 때만 바꾸세요.',
+    71: 'CarPlay에서 다이얼 기울이기, 다이얼 줌, 터치패드.',
+    72: 'CarPlay 연결을 끊고 다시 연결. 몇 초 걸리며 헤드유닛은 계속 동작.',
+    73: '바꾼 설정이 모두 적용되도록 헤드유닛 재시작. 약 1분, 정차 중에 하세요.',
+    74: '다이얼을 기울여 CarPlay에서 이동. 재시작 후 적용.', 77: '컨트롤러 터치패드를 CarPlay에서 사용하고 반응을 설정.',
+    78: '터치패드를 밀어 CarPlay에서 이동. 재시작 후 적용.', 79: '터치패드를 탭하면 다이얼 누르기처럼 선택.',
+    80: '두 손가락으로 탭하면 뒤로.', 81: '한 번 밀 때 선택이 움직이는 정도.',
+    110: 'CarPlay가 HUD나 클러스터용 지도·턴 카드를 그리게 함. 꺼져 있으면 아래 항목은 흐리게. 재시작 후 적용.',
+    66: 'HUD에 CarPlay 실시간 지도.', 67: '클러스터에 CarPlay 지도 (G30, Supra).', 68: 'HUD에 경로 안내. Apple 지도와 Waze만.',
+    182: '클러스터에 경로 안내. Apple 지도와 Waze만.', 82: 'HUD 또는 MINI 클러스터 지도 칸에서 지도가 차지하는 크기. 재시작 후 적용.',
+    83: '아이폰이 도로와 이름을 그리는 크기. 크면 읽기 쉽지만 보이는 범위가 좁음. 재시작 후 적용.',
+    84: '아이폰이 크게 그리고 헤드유닛이 줄임: 선이 가늘지만 부담이 큼. 재시작 후 적용.',
+    85: '기본은 모든 색(BMW 6WB는 4096). 색이 적으면 그림이 작아 보내기 쉬움. 재시작 후 적용.',
+    86: '켜면 턴이 가까워도 지도 유지. 끄면 턴 근처에서 화살표가 지도를 덮음. 재시작 후 적용.',
+    87: 'HUD 지도와 턴 카드를 항상 야간 색으로. HUD에서 검정은 빛나지 않아 도로와 화살표만 보임. 재시작 후 적용.',
+    91: '시험과 버그 보고용. 요청이 없으면 그대로 두세요.', 92: '클러스터와 HUD를 스스로 찾음. 대부분 차에 맞음.',
+    93: '아날로그 계기 사이 컬러 화면 (옵션 6WA).', 94: '완전 디지털 클러스터 (옵션 6WB), HUD 없음.',
+    95: '완전 디지털 클러스터와 HUD: 화살표가 둘 다에 나옴.', 96: '완전 디지털 클러스터와 HUD: 화살표는 HUD에만.',
+    97: 'MINI 클러스터와 HUD.', 98: 'BMW가 화살표를 그리는 안내 칸에 지도.', 99: 'HUD 전체에 지도. 예전 클러스터 소프트웨어에서만.',
+    100: 'MOST 버스로 그림을 보내는 방식. 요청이 없으면 자동.', 101: '작은 호출도 MOST High로 보냄(보통은 타입 0).',
+    102: 'HUD 메시지를 로그에 기록 (버그 보고용).', 103: 'clusterhud 서비스 로그를 자세히 (버그 보고용).',
+    104: '다이얼 줌을 CarPlay 자체 줌 대신 예전 두 손가락 핀치로.', 65: '아이폰의 다음 턴을 BMW 내비처럼 화살표로.',
+    89: '턴이 가까워질수록 채워짐. 재시작 후 적용.', 90: '턴 근처에서 효과 색으로 깜빡임. 재시작 후 적용.',
+    113: '이 클러스터에서 밤낮으로 가장 잘 보이는 색.', 114: '클러스터 자체의 흐린 색. 안 가는 길처럼 보일 수 있음.',
+    115: '채운 부분이 어두워져 화살표가 줄어드는 것처럼 보임.',
+}
+
+
+def once(s, a, b, tag):
+    n = s.count(a)
+    if n != 1:
+        raise SystemExit('[menu20] %s: anchor found %d times: %r' % (tag, n, a[:70]))
+    return s.replace(a, b)
+
+
+def xml(s):
+    acts = ['<hmiAction id="%d" target="%d"/>' % (ACT_SUB, ST_SUB), '<hmiAction id="%d" target="%d"/>' % (ACT_MID, ST_MID)]
+    acts += ['<raAction id="%d"/>' % row_ids(k)[0] for k in range(len(ROWS))]
+    acts += ['<raAction id="%d"/>' % mid_ids(j)[0] for j in range(len(MIDS))]
+    mods = ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB),
+            '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MID, TXT_MID)]
+    for k in range(len(ROWS)):
+        a, c, m, t, x = row_ids(k)
+        mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    for j in range(len(MIDS)):
+        a, c, m, t, x = mid_ids(j)
+        mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    m = re.search(r'\n([ \t]*)<raAction id="266"/>', s)
+    ind = m.group(1)
+    s = once(s, '\n%s<raAction id="266"/>' % ind, '\n%s<raAction id="266"/>' % ind + ''.join('\n' + ind + a for a in acts), 'actions')
+    s = once(s, '\n%s<raBoolModel id="267"/>' % ind, '\n%s<raBoolModel id="267"/>' % ind + ''.join('\n' + ind + a for a in mods), 'models')
+    # the entry in the main menu, under "HUD and cluster map"
+    m = re.search(r'\n([ \t]*)<button action="80" id="83" [^>]*/>', s)
+    ci = m.group(1)
+    s = once(s, m.group(0), m.group(0) + '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_SUB, CMP_SUB, TXM_SUB), 'entry')
+    si = ci[:-4] if len(ci) >= 4 else ''
+    rows = ''.join('\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + row_ids(k)[:4]) for k in range(len(ROWS)))
+    rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
+    radios = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mid_ids(j)[:4])
+                     for j in range(len(MIDS)))
+    states = ('\n%s<hmiState id="%d" text="Wide View (HUD)" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+              % (si, ST_SUB, TXM_SUB, si, rows, si, si))
+    states += ('\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+               % (si, ST_MID, TXM_MID, si, radios, si, si))
+    m = re.search(r'<hmiState id="81" .*?</hmiState>', s, re.S)
+    s = s[:m.end()] + states + s[m.end():]
+    return s
+
+
+def texts(s, ko_path):
+    add = {TXT_SUB: 'Wide View (HUD)', TXT_MID: 'Middle without a route'}
+    ko = dict(KO)
+    ko.update({TXT_SUB: 'Wide View (HUD)', TXT_MID: '경로 없을 때 가운데 화면'})
+    for k, (f, en, kr) in enumerate(ROWS):
+        add[row_ids(k)[4]] = en
+        ko[row_ids(k)[4]] = kr
+    for j, (w, en, kr) in enumerate(MIDS):
+        add[mid_ids(j)[4]] = en
+        ko[mid_ids(j)[4]] = kr
+    body = ''.join('    %d: %r,\n' % (k, v) for k, v in sorted(add.items()))
+    s = once(s, "TEXTS = {\n", "TEXTS = {\n    # Wide View 0.2 (v2/menu20.py)\n" + body, 'TEXTS')
+    # Korean for every language (Wide View: the iDrive language does not matter), each file keeping its own 100000 name
+    s = once(s, "def translation(lang):\n",
+             "def translation(lang):  # Wide View 0.2: Korean in every language (v2/menu20.py)\n"
+             "    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'menu_texts', 'ko.json')\n"
+             "    with open(path, encoding='utf-8') as f:\n"
+             "        t = {int(k): v for k, v in json.load(f).items()}\n"
+             "    t[100000] = '한국어' if lang == 'ko-KR' else NAMES.get(FILE_OF.get(lang), 'English')\n"
+             "    return t\n\n\ndef translation_upstream(lang):\n", 'translation')
+    s = once(s, "LANGS = ['de',", "LANGS = ['ko-KR', 'de',", 'LANGS')
+    with open(ko_path, 'w', encoding='utf-8') as f:
+        json.dump({str(k): v for k, v in sorted(ko.items())}, f, ensure_ascii=False, indent=1)
+    return s
+
+
+def cpm(s):
+    rows = ',\n'.join('  { "%s", %du, %du }' % (f, row_ids(k)[0], row_ids(k)[2]) for k, (f, en, kr) in enumerate(ROWS))
+    mids = ',\n'.join('  { %s, %du, %du }' % ('"%s"' % w if w else '0', mid_ids(j)[0], mid_ids(j)[2]) for j, (w, en, kr) in enumerate(MIDS))
+    labels = ', '.join('"%s"' % en for f, en, kr in ROWS)
+    code = r'''
+// ---- Wide View 0.2 (Carplay-Hud-Wide-View v2/menu20.py): its rows, switch files that rgwide.cpp reads within 5 s ------------------
+struct WvRow {
+  const char *file;
+  unsigned action, model;
+};
+const WvRow kWvRows[] = {
+%s
+};
+const char *const kWvLabels[] = { %s };
+const int kWvRowN = sizeof kWvRows / sizeof kWvRows[0];
+const WvRow kWvMids[] = {  // wideview_car: no file, chg, nil, f56 ...
+%s
+};
+const int kWvMidN = sizeof kWvMids / sizeof kWvMids[0];
+bool wvRowOn(int k) {  // ticked = the "..._off" file absent
+  char p[160];
+  snprintf(p, sizeof p, "%%s/%%s", kCfgDir, kWvRows[k].file);
+  return !flagGet(p);
+}
+int wvMidLevel() {
+  char p[160], w[8] = { 0 };
+  snprintf(p, sizeof p, "%%s/wideview_car", kCfgDir);
+  int fd = open(p, 0);  // O_RDONLY
+  if (fd < 0)
+    return 0;
+  long n = read(fd, w, 7);
+  close(fd);
+  for (int j = 1; j < kWvMidN; j++)
+    if (n >= 3 && w[0] == kWvMids[j].file[0] && w[1] == kWvMids[j].file[1] && w[2] == kWvMids[j].file[2])
+      return j;
+  return 0;
+}
+bool wvRowSet(int k) {
+  char p[160];
+  snprintf(p, sizeof p, "%%s/%%s", kCfgDir, kWvRows[k].file);
+  bool on = !wvRowOn(k);
+  flagSet(p, !on);
+  g_app->updateModel(kWvRows[k].model, on);
+  char b[120];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: %%s -> %%s", kWvLabels[k], on ? "ON" : "OFF");
+  logLine(b);
+  return true;
+}
+bool wvMidSet(int k) {
+  char p[160];
+  snprintf(p, sizeof p, "%%s/wideview_car", kCfgDir);
+  if (!kWvMids[k].file)
+    unlink(p);
+  else {
+    int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, kWvMids[k].file, 3);
+      (void)w;
+      close(fd);
+    }
+  }
+  for (int j = 0; j < kWvMidN; j++)
+    g_app->updateModel(kWvMids[j].model, j == k);
+  char b[96];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: middle without a route -> %%s", kWvMids[k].file ? kWvMids[k].file : "song");
+  logLine(b);
+  return true;
+}
+template <int K>
+bool onWvRow(void *, const bmw::Parcel &) {
+  return wvRowSet(K);
+}
+template <int K>
+bool onWvMid(void *, const bmw::Parcel &) {
+  return wvMidSet(K);
+}
+void wvRegister(bmw::PluginApp *self) {
+  typedef bool (*Stub)(void *, const bmw::Parcel &);
+  static const Stub rows[8] = { onWvRow<0>, onWvRow<1>, onWvRow<2>, onWvRow<3>, onWvRow<4>, onWvRow<5>, onWvRow<6>, onWvRow<7> };
+  static const Stub mids[8] = { onWvMid<0>, onWvMid<1>, onWvMid<2>, onWvMid<3>, onWvMid<4>, onWvMid<5>, onWvMid<6>, onWvMid<7> };
+  for (int k = 0; k < kWvRowN && k < 8; k++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = rows[k];
+    self->addHandler(kWvRows[k].action, d);
+  }
+  for (int k = 0; k < kWvMidN && k < 8; k++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = mids[k];
+    self->addHandler(kWvMids[k].action, d);
+  }
+}
+void wvTicks(bmw::PluginApp *self) {
+  for (int k = 0; k < kWvRowN; k++)
+    self->updateModel(kWvRows[k].model, wvRowOn(k));
+  int lv = wvMidLevel();
+  for (int j = 0; j < kWvMidN; j++)
+    self->updateModel(kWvMids[j].model, j == lv);
+}
+
+''' % (rows, labels, mids)
+    assert len(ROWS) <= 8 and len(MIDS) <= 8
+    s = once(s, '\nbool appOnInit(bmw::PluginApp *self) {\n', code + 'bool appOnInit(bmw::PluginApp *self) {\n', 'appOnInit')
+    s = once(s, '  bool ok = self->onInit();  // non-virtual call = the base implementation\n',
+             '  wvRegister(self);  // Wide View 0.2\n  bool ok = self->onInit();  // non-virtual call = the base implementation\n  wvTicks(self);\n',
+             'onInit')
+    return s
+
+
+def apply(root):
+    p = os.path.join(root, 'plugin', 'CarPlayMenu.xml')
+    s = open(p, encoding='utf-8').read()
+    open(p, 'w', encoding='utf-8').write(xml(s))
+    p = os.path.join(root, 'src', 'texts.py')
+    s = open(p, encoding='utf-8').read()
+    open(p, 'w', encoding='utf-8').write(texts(s, os.path.join(root, 'src', 'menu_texts', 'ko.json')))
+    p = os.path.join(root, 'src', 'cpm.cpp')
+    s = open(p, encoding='utf-8').read()
+    open(p, 'w', encoding='utf-8').write(cpm(s))
+
+
+if __name__ == '__main__':
+    import sys
+    apply(sys.argv[1])
+    print('[menu20] Wide View rows and Korean texts applied to %s' % sys.argv[1])

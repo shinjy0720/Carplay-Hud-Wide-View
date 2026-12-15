@@ -50,6 +50,10 @@ bool has(const char *name) {
   char t[8];
   return cfgRead(name, t, sizeof t) >= 0;
 }
+void say(const char *s) { rg_log_line(s); }
+
+// ---------------------------------------------------------------- the speed cameras, the zones, the GPS (0.2 phase 3)
+#include "rgadas.h"
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move;
   u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
@@ -223,6 +227,95 @@ void zero(void *p, u32 n) {
     ((u8 *)p)[i] = 0;
 }
 
+// "4.3 km" / "850 m" / "12 km" -> metres (the iPhone's remaining distance, for the camera query's "beyond the destination")
+u32 remMetres(const char *s) {
+  u32 a = 0, f = 0, fd = 0;
+  const char *q = s;
+  while (*q == ' ')
+    q++;
+  if (*q < '0' || *q > '9')
+    return 0;
+  while (*q >= '0' && *q <= '9')
+    a = a * 10u + (u32)(*q++ - '0');
+  if (*q == '.' || *q == ',')
+    for (q++; *q >= '0' && *q <= '9'; q++)
+      if (fd < 1)
+        f = (u32)(*q - '0'), fd++;
+  while (*q == ' ')
+    q++;
+  if (q[0] == 'k' || q[0] == 'K')
+    return a * 1000u + f * 100u;
+  if (q[0] == 'm' && (q[1] == 'i' || q[1] == 'I'))
+    return a * 1609u + f * 161u;
+  return a;
+}
+
+// the camera / zone of this cycle into the picture (the 1.6 glue's wideAdas, device/wideview.h); computed at most every 250 ms
+AdasView g_av;
+bool g_avOk;
+u32 g_avMs, g_secMax;
+void fillAdas(wv::View &v, bool freeDrive) {
+  if (!g_avMs || g_aNow - g_avMs >= 250u) {
+    g_avMs = g_aNow ? g_aNow : 1;
+    zero(&g_av, sizeof g_av);
+    g_avOk = adasViewNow(g_av);
+  }
+  if (!g_avOk)
+    return;
+  const AdasView &av = g_av;
+  if (av.secActive) {
+    v.sec = true;
+    v.secLimit = (u32)av.secLimit;
+    v.secAvg = av.secAvg > 0 ? (u32)av.secAvg : 0;
+    v.secOver = av.secLimit > 0 && av.secAvg > av.secLimit;
+    if (av.secRemain > g_secMax)
+      g_secMax = av.secRemain;
+    v.secFrac = g_secMax ? udiv(av.secRemain * 96u, g_secMax) : 0;
+    wv::fmtDist(av.secRemain, v.secNum, sizeof v.secNum, &v.secUnit);
+  } else
+    g_secMax = 0;
+  if (av.camFound && av.camDist && !v.sec) {
+    v.cam = true;
+    v.camLimit = (u32)av.camLimit;
+    v.camOver = av.over != 0;
+    wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already in 50 m steps
+  }
+  if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
+    v.lim = true;
+    v.limVal = (u32)av.curLimit;
+  }
+}
+
+// "동 · 도로" from the HMI's position file (pos1: city, district, dong, road), read at most every 2 s
+char g_addr[160];
+u32 g_addrMs;
+const char *addrLine() {
+  if (g_addrMs && g_aNow - g_addrMs < 2000u)
+    return g_addr;
+  g_addrMs = g_aNow ? g_aNow : 1;
+  char b[6 * 65 + 16];
+  int n = rg_file_read("/dev/shmem/carplaymenu-pos", b, sizeof b);
+  if (n < 7 || b[0] != 'p' || b[1] != 'o' || b[2] != 's' || b[3] != '1' || b[4] != '\n' || b[n - 1] != '\n' || b[n - 2] != '.')
+    return g_addr;  // none yet, or caught half written: the last one stays
+  char f[4][64];
+  zero(f, sizeof f);
+  u32 k = 0;
+  for (int i = 5, j = 0; i < n - 2 && k < 4; i++) {
+    if (b[i] == '\n') {
+      k++, j = 0;
+      continue;
+    }
+    if (j + 1 < 64)
+      f[k][j++] = b[i];
+  }
+  g_addr[0] = 0;
+  wv::scopy(g_addr, sizeof g_addr, f[2]);
+  if (f[2][0] && f[3][0])
+    wv::scat(g_addr, sizeof g_addr, " \xc2\xb7 ");
+  wv::scat(g_addr, sizeof g_addr, f[3]);
+  return g_addr;
+}
+
 void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   v.kind = wv::kindOf(g.type, g.angle, g.side);
   if (g.type >= 28 && g.type <= 46)
@@ -261,6 +354,7 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
     v.laneBits[i] = (u8)bits;
     v.laneRec[i] = g.lanes[i].status >= 1;
   }
+  fillAdas(v, false);
   if (w.has_next && o.eta) {
     v.next = true;
     v.nKind = wv::kindOf(w.next_type, w.next_angle, w.next_side);
@@ -274,7 +368,9 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
 
 void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   v.free = true;
-  if (o.addr) {  // the row under the divider: the driving time since CarPlay connected (the address: phase 3, see v2/README.md)
+  fillAdas(v, true);
+  if (o.addr) {  // the row under the divider: "동 · 도로" and the driving time (since CarPlay connected or the engine started)
+    wv::scopy(v.road, sizeof v.road, addrLine());
     u32 min = udiv(now - g_t0, 60000u);
     char m[4];
     wv::utoa(v.drive, sizeof v.drive, udiv(min, 60u));
@@ -315,7 +411,6 @@ struct Hud {
 };
 Hud g_h;
 
-void say(const char *s) { rg_log_line(s); }
 
 }  // namespace
 
@@ -353,8 +448,18 @@ extern "C" void rgw_remove(struct chs *c) {
 }
 
 extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *g, int have, int route, unsigned now) {
+  g_aNow = now;
   if (!g_t0)
     g_t0 = now ? now : 1;
+  {  // the engine started again (the HMI counts e0 543 "on" after "off"): the driving time from 0:00
+    static u32 ign = 0xffffffffu;
+    const HmiGps &hg = hmiGps();
+    if (hg.seq && hg.ign != ign) {
+      if (ign != 0xffffffffu)
+        g_t0 = now ? now : 1;
+      ign = hg.ign;
+    }
+  }
   const Opts &o = opts(now);
   if (!o.on) {  // switched off in the menu: our picture down, the HUD back to the plain 2.0 drawing
     if (g_h.claimed) {
@@ -403,6 +508,11 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   // the picture of this cycle, as the 1.6 glue made it (device/wideview.h wideRound / wideFree)
   zero(&g_v, sizeof g_v);
   rg_wide_get(&g_w);
+  if (route && have) {  // for the camera query: no camera past the destination
+    g_remM = remMetres(g_w.rem_s);
+    g_remMs = now;
+  } else
+    g_remM = 0;
   if (const char *song = songLine(g_w, o.song, now))
     wv::scopy(g_v.song, sizeof g_v.song, song);
   if (route && have)
@@ -444,8 +554,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   g_h.free_ok = false;
   if (g_h.count++ < 3 || rg_debug_log()) {
     char b[160];
-    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s)", g_h.count, route && have ? "route" : "no route",
-             g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "");
+    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
+             g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "");
     say(b);
   }
 }

@@ -18,9 +18,13 @@ calls; build.sh: the object), `build20.py` (payload), `test_e2e.py` (PC: real rg
    after a change, the no-route picture (car / song panel / Made by, driving time since CarPlay connected), the menu's switch files
    read every 5 s (`wideview_off`, `hud_eta_off`, `hud_lanes_off`, `hud_song_off`, `hud_offnavi_off`, `hud_blink_off`,
    `hud_car_move_off`, `wideview_car`). Near the turn the arrow turns green (no blink: one picture surface through the service).
-2. Korean car menu on 2.0's `cpm.cpp` (the rows of 0.1's `device/menu_wide.py`).
-3. Position ("동 · 도로") and the speed cameras / average speed sections: the HMI plugin hears the car's GPS and position on MOST
-   (as 0.1's logs show) and has to hand them to mm-ipod (a file in /dev/shmem).
+2. **Done (0.2.0-beta.1):** the car menu (`v2/menu20.py`): CarPlay Advanced Settings > Wide View (HUD) with a row per switch file and
+   "Middle without a route >" (`wideview_car`); the whole 2.0 menu in Korean (`src/menu_texts/ko.json`, every iDrive language).
+3. **Done (0.2.0-beta.1):** position and speed cameras (`v2/rgadas.h`). The HMI plugin's MOST client (listening only, started also
+   for Wide View: `wvListen`) writes `/dev/shmem/carplaymenu-pos` (52/00 27B: city, district, dong, road) and
+   `/dev/shmem/carplaymenu-gps` (52/00 C17: lat, lon, heading, km/h, fix; e0 543: an engine-start counter). mm-ipod reads them:
+   "동 · 도로" under the divider, the driving time from 0:00 at each engine start, and 0.1's camera query / GPS average speed zones
+   over `cameras.bin` (the installer's list, copied into the menu's folder; 1 MB buffer). Switch `hud_adas_off` = cameras off.
 4. Album art (off since 0.1.0-beta.7).
 
 The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI-Custom-App-Installer branch `wideview-2`).

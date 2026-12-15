@@ -171,6 +171,120 @@ CHS = [
      "static void rgc_finish(int sent_active) {\n  if (rgc_c) {\n    rgw_remove(rgc_c); /* Wide View: the picture down, the guidance frame back */\n"),
 ]
 
+# The HMI plugin (cpm.cpp + hud.h, HUD_NO_MOST: its MOST client only listens). Wide View 0.2 phase 3: the BMW navigation's position
+# texts (52/00 27b), its GPS (52/00 c17) and the ignition (e0 543), as the 1.6 MINI patch hud_offnavi found them (after PirouetteFlip
+# CPA_own 1.9), go to /dev/shmem for mm-ipod, where v2/rgadas.h turns them into the speed cameras, the average speed zones, the
+# "동 · 도로" row and the driving time. mm-ipod has no MOST client on 2.0 (clusterhud owns the bus), so the HMI is the one listener.
+HUD_RX = r'''// ===== Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py): the BMW navigation's position, GPS and the ignition for mm-ipod =====
+// /dev/shmem/carplaymenu-pos: "pos1\n" city \n district \n dong \n road ... ".\n" (52/00 27b op c, when one of them changes)
+// /dev/shmem/carplaymenu-gps: "gps1 <seq> <lat e5> <lon e5> <heading deg> <km/h> <fix: 4 = GPS> <ignitions>\n" (52/00 c17, about 1 s)
+const char *const kWvPosFile = "/dev/shmem/carplaymenu-pos", *const kWvGpsFile = "/dev/shmem/carplaymenu-gps";
+u32 g_wvGpsSeq, g_wvIgnOn, g_wvPosN, g_wvGpsN;
+u8 g_wvIgnWas = 0xff;
+char g_wvPosLast[6 * 65 + 16];
+u32 g_wvPosLastN;
+void wvFileWrite(const char *path, const char *b, u32 n) {
+#if defined(__arm__)
+  int fd = open(path, 0x301 /* QNX: O_WRONLY | O_CREAT | O_TRUNC */, 0666);
+#else
+  int fd = open(path, 0x241 /* Linux, the host tests */, 0666);
+#endif
+  if (fd < 0)
+    return;
+  long w = write(fd, b, n);
+  (void)w;
+  close(fd);
+}
+void wvPosSeen(const u8 *d, u32 n) {  // 02, "city \n district \n dong \n road", 00
+  if (n < 2 || d[0] != 0x02)
+    return;
+  char b[sizeof g_wvPosLast];
+  u32 k = 0, fields = 0;
+  const char *h = "pos1\n";
+  while (*h)
+    b[k++] = *h++;
+  u32 e = 1;
+  while (e < n && d[e])
+    e++;
+  for (u32 i = 1; i <= e && fields < 6; i++) {
+    if (i == e || d[i] == 0x0a) {
+      b[k++] = '\n';
+      fields++;
+      if (i == e)
+        break;
+      continue;
+    }
+    u8 c = d[i];
+    if (c < 0x20 || k + 8 >= sizeof b)
+      continue;
+    b[k++] = (char)c;
+  }
+  b[k++] = '.';
+  b[k++] = '\n';
+  bool same = k == g_wvPosLastN;
+  for (u32 i = 0; same && i < k; i++)
+    same = b[i] == g_wvPosLast[i];
+  if (same)
+    return;
+  for (u32 i = 0; i < k; i++)
+    g_wvPosLast[i] = b[i];
+  g_wvPosLastN = k;
+  wvFileWrite(kWvPosFile, b, k);
+  if (g_log && g_wvPosN++ < 3)
+    g_log("CarPlayMenu: HUD: wide view: the BMW navigation's position (52/00 27b) handed to mm-ipod");
+}
+void wvGpsSeen(const u8 *d, u32 n) {  // [0-3] longitude [4-7] latitude (2^32 = 360 degrees), [8] 04 fix, [12-13] cm/s, [14-15] heading
+  if (n < 16)
+    return;
+  int lon = (int)((u32)d[0] << 24 | (u32)d[1] << 16 | (u32)d[2] << 8 | d[3]);
+  int lat = (int)((u32)d[4] << 24 | (u32)d[5] << 16 | (u32)d[6] << 8 | d[7]);
+  u32 spd = (u32)(d[12] << 8 | d[13]), raw = (u32)(d[14] << 8 | d[15]);
+  u32 hdg = (3600u - ((raw * 3600u) >> 16)) % 3600u / 10u;
+  u32 fix = (lat == 0 && lon == 0) ? 0 : d[8];  // the first c17 after a boot: "fix 04" at 0, 0 (v1.6.40): no position
+  int la = (int)(((long long)lat * 36000000LL) >> 32), lo = (int)(((long long)lon * 36000000LL) >> 32);
+  char b[120];
+  int k = snprintf(b, sizeof b, "gps1 %u %d %d %u %u %u %u\n", ++g_wvGpsSeq, la, lo, hdg, spd * 36u / 1000u, fix, g_wvIgnOn);
+  if (k > 0 && (u32)k < sizeof b)
+    wvFileWrite(kWvGpsFile, b, (u32)k);
+  if (g_log && (g_wvGpsN++ == 0 || (g_wvGpsN < 3000 && g_wvGpsN % 300 == 0))) {
+    char m[160];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: GPS (52/00 c17) #%u fix %u, %u km/h, heading %u: handed to mm-ipod", g_wvGpsN, fix,
+             spd * 36u / 1000u, hdg);
+    g_log(m);
+  }
+}
+void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
+  if (n < 2)
+    return;
+  if (d[1] == 1 && g_wvIgnWas == 0)
+    g_wvIgnOn++;  // mm-ipod starts the driving time again
+  g_wvIgnWas = d[1];
+}
+void onData(void *, void *is) {'''
+
+HUD = [
+    ("void onData(void *, void *is) {", HUD_RX),
+    ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
+     "    if (fb == 0x52 && inst == 0 && op == 0xC && fkt == 0x27B)  // Wide View: the BMW navigation's position texts\n"
+     "      wvPosSeen(p + 32, an);\n"
+     "    if (fb == 0x52 && inst == 0 && op == 0xC && fkt == 0xC17)  // Wide View: its GPS\n"
+     "      wvGpsSeen(p + 32, an);\n"
+     "    if (fb == 0xe0 && fkt == 0x543 && op == 0xC)  // Wide View: the ignition (the driving time)\n"
+     "      wvIgnSeen(p + 32, an);\n"
+     "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
+]
+
+CPM = [
+    ("void applyAtStart() {",
+     "// Wide View 0.2: the HMI's MOST client is the one that hears the BMW navigation's position and GPS (hud.h wvPosSeen), so it\n"
+     "// listens whenever Wide View is on, not only for the volume gestures\n"
+     "bool wvListen() {\n  char p[128];\n  snprintf(p, sizeof p, \"%s/wideview_off\", kCfgDir);\n  return !flagGet(p);\n}\n"
+     "void applyAtStart() {"),
+    ("  if (g_media && touchAny() && !g_options[OPT_TWO].on)\n    hud::start();  // MOST client for the volume\n",
+     "  if ((g_media && touchAny() && !g_options[OPT_TWO].on) || wvListen())\n"
+     "    hud::start();  // MOST client for the volume; Wide View: the position and GPS (listening only)\n"),
+]
+
 BUILD = [
     ('  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n',
      '  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n'
@@ -188,16 +302,21 @@ def main():
     out = {
         os.path.join(src, 'rghook.c'): edited(rd(os.path.join(src, 'rghook.c')), RG, 'rghook.c'),
         os.path.join(src, 'rgchs.c'): edited(rd(os.path.join(src, 'rgchs.c')), CHS, 'rgchs.c'),
+        os.path.join(src, 'hud.h'): edited(rd(os.path.join(src, 'hud.h')), HUD, 'hud.h'),
+        os.path.join(src, 'cpm.cpp'): edited(rd(os.path.join(src, 'cpm.cpp')), CPM, 'cpm.cpp'),
         os.path.join(root, 'build.sh'): edited(rd(os.path.join(root, 'build.sh')), BUILD, 'build.sh'),
     }
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:
             f.write(t)
-    for f in ('rgwide.cpp', 'rgwide.h'):
+    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))
-    print('[patch20] Wide View applied to %s (rghook.c, rgchs.c, build.sh; rgwide.cpp, wideview.h)' % root)
+    sys.path.insert(0, HERE)
+    import menu20
+    menu20.apply(root)  # the car menu: Wide View's rows, everything in Korean
+    print('[patch20] Wide View applied to %s (rghook.c, rgchs.c, hud.h, cpm.cpp, build.sh, menu; rgwide.cpp, rgadas.h, wideview.h)' % root)
 
 
 if __name__ == '__main__':

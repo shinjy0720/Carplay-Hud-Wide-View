@@ -66,9 +66,11 @@ jobs:
         if: ${{ !startsWith(env.VER, '0.1.') }}
         run: |
           W=installer/out/work20
-          UPSTREAM=$W/nbtevo-carplay-advanced CLUSTERHUD_SRC=$W/clusterhud python3 v2/test_e2e.py \
+          sudo mkdir -p /dev/shmem && sudo chmod 1777 /dev/shmem   # the HMI's GPS / position files, as on the unit
+          UPSTREAM=$W/nbtevo-carplay-advanced CLUSTERHUD_SRC=$W/clusterhud ADAS_TOOLS=installer/tools/adas python3 v2/test_e2e.py \
             WideView.test_route_picture_is_one_bitmap_in_the_junction_view WideView.test_guidance_drawing_left_alone_while_wide_view_holds_the_hud \
-            WideView.test_no_route_picture_and_the_song WideView.test_switched_off_leaves_the_plain_drawing
+            WideView.test_no_route_picture_and_the_song WideView.test_switched_off_leaves_the_plain_drawing \
+            WideView.test_no_route_camera_and_road_from_the_hmi_files
 
       - name: Notes
         shell: bash
