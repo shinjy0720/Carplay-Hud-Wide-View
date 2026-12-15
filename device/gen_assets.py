@@ -119,6 +119,26 @@ def note_mask(w, h):
     return shape(w, h, dr)
 
 
+def seat_mask(w, h):
+    """a car seat from the side, facing left: the headrest, the backrest leaning back, the cushion (the climate row)."""
+    def dr(d):
+        d.rounded_rectangle([7.5 * K, 0 * K, 12 * K, 3.2 * K], radius=1.2 * K, fill=255)  # headrest
+        d.polygon([(6.5 * K, 4 * K), (11.5 * K, 4 * K), (13.5 * K, 12.5 * K), (8.5 * K, 12.5 * K)], fill=255)  # backrest
+        d.rounded_rectangle([0.5 * K, 11 * K, 13.5 * K, 15.5 * K], radius=2 * K, fill=255)  # cushion
+    return shape(w, h, dr)
+
+
+def wheel_mask(w, h):
+    """a steering wheel: the rim and a three-spoke hub (the climate row)."""
+    def dr(d):
+        d.ellipse([0.5 * K, 0.5 * K, 17.5 * K, 17.5 * K], fill=255)
+        d.ellipse([2.6 * K, 2.6 * K, 15.4 * K, 15.4 * K], fill=0)
+        d.ellipse([6.5 * K, 7 * K, 11.5 * K, 12 * K], fill=255)  # the hub
+        d.rectangle([2 * K, 8.4 * K, 16 * K, 10.4 * K], fill=255)  # the side spokes
+        d.rectangle([8 * K, 10 * K, 10 * K, 16 * K], fill=255)  # the lower spoke
+    return shape(w, h, dr)
+
+
 CARS = ['f56', 'f55', 'f57', 'f54', 'f60']  # MINI 3-door, 5-door, convertible, Clubman, Countryman (device/art/cars, the user's line art)
 CAR_H = 44
 
@@ -185,7 +205,7 @@ def main():
         if s not in NAME_SIZES:
             fonts.append(('T%d' % s, TXT, s, ASCII + EXTRA, False))
     for s in NUM_SIZES:
-        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- '], True))
+        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- °'], True))
     font_rows = []
     for name, path, size, chars, hard in fonts:
         gl = []
@@ -229,6 +249,8 @@ def main():
         for dirs in LANE_DIRS:
             mask('LANEF%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
     mask('NOTE', note_mask(18, 22), 18, 22)
+    mask('SEAT', seat_mask(14, 18), 14, 18)  # the climate row (0.2.0-beta.4): seat heating
+    mask('WHEEL', wheel_mask(18, 18), 18, 18)  # and steering wheel heating
     for c in CARS:
         lv, w = car_mask(c)
         mask('CAR_%s' % c.upper(), lv, w, CAR_H)

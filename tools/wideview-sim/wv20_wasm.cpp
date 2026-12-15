@@ -118,9 +118,11 @@ char *getenv(const char *k) {
 
 // ---------------------------------------------------------------- the page's state
 static char sim_s[512];          // the string buffer the page writes into (str / setStr)
-static char sim_sw[10][8];       // switch files: present when [0] != 0 (contents: "1" or the wideview_car word)
-static const char *const kSw[10] = { "wideview_off", "hud_eta_off",    "hud_lanes_off", "hud_offnavi_off", "hud_song_off",
-                                     "hud_blink_off", "hud_adas_off", "hud_car_move_off", "wideview_car", "debug_log" };
+static char sim_sw[11][8];       // switch files: present when [0] != 0 (contents: "1" or the wideview_car word)
+static const char *const kSw[11] = { "wideview_off", "hud_eta_off",    "hud_lanes_off", "hud_offnavi_off", "hud_song_off",
+                                     "hud_blink_off", "hud_adas_off", "hud_car_move_off", "wideview_car", "debug_log",
+                                     "hud_climate_off" };
+static int sim_clim[9] = { 1, 240, 230, 1, 1, 3, 1, 0, 1 };  // the HMI's climate file: seq, then as rgwide.cpp reads it
 static char sim_dong[64], sim_curRoad[64];
 static struct rg_view sim_g;
 static struct rg_wide sim_w;
@@ -147,7 +149,7 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {
   if (!cap)
     return -1;
   if (path[0] == '/' && path[1] == 's' && path[2] == 'i' && path[3] == 'm' && path[4] == '/') {
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 11; i++)
       if (same(path + 5, kSw[i]) && sim_sw[i][0]) {
         cp(buf, cap, sim_sw[i]);
         int n = 0;
@@ -161,6 +163,10 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {
     if (!sim_dong[0] && !sim_curRoad[0])
       return -1;
     return snprintf(buf, cap, "pos1\nSeoul\nJung-gu\n%s\n%s\n.\n", sim_dong, sim_curRoad);
+  }
+  if (same(path, "/dev/shmem/carplaymenu-climate")) {
+    const int *c = sim_clim;
+    return snprintf(buf, cap, "clim1 %u %d %d %d %d %d %d %d %d\n", (unsigned)c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
   }
   return -1;  // the crash-loop count and the rest: none (a fresh boot)
 }
@@ -266,7 +272,7 @@ EXPORT("setStr") void setStr_(int id) {
 EXPORT("sw") void sw_(int i, int on) {
   if (i == 8)
     cp(sim_sw[8], sizeof sim_sw[8], on ? sim_s : "");
-  else if (i >= 0 && i < 10)
+  else if (i >= 0 && i < 11)
     cp(sim_sw[i], sizeof sim_sw[i], on ? "1" : "");
 }
 // lane i: status 0 / 1 recommended, bits as the menu's buttons (1 left, 2 straight, 4 right, 8 U-turn) -> the iPhone's angles
@@ -295,11 +301,18 @@ EXPORT("step") unsigned step_(int route, unsigned now, unsigned driveMin) {
   g_t0 = sim_now - driveMin * 60000u;  // the page's driving time (the unit: since the engine start)
   if (!g_t0)
     g_t0 = 1;
-  g_optMs = 0, g_avMs = 0, g_addrMs = 0;  // the switches, the camera and the position read again every time here
+  g_optMs = 0, g_avMs = 0, g_addrMs = 0, g_clMs = 0;  // the switches, the camera and the position read again every time here
   g_h.key = 0, g_h.free_ok = true;        // and the picture always drawn (the unit: only when it changed)
   unsigned before = sim_pics;
   rgw_step(0, &sim_caps, &sim_g, 1, route, sim_now);
   return sim_pics - before;
 }
+// the climate: i 0 driver t (tenths, 0 LO, 999 HI), 1 passenger t, 2 A/C, 3 AUTO, 4 fan 0..7, 5 seat L 0..3, 6 seat R, 7 wheel
+// (-1: not known); climChanged: a new seq, as the HMI writes when it hears a change (the row for 4 s)
+EXPORT("setClim") void setClim_(int i, int v) {
+  if (i >= 0 && i < 8)
+    sim_clim[i + 1] = v;
+}
+EXPORT("climChanged") void climChanged_() { sim_clim[0]++; }
 EXPORT("owns") int owns_() { return rgw_owns_hud(); }
 EXPORT("green") int green_() { return g_v.green ? 1 : 0; }

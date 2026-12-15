@@ -153,6 +153,20 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 </div>
 
 <div class="card">
+<h2>공조 (바뀔 때 4초)</h2>
+<div class="row"><label for="cl_dT">운전석 온도</label><input id="cl_dT" type="range" min="16" max="28" step="0.5" value="24"><output id="cl_dTV"></output></div>
+<div class="row"><label for="cl_pT">조수석 온도</label><input id="cl_pT" type="range" min="16" max="28" step="0.5" value="23"><output id="cl_pTV"></output></div>
+<div class="row"><label for="cl_ac">A/C</label><input id="cl_ac" type="checkbox" checked><span></span></div>
+<div class="row"><label for="cl_auto">AUTO</label><input id="cl_auto" type="checkbox" checked><span></span></div>
+<div class="row"><label for="cl_fan">바람 세기</label><input id="cl_fan" type="range" min="0" max="7" step="1" value="3"><output id="cl_fanV"></output></div>
+<div class="row"><label for="cl_seatL">운전석 시트 열선</label><input id="cl_seatL" type="range" min="0" max="3" step="1" value="1"><output id="cl_seatLV"></output></div>
+<div class="row"><label for="cl_seatR">조수석 시트 열선</label><input id="cl_seatR" type="range" min="0" max="3" step="1" value="0"><output id="cl_seatRV"></output></div>
+<div class="row"><label for="cl_wheel">핸들 열선</label><input id="cl_wheel" type="checkbox" checked><span></span></div>
+<div class="btns" style="margin-top:8px"><button id="climGo">공조 바뀜</button></div>
+<p class="note">차에서는 HMI 가 MOST 에서 공조 값을 듣고 <code>/dev/shmem/carplaymenu-climate</code> 에 쓰면 4초 동안 아래 줄에 뜹니다. 값이 어디서 오는지는 아직 찾는 중이라(메뉴 'MOST 기록'), 지금은 이 시뮬레이터에서만 볼 수 있습니다. 값을 바꾼 뒤 '공조 바뀜'을 누르세요.</p>
+</div>
+
+<div class="card">
 <h2>다음 안내</h2>
 <div class="row"><label for="next">다음 안내</label><input id="next" type="checkbox" checked><span></span></div>
 <div class="row"><label for="nType">회전</label><select id="nType"></select><span></span></div>
@@ -173,7 +187,7 @@ const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비�
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
 
 const MENU = [['wideview_off','Wide View 화면'],['hud_eta_off','도착시간·남은거리'],['hud_lanes_off','차로 안내'],['hud_offnavi_off','경로 없을 때 동·도로·주행시간'],
-  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기']];
+  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기'],['hud_climate_off','공조 바뀔 때 표시']];
 const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
 let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
@@ -226,9 +240,12 @@ function lanesUi() {
   $('lanes').innerHTML = lanes.slice(0, k).map((l, i) =>
     `<div class="lane"><button data-d="${i}" aria-label="${i + 1}차로 방향">${BITN[l.b]}</button><button data-r="${i}" class="${l.r ? 'rec' : ''}" aria-pressed="${!!l.r}">${l.r ? '추천' : '—'}</button></div>`).join('');
 }
-let pics = 0, t0 = performance.now();
+let pics = 0, simNow = 1000, lastReal = performance.now(), climUntil = 0, songUntil = 0;
 function draw() {
-  MENU.forEach((m, i) => ex.sw(i, $('m' + i).checked ? 0 : 1));
+  MENU.forEach((m, i) => ex.sw(i < 8 ? i : 10, $('m' + i).checked ? 0 : 1));
+  ['dT', 'pT', 'ac', 'auto', 'fan', 'seatL', 'seatR', 'wheel'].forEach((id, i) => {
+    const el = $('cl_' + id); ex.setClim(i, el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.round(+el.value * (i < 2 ? 10 : 1)));
+  });
   setStr(0, $('car').value); ex.sw(8, $('car').value ? 1 : 0);
   ex.reset();
   ex.set(0, n('type')); ex.set(1, Math.round(n('dist'))); ex.set(2, n('angle')); ex.set(3, 0);
@@ -242,7 +259,10 @@ function draw() {
   ex.set(29, sec ? n('secLim') : n('camLim'));
   setStr(6, $('curRoad').value); setStr(7, $('dong').value);
   const free = on('free'), moving = free && /^f/.test($('car').value);
-  const now = (Math.round((performance.now() - t0) * (moving ? +$('carFast').value : 1)) + 1000) >>> 0;
+  // the worker's clock: the car may run fast, but not while the climate's 4 s or the song's 5 s are up (they are timed on it)
+  const real = performance.now(), held = real < climUntil || real < songUntil;
+  simNow += (real - lastReal) * (moving && !held ? +$('carFast').value : 1); lastReal = real;
+  const now = (Math.round(simNow)) >>> 0;
   const sent = ex.step(free ? 0 : 1, now, n('driveMin'));
   pics += sent;
   let img = null;
@@ -287,6 +307,8 @@ function apply(p) {
 }
 function labels() {
   $('spdV').textContent = n('spd') + ' km/h';
+  $('cl_dTV').textContent = n('cl_dT') + '°'; $('cl_pTV').textContent = n('cl_pT') + '°';
+  $('cl_fanV').textContent = n('cl_fan'); $('cl_seatLV').textContent = n('cl_seatL') + '단'; $('cl_seatRV').textContent = n('cl_seatR') + '단';
   $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°';
   $('driveMinV').textContent = Math.floor(n('driveMin') / 60) + ':' + String(n('driveMin') % 60).padStart(2, '0');
   $('distV').textContent = Math.round(n('dist')) + ' m';
@@ -306,7 +328,8 @@ $('play').addEventListener('click', () => {
   playing = !playing; $('play').textContent = playing ? '멈춤' : '주행 재생';
   if (playing) { if (!on('free') && n('dist') <= 0) $('dist').value = 923; last = 0; requestAnimationFrame(tick); }
 });
-$('songGo').addEventListener('click', () => { setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(30, 1); draw(); });
+$('climGo').addEventListener('click', () => { draw(); climUntil = performance.now() + 4200; ex.climChanged(); draw(); });
+$('songGo').addEventListener('click', () => { songUntil = performance.now() + 5200; setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(30, 1); draw(); });
 const zoomTo = z => {
   C.style.width = 410 * z + 'px'; C.style.height = z === 1 ? 'auto' : 119 * z + 'px'; C.style.maxWidth = z === 1 ? '100%' : 'none';
   document.querySelector('.comb').style.maxWidth = z === 1 ? '100%' : 'none'; C.classList.toggle('px', z === 3);

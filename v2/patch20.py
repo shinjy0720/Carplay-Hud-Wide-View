@@ -260,11 +260,67 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
     g_wvIgnOn++;  // mm-ipod starts the driving time again
   g_wvIgnWas = d[1];
 }
+// MOST capture (switch most_capture, menu "MOST 기록"): every message that changed, to /dev/shmem/carplaymenu-most.log, to find
+// where the climate (temperatures, A/C, fan, seat and steering wheel heating) comes from. A line: "<ms> <fb>.<inst> <fkt> <op> <len>:
+// <hex of the first 32 bytes>"; a repeat with the same bytes is left out (a 1024-entry table of the last bytes' FNV per message);
+// the HUD's own FBlock (82) left out; 1 MB at most. The switch is read when the HMI starts (restart to apply).
+const char *const kWvMostFile = "/dev/shmem/carplaymenu-most.log";
+int g_wvCapFd = -2;  // -2 not decided yet, -1 off
+u32 g_wvCapBytes, g_wvCapKey[1024], g_wvCapSum[1024];
+void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
+  if (g_wvCapFd == -2) {
+    int f = open("/var/opt/hmi/data/rw/carplaymenu/most_capture", 0);
+    if (f < 0) {
+      g_wvCapFd = -1;
+      return;
+    }
+    close(f);
+#if defined(__arm__)
+    g_wvCapFd = open(kWvMostFile, 0x301, 0666);
+#else
+    g_wvCapFd = open(kWvMostFile, 0x241, 0666);
+#endif
+    if (g_log)
+      g_log(g_wvCapFd >= 0 ? "CarPlayMenu: HUD: MOST capture on: /dev/shmem/carplaymenu-most.log (changed messages, 1 MB at most)"
+                           : "CarPlayMenu: HUD: MOST capture: the file could not be opened");
+  }
+  if (g_wvCapFd < 0 || fb == kFBlock || g_wvCapBytes > (1u << 20))
+    return;
+  u32 key = (fb << 24) | (inst << 16) | (fkt << 4) | (op & 0xf), sum = 2166136261u ^ n;
+  for (u32 i = 0; i < n; i++)
+    sum = (sum ^ d[i]) * 16777619u;
+  u32 h = ((key * 2654435761u) >> 22) & 1023u;
+  for (u32 k = 0; k < 8; k++, h = (h + 1) & 1023u) {  // a short probe: the table is a filter, not a record
+    if (g_wvCapKey[h] == key + 1) {
+      if (g_wvCapSum[h] == sum)
+        return;  // the same bytes again
+      break;
+    }
+    if (!g_wvCapKey[h])
+      break;
+  }
+  g_wvCapKey[h] = key + 1, g_wvCapSum[h] = sum;
+  char b[180];
+  int k = snprintf(b, sizeof b, "%u %02x.%02x %03x %x %u:", nowMs(), fb, inst, fkt, op, n);
+  static const char hx[] = "0123456789abcdef";
+  for (u32 i = 0; i < n && i < 32 && k + 4 < (int)sizeof b; i++) {
+    b[k++] = ' ';
+    b[k++] = hx[d[i] >> 4];
+    b[k++] = hx[d[i] & 15];
+  }
+  if (n > 32 && k + 4 < (int)sizeof b)
+    b[k++] = ' ', b[k++] = '.', b[k++] = '.';
+  b[k++] = '\n';
+  long w = write(g_wvCapFd, b, (u32)k);
+  if (w > 0)
+    g_wvCapBytes += (u32)w;
+}
 void onData(void *, void *is) {'''
 
 HUD = [
     ("void onData(void *, void *is) {", HUD_RX),
     ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
+     "    wvCapture(fb, inst, fkt, op, p + 32, an);  // Wide View: the MOST capture (switch most_capture)\n"
      "    if (fb == 0x52 && inst == 0 && op == 0xC && fkt == 0x27B)  // Wide View: the BMW navigation's position texts\n"
      "      wvPosSeen(p + 32, an);\n"
      "    if (fb == 0x52 && inst == 0 && op == 0xC && fkt == 0xC17)  // Wide View: its GPS\n"

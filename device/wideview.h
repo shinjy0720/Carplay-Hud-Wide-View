@@ -419,9 +419,14 @@ struct View {
   bool carMove;     // no route: the car drives right to left (carX), else it stands in the middle
   int carX;
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
+  // the climate (0.2.0-beta.4), for 4 s after it changed: in place of the row under the divider (before the song). Each part is
+  // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
+  bool clim;
+  int climDT, climPT, climAc, climAuto, climFan, climSeatL, climSeatR, climWheel;
 };
 
 void songRow(const View &v);
+void climateRow(const View &v);
 void drawFree(const View &v);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
@@ -525,7 +530,9 @@ void draw(const View &v) {
     dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
   }
   rect(0, 87, W - 1, 88, white);
-  if (v.song[0]) {
+  if (v.clim) {
+    climateRow(v);
+  } else if (v.song[0]) {
     songRow(v);
   } else if (v.next) {
     mask(exitRoad(v.nKind, 2), 6, 92, cRoad());
@@ -557,6 +564,57 @@ void songRow(const View &v) {
   char t[220];
   u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
   text(font(false, s), 32, 111, t, white);
+}
+
+// the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the
+// passenger's right; between them A/C over AUTO, the steering wheel, the two seats with their heating level as dots, the fan's bars.
+// On = orange (the pop-up's), off = grey; a part not known is left out and the rest keep their places.
+inline u16 cClimOn() { return rgb(255, 140, 30); }
+inline u16 cClimOff() { return rgb(110, 115, 122); }
+void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline 112
+  if (t < 0)
+    return;
+  if (t == 0 || t >= 999) {
+    text(font(false, 16), x, 111, t == 0 ? "LO" : "HI", cWhite(), align);
+    return;
+  }
+  char b[12];
+  utoa(b, sizeof b, (u32)t / 10u);
+  if (t % 10) {
+    char f[4] = { '.', (char)('0' + t % 10), 0, 0 };
+    scat(b, sizeof b, f);
+  }
+  scat(b, sizeof b, "\xc2\xb0");  // °
+  text(font(true, 24), x, 112, b, cWhite(), align);
+}
+void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the first `level` lit
+  for (int i = 0; i < n; i++) {
+    int x = cx - (n * 5 - 2) / 2 + i * 5;
+    rect(x, y, x + 2, y + 2, i < level ? cClimOn() : cClimOff());
+  }
+}
+void climateRow(const View &v) {
+  climTemp(v.climDT, 5, 0);
+  climTemp(v.climPT, W - 5, 2);
+  if (v.climAc >= 0)
+    text(font(false, 10), 62, 101, "A/C", v.climAc ? cClimOn() : cClimOff(), 1);
+  if (v.climAuto >= 0)
+    text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cClimOn() : cClimOff(), 1);
+  if (v.climWheel >= 0)
+    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cClimOn() : cClimOff());
+  if (v.climSeatL >= 0) {
+    mask(kWv_SEAT, 104, 91, v.climSeatL > 0 ? cClimOn() : cClimOff());
+    climDots(111, 112, v.climSeatL, 3);
+  }
+  if (v.climSeatR >= 0) {
+    mask(kWv_SEAT, 124, 91, v.climSeatR > 0 ? cClimOn() : cClimOff());
+    climDots(131, 112, v.climSeatR, 3);
+  }
+  if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` lit (AUTO's own level included)
+    for (int i = 0; i < 7; i++) {
+      int x = 146 + i * 6, h = 4 + i * 2;
+      rect(x, 113 - h, x + 3, 113, i < v.climFan ? cClimOn() : cClimOff());
+    }
 }
 
 // no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge;
@@ -668,6 +726,10 @@ void drawFree(const View &v) {
     mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
   }
   rect(0, 87, W - 1, 88, white);  // the divider, always
+  if (v.clim) {  // the climate changed: its row for 4 s
+    climateRow(v);
+    return;
+  }
   if (v.song[0]) {  // a new song: its row for 5 s
     songRow(v);
     return;

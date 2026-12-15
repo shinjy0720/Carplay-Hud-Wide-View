@@ -105,7 +105,7 @@ void crashStable(u32 now, u32 t0) {
 }
 
 struct Opts {
-  bool on, eta, lanes, song, addr, blink, move;
+  bool on, eta, lanes, song, addr, blink, move, clim;
   u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
 };
 Opts g_o;
@@ -120,6 +120,7 @@ const Opts &opts(u32 now) {
     g_o.addr = !has("hud_offnavi_off");
     g_o.blink = !has("hud_blink_off");
     g_o.move = !has("hud_car_move_off");
+    g_o.clim = !has("hud_climate_off");
     char w[8] = { 0 };
     int n = cfgRead("wideview_car", w, sizeof w);
     for (int i = 0; i < n && i < 7; i++)
@@ -133,6 +134,52 @@ const Opts &opts(u32 now) {
         g_o.car = (u8)(i + 1);
   }
   return g_o;
+}
+
+// ---------------------------------------------------------------- the climate (0.2.0-beta.4)
+// /dev/shmem/carplaymenu-climate: "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>\n" (temperatures
+// in tenths, 0 LO, 999 HI; -1 not known), written by the HMI when it hears the climate change on MOST (where it comes from: the MOST
+// capture, menu "MOST 기록"). A new seq shows the climate row for 4 s; the first one seen (the HMI's state at the start) does not.
+const char *const kClimFile = "/dev/shmem/carplaymenu-climate";
+struct Clim {
+  u32 seq;
+  int v[8];
+};
+Clim g_cl;
+bool g_clSeen;
+u32 g_clMs, g_clUntil;
+int sNum(const char *&q) {
+  while (*q == ' ')
+    q++;
+  bool neg = *q == '-';
+  if (neg)
+    q++;
+  int x = 0;
+  while (*q >= '0' && *q <= '9')
+    x = x * 10 + (*q++ - '0');
+  return neg ? -x : x;
+}
+bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
+  if (!g_clMs || now - g_clMs >= 300u) {
+    g_clMs = now ? now : 1;
+    char b[96];
+    int n = rg_file_read(kClimFile, b, sizeof b);
+    if (n > 8 && b[0] == 'c' && b[1] == 'l' && b[2] == 'i' && b[3] == 'm' && b[4] == '1' && b[n - 1] == '\n') {
+      const char *q = b + 5;
+      u32 seq = (u32)sNum(q);
+      if (seq != g_cl.seq || !g_clSeen) {
+        g_cl.seq = seq;
+        for (int i = 0; i < 8; i++)
+          g_cl.v[i] = sNum(q);
+        if (g_clSeen)
+          g_clUntil = (now + 4000u) | 1u;
+        g_clSeen = true;
+      }
+    }
+  }
+  if (g_clUntil && (int)(g_clUntil - now) <= 0)
+    g_clUntil = 0;
+  return g_clUntil != 0;
 }
 
 // ---------------------------------------------------------------- the song (as the 1.6 glue: device/wideview.h wideTidy / wideSong)
@@ -571,6 +618,11 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     fillRoute(g_v, *g, g_w, o);
   else
     fillFree(g_v, g_w, o, now);
+  if (climNow(now) && o.clim) {  // the climate changed: its row for 4 s (over the song's)
+    g_v.clim = true;
+    g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
+    g_v.climFan = g_cl.v[4], g_v.climSeatL = g_cl.v[5], g_v.climSeatR = g_cl.v[6], g_v.climWheel = g_cl.v[7];
+  }
   u32 key = fnv(&g_v, sizeof g_v, 2166136261u) | 1u;
   if (key == g_h.key)
     return;
@@ -606,9 +658,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   g_h.free_ok = false;
   if (g_h.count++ < 3 || rg_debug_log()) {
     char b[160];
-    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
+    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
              g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
-             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "");
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : "");
     say(b);
   }
 }

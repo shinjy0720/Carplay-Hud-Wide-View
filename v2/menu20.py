@@ -17,7 +17,7 @@ import json
 import os
 import re
 
-ROWS = [  # (file, label in English, label in Korean); ticked = the file absent
+ROWS = [  # (file, label in English, label in Korean); ticked = the file absent ("+file": present)
     ('wideview_off', 'Wide View picture', 'Wide View 화면'),
     ('hud_eta_off', 'Arrival time and distance', '도착시간·남은거리'),
     ('hud_lanes_off', 'Lane guidance', '차로 안내'),
@@ -26,6 +26,8 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent
     ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임'),
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라'),
     ('hud_car_move_off', 'Car moves (no route)', '경로 없을 때 차 움직이기'),
+    ('hud_climate_off', 'Climate on a change', '공조 바뀔 때 표시'),
+    ('+most_capture', 'MOST capture (climate)', 'MOST 기록 (공조 찾기용, 재시작 후)'),  # "+": ticked = the file present
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
@@ -43,7 +45,7 @@ TXT_SUB_HELP = 330
 
 
 def row_ids(k):  # action, component, bool model, text model, text
-    return 810 + k, 820 + k, 830 + k, 840 + k, 301 + k
+    return 810 + k, 820 + k, 830 + k, 840 + k, 320 + k  # texts 320..: 301.. ran into 310 at 10 rows
 
 
 def mid_ids(j):
@@ -179,7 +181,8 @@ def texts(s, ko_path):
 
 
 def cpm(s):
-    rows = ',\n'.join('  { "%s", %du, %du }' % (f, row_ids(k)[0], row_ids(k)[2]) for k, (f, en, kr) in enumerate(ROWS))
+    rows = ',\n'.join('  { "%s", %du, %du, %s }' % (f.lstrip('+'), row_ids(k)[0], row_ids(k)[2], 'true' if f[0] == '+' else 'false')
+                      for k, (f, en, kr) in enumerate(ROWS))
     mids = ',\n'.join('  { %s, %du, %du }' % ('"%s"' % w if w else '0', mid_ids(j)[0], mid_ids(j)[2]) for j, (w, en, kr) in enumerate(MIDS))
     labels = ', '.join('"%s"' % en for f, en, kr in ROWS)
     code = r'''
@@ -187,20 +190,25 @@ def cpm(s):
 struct WvRow {
   const char *file;
   unsigned action, model;
+  bool present;  // ticked = the file present (most_capture), else ticked = the "..._off" file absent
 };
 const WvRow kWvRows[] = {
 %s
 };
 const char *const kWvLabels[] = { %s };
 const int kWvRowN = sizeof kWvRows / sizeof kWvRows[0];
-const WvRow kWvMids[] = {  // wideview_car: no file, chg, nil, f56 ...
+struct WvMid {
+  const char *file;
+  unsigned action, model;
+};
+const WvMid kWvMids[] = {  // wideview_car: no file, chg, nil, f56 ...
 %s
 };
 const int kWvMidN = sizeof kWvMids / sizeof kWvMids[0];
-bool wvRowOn(int k) {  // ticked = the "..._off" file absent
+bool wvRowOn(int k) {  // ticked = the "..._off" file absent (most_capture: present)
   char p[160];
   snprintf(p, sizeof p, "%%s/%%s", kCfgDir, kWvRows[k].file);
-  return !flagGet(p);
+  return flagGet(p) == kWvRows[k].present;
 }
 int wvMidLevel() {
   char p[160], w[8] = { 0 };
@@ -219,7 +227,7 @@ bool wvRowSet(int k) {
   char p[160];
   snprintf(p, sizeof p, "%%s/%%s", kCfgDir, kWvRows[k].file);
   bool on = !wvRowOn(k);
-  flagSet(p, !on);
+  flagSet(p, on == kWvRows[k].present);
   if (k == 0 && on) {  // Wide View on again: the bootloop guard's mark goes (boot.sh wrote it with wideview_off)
     snprintf(p, sizeof p, "%%s/wv_guard_off", kCfgDir);
     if (flagGet(p)) {
@@ -263,9 +271,10 @@ bool onWvMid(void *, const bmw::Parcel &) {
 }
 void wvRegister(bmw::PluginApp *self) {
   typedef bool (*Stub)(void *, const bmw::Parcel &);
-  static const Stub rows[8] = { onWvRow<0>, onWvRow<1>, onWvRow<2>, onWvRow<3>, onWvRow<4>, onWvRow<5>, onWvRow<6>, onWvRow<7> };
+  static const Stub rows[12] = { onWvRow<0>, onWvRow<1>, onWvRow<2>, onWvRow<3>, onWvRow<4>,  onWvRow<5>,
+                                 onWvRow<6>, onWvRow<7>, onWvRow<8>, onWvRow<9>, onWvRow<10>, onWvRow<11> };
   static const Stub mids[8] = { onWvMid<0>, onWvMid<1>, onWvMid<2>, onWvMid<3>, onWvMid<4>, onWvMid<5>, onWvMid<6>, onWvMid<7> };
-  for (int k = 0; k < kWvRowN && k < 8; k++) {
+  for (int k = 0; k < kWvRowN && k < 12; k++) {
     bmw::ActionDelegate d;
     d.object = self;
     d.stub = rows[k];
@@ -287,7 +296,7 @@ void wvTicks(bmw::PluginApp *self) {
 }
 
 ''' % (rows, labels, mids)
-    assert len(ROWS) <= 8 and len(MIDS) <= 8
+    assert len(ROWS) <= 10 and len(MIDS) <= 8  # ids 810..849: 10 rows at most
     s = once(s, '\nbool appOnInit(bmw::PluginApp *self) {\n', code + 'bool appOnInit(bmw::PluginApp *self) {\n', 'appOnInit')
     s = once(s, '  bool ok = self->onInit();  // non-virtual call = the base implementation\n',
              '  wvRegister(self);  // Wide View 0.2\n  bool ok = self->onInit();  // non-virtual call = the base implementation\n  wvTicks(self);\n',

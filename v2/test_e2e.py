@@ -63,7 +63,7 @@ class WideView(T.EndToEnd):
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
-            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off')
+            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row')
 
     def setUp(self):
         super().setUp()
@@ -184,6 +184,27 @@ class WideView(T.EndToEnd):
         text = self.wait_log(lambda t: 'show_drawing d=1 a=0' in t)
         self.assertFalse(self.shows(text))
         self.assertIn('wide view: OFF until the next boot', self.rglog())
+
+    def test_climate_change_shows_its_row(self):
+        # the HMI's climate file (clim1): the first one seen is the state, a new seq the change -> the climate row for 4 s
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-climate'
+        f.write_text('clim1 1 240 230 1 1 3 1 0 1\n')
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_log(lambda t: self.shows(t))
+        import time
+        time.sleep(1.5)
+        self.assertNotIn('climate', self.rglog())  # the state at the start: no row
+        f.write_text('clim1 2 245 230 1 1 3 2 0 1\n')
+        self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*climate', r), timeout=8)
 
 
 if __name__ == '__main__':
