@@ -574,7 +574,7 @@ void songRow(const View &v) {
 
 // the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the
 // passenger's right; between them A/C over AUTO, the steering wheel, the two seats with their heating level as dots, the fan's bars.
-// Colours: temperatures blue (23° and below) or red (24° and above), deeper the further from 23-24°; A/C and AUTO green when on, else white;
+// Colours: temperatures blue (23° and below) or red (24° and above), deeper the further from 23-24°; A/C and AUTO green when on, else grey;
 // the steering wheel red when heated, else white; a seat yellow / orange / red for 1 / 2 / 3, else white; the fan white. Off = grey;
 // a part not known is left out and the rest keep their places.
 inline u16 cClimOn() { return rgb(255, 140, 30); }
@@ -619,9 +619,9 @@ void climateRow(const View &v) {
   climTemp(v.climDT, 5, 0);
   climTemp(v.climPT, W - 5, 2);
   if (v.climAc >= 0)
-    text(font(false, 10), 62, 101, "A/C", v.climAc ? cGreen() : cWhite(), 1);  // on green, off white
+    text(font(false, 10), 62, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
   if (v.climAuto >= 0)
-    text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cGreen() : cWhite(), 1);
+    text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
   if (v.climWheel >= 0)  // the steering wheel's heating: on red, off white
     mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cRed() : cWhite());
   if (v.climSeatL >= 0) {
