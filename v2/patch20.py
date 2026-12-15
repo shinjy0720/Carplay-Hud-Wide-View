@@ -349,6 +349,54 @@ CPM = [
     ("  if (g_media && touchAny() && !g_options[OPT_TWO].on)\n    hud::start();  // MOST client for the volume\n",
      "  if ((g_media && touchAny() && !g_options[OPT_TWO].on) || wvListen())\n"
      "    hud::start();  // MOST client for the volume; Wide View: the position and GPS (listening only)\n"),
+    # 0.2.0-beta.15 (car 12/16: no "동 · 도로" without a route): the installer app installs the turn-by-turn mode (--mode hud: the
+    # marker hud_only), where applyAtStart returned before hud::start, so nothing heard the BMW navigation's position and GPS and
+    # mm-ipod's files stayed empty (also the GPS speed cameras). 1.6 listened in this mode too (hud::learnSetup).
+    ("    return;  // the rest: mm-ipod reads the switches when CarPlay connects\n",
+     "    if (wvListen()) {  // Wide View: the HMI's MOST client hears the position and GPS for mm-ipod (listening only)\n"
+     "      hud::g_log = logLine;\n"
+     "      hud::g_debug = debugLog;\n"
+     "      hud::start();\n"
+     "    }\n"
+     "    return;  // the rest: mm-ipod reads the switches when CarPlay connects\n"),
+    # 0.2.0-beta.15 (the user, car 12/16: the CarPlay map covered the HUD): 2.0's "HUD and cluster map" (CarPlay's second screen,
+    # libcppip.so in the HUD's MAP area, the area Wide View draws in) is not in our release: switched off at every HMI start (the
+    # files as its own OFF does: hud_video -> .off, alt_screen -> .off, the URL gone), its rows do nothing, and the menu entry is gone
+    # (menu20.py)
+    ("void loadOptions() {",
+     "void wvNoMap() {\n"
+     "  static const char *const mv[2][2] = { { \"hud_video\", \"hud_video.off\" }, { \"alt_screen\", \"alt_screen.off\" } };\n"
+     "  char a[128], b[128];\n"
+     "  for (int i = 0; i < 2; i++) {\n"
+     "    snprintf(a, sizeof a, \"%s/%s\", kCfgDir, mv[i][0]);\n"
+     "    snprintf(b, sizeof b, \"%s/%s\", kCfgDir, mv[i][1]);\n"
+     "    if (flagGet(a)) {\n"
+     "      unlink(b);\n"
+     "      rename(a, b);\n"
+     "      logLine(i ? \"CarPlayMenu: Wide View: alt_screen put away (no CarPlay map in this release)\"\n"
+     "                : \"CarPlayMenu: Wide View: hud_video put away (no CarPlay map in this release)\");\n"
+     "    }\n"
+     "  }\n"
+     "  snprintf(a, sizeof a, \"%s/alt_screen_url\", kCfgDir);\n"
+     "  unlink(a);\n"
+     "  snprintf(a, sizeof a, \"%s/hud_video.ours\", kCfgDir);\n"
+     "  unlink(a);\n"
+     "}\n"
+     "void loadOptions() {"),
+    ("  snprintf(p, sizeof p, \"%s/alt_screen\", kCfgDir);\n  g_altScreen = flagGet(p);\n",
+     "  wvNoMap();  // Wide View: no CarPlay map (beta.15)\n"
+     "  g_options[OPT_HUDVIDEO].on = g_options[OPT_CLMAP].on = g_options[OPT_CARD].on = g_options[OPT_CLCARD].on = false;\n"
+     "  snprintf(p, sizeof p, \"%s/alt_screen\", kCfgDir);\n  g_altScreen = flagGet(p);\n"),
+    ("bool onMapUse(void *, const bmw::Parcel &) {\n",
+     "bool onMapUse(void *, const bmw::Parcel &) {\n"
+     "  if (true) {  // Wide View: no CarPlay map in this release\n"
+     "    logLine(\"CarPlayMenu: Use map or turn card: not in this release (Wide View)\");\n"
+     "    return true;\n"
+     "  }\n"),
+    ("  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD) {  // one player",
+     "  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD)  // Wide View: no CarPlay map in this release\n"
+     "    return true;\n"
+     "  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD) {  // one player"),
 ]
 
 BUILD = [

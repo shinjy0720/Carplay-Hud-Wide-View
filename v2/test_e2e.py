@@ -63,7 +63,8 @@ class WideView(T.EndToEnd):
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
-            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter')
+            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
+            'test_clean_session_end_is_not_a_crash')
 
     def setUp(self):
         super().setUp()
@@ -184,6 +185,30 @@ class WideView(T.EndToEnd):
         text = self.wait_log(lambda t: 'show_drawing d=1 a=0' in t)
         self.assertFalse(self.shows(text))
         self.assertIn('wide view: OFF until the next boot', self.rglog())
+
+    def test_clean_session_end_is_not_a_crash(self):
+        # beta.15: a session that ends as sessions do (the destructor: rgc_finish) puts the crash-loop count back to 0, so a few failed
+        # connections in a row no longer turn Wide View off for the whole boot
+        import time
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-wvstart'
+        f.write_text('wvstart 3 %u\n' % ((int(time.monotonic() * 1000) - 5000) & 0xffffffff))
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_log(lambda t: self.shows(t))
+        self.assertTrue(f.read_text().startswith('wvstart 4 '))          # this start counted
+        self.send('exit')
+        deadline = time.time() + 5
+        while time.time() < deadline and not f.read_text().startswith('wvstart 0 '):
+            time.sleep(0.1)
+        self.assertTrue(f.read_text().startswith('wvstart 0 '), f.read_text())
 
     def test_climate_change_shows_its_row(self):
         # the HMI's climate file (clim1): the first one seen is the state, a new seq the change -> the climate row for 4 s

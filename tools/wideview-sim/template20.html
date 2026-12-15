@@ -118,10 +118,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="angle">출구 각도</label><input id="angle" type="range" min="-180" max="180" step="5" value="0"><output id="angleV"></output></div>
 <div class="row"><label for="dist">회전까지</label><input id="dist" type="range" min="0" max="3000" step="1" value="923"><output id="distV"></output></div>
 <div class="row"><label for="road">이름</label><input id="road" type="text" list="names" value="일산, 의정부 방면"><span></span></div>
-<div class="row"><label for="eta">도착시간</label><input id="eta" type="text" value="오후 3:07"><span></span></div>
-<div class="row"><label for="rem">남은거리</label><input id="rem" type="text" value="4.3 km"><span></span></div>
+<div class="row"><label for="etaMin">도착까지</label><input id="etaMin" type="range" min="1" max="240" step="1" value="12"><output id="etaMinV"></output></div>
+<div class="row"><label for="eta">도착시간 글자</label><input id="eta" type="text" value="" placeholder="(한국어 아이폰: 비어 있음)"><span></span></div>
+<div class="row"><label for="rem">남은거리</label><input id="rem" type="text" value="4.3"><select id="remUnit"><option value="0">km</option><option value="2">m</option><option value="1">mi</option></select></div>
 <datalist id="names"></datalist>
-<p class="note">도착시간·남은거리는 아이폰이 보내는 글자 그대로("오후 3:07", "4.3 km")입니다.</p>
+<p class="note">한국어 아이폰은 도착시간을 글자로 보내지 않고(빈칸) 남은거리도 숫자만("4.3", 단위는 따로) 보냅니다. 그래서 도착시간은 '도착까지'(지금 시각 + 분)로 만든 도착 시각에서, 단위는 단위 칸에서 붙입니다(0.2.0-beta.14). '도착시간 글자'에 "오후 3:07"처럼 넣으면 그 글자를 씁니다.</p>
 </div>
 
 <div class="card">
@@ -258,6 +259,7 @@ function draw() {
   ex.reset();
   ex.set(0, n('type')); ex.set(1, Math.round(n('dist'))); ex.set(2, n('angle')); ex.set(3, 0);
   setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
+  ex.set(31, Math.floor(Date.now() / 1000) + n('etaMin') * 60); ex.set(32, +$('remUnit').value);
   const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
   ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
   const cam = on('cam'), sec = on('sec'), over = on('over');
@@ -310,7 +312,7 @@ function apply(p) {
   }
   if (!('over' in p)) $('over').checked = false;
   if (!('free' in p)) $('free').checked = false;
-  if (!('rem' in p)) $('rem').value = '4.3 km';
+  if (!('rem' in p)) $('rem').value = '4.3';
   if (!('angle' in p)) $('angle').value = 0; if (!('nAngle' in p)) $('nAngle').value = 0;
   labels(); lanesUi(); draw();
 }
@@ -322,6 +324,7 @@ function labels() {
   $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°';
   $('driveMinV').textContent = Math.floor(n('driveMin') / 60) + ':' + String(n('driveMin') % 60).padStart(2, '0');
   $('distV').textContent = Math.round(n('dist')) + ' m';
+  $('etaMinV').textContent = n('etaMin') + '분';
   $('camDistV').textContent = Math.round(n('camDist')) + ' m'; $('secAvgV').textContent = n('secAvg') + ' km/h';
   $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km';
   $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';

@@ -152,6 +152,10 @@ def xml(s):
                % (si, ST_MID, TXM_MID, si, radios, si, si))
     m = re.search(r'<hmiState id="81" .*?</hmiState>', s, re.S)
     s = s[:m.end()] + states + s[m.end():]
+    # 0.2.0-beta.15: no "HUD and cluster map (beta) >" in CarPlay Advanced Settings (the CarPlay map is not in our release; Wide View's
+    # entry, put right after it above, stays)
+    s, n = re.subn(r'\n[ \t]*<button action="80" id="83" model="82"[^>]*/>', '', s)
+    assert n == 1, 'the map entry: %d' % n
     return s
 
 
