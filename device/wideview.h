@@ -646,21 +646,32 @@ u16 climTempColor(int t) {
   int k = t >= 280 ? 40 : t <= 240 ? 0 : t - 240;  // 0 light .. 40 deep (HI 999: the deepest)
   return rgb((u32)(255 - k * 20 / 40), (u32)(165 - k * 135 / 40), (u32)(155 - k * 125 / 40));
 }
-void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline 112
-  if (t < 0)
-    return;
+const WvFont *climTempText(int t, char *b, u32 cap) {  // "24°" / "22.5°" / "LO" / "HI", and its font
   if (t == 0 || t >= 999) {
-    text(font(false, 16), x, 109, t == 0 ? "LO" : "HI", climTempColor(t), align);
-    return;
+    scopy(b, cap, t == 0 ? "LO" : "HI");
+    return font(false, 16);
   }
-  char b[12];
-  utoa(b, sizeof b, (u32)t / 10u);
+  utoa(b, cap, (u32)t / 10u);
   if (t % 10) {
     char f[4] = { '.', (char)('0' + t % 10), 0, 0 };
-    scat(b, sizeof b, f);
+    scat(b, cap, f);
   }
-  scat(b, sizeof b, "\xc2\xb0");  // °
-  text(font(true, 17), x, 109, b, climTempColor(t), align);  // 17 px (0.2.0-beta.14: the row starts after the speed, kRowX)
+  scat(b, cap, "\xc2\xb0");  // °
+  return font(true, 17);  // 17 px (0.2.0-beta.14: the row starts after the speed, kRowX)
+}
+int climTempW(int t) {  // its width (0: not shown)
+  if (t < 0)
+    return 0;
+  char b[12];
+  const WvFont *f = climTempText(t, b, sizeof b);
+  return textW(f, b);
+}
+void climTemp(int t, int x, int align) {  // at baseline 109
+  if (t < 0)
+    return;
+  char b[12];
+  const WvFont *f = climTempText(t, b, sizeof b);
+  text(f, x, 109, b, climTempColor(t), align);
 }
 // a seat's heating: 1 yellow, 2 orange, 3 red, off grey
 u16 climSeatColor(int lv) {
@@ -673,31 +684,55 @@ void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the f
   }
 }
 void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers x 0..30), temperatures at 17 px
-  // beta.18 (the user, 12/16): left to right the driver's temperature, the steering wheel's heating, the driver's seat, the fan in
-  // the middle, the passenger's seat, A/C over AUTO, the passenger's temperature. Each part only when the car sends it (MOST has the
-  // temperatures, AUTO and the fan so far; the seats, the A/C and the wheel: -1, not drawn)
-  const int cx = 138;
-  climTemp(v.climDT, kRowX + 2, 0);
-  climTemp(v.climPT, W - 4, 2);
-  if (v.climWheel >= 0)  // the steering wheel's heating: on red, off grey
-    mask(kWv_WHEEL, cx - 62, 93, v.climWheel > 0 ? cRed() : cClimOff());
-  if (v.climSeatL >= 0) {
-    mask(kWv_SEAT, cx - 38, 91, climSeatColor(v.climSeatL));
-    climDots(cx - 31, 112, v.climSeatL, 3);
-  }
-  if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` filled white
-    for (int i = 0; i < 7; i++) {
-      int x = cx - 16 + i * 5, h = 4 + i * 2;
-      rect(x, 113 - h, x + 2, 113, i < v.climFan ? cWhite() : cClimOff());
-    }
-  if (v.climSeatR >= 0) {
-    mask(kWv_SEAT, cx + 24, 91, climSeatColor(v.climSeatR));
-    climDots(cx + 31, 112, v.climSeatR, 3);
-  }
+  // beta.18 (the user, 12/16): left to right the driver's temperature, the steering wheel's heating, the driver's seat, the fan, the
+  // passenger's seat, A/C over AUTO, the passenger's temperature, with equal gaps between them (the parts the car sends: MOST has the
+  // temperatures, AUTO and the fan so far; the seats, the A/C and the wheel are -1 and leave no hole)
+  const int xl = kRowX + 2, xr = W - 4;
+  climTemp(v.climDT, xl, 0);
+  climTemp(v.climPT, xr, 2);
+  const WvFont *f10 = font(false, 10);
+  int wTxt = 0;
   if (v.climAc >= 0)
-    text(font(false, 10), cx + 58, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
-  if (v.climAuto >= 0)
-    text(font(false, 10), cx + 58, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
+    wTxt = textW(f10, "A/C");
+  if (v.climAuto >= 0 && textW(f10, "AUTO") > wTxt)
+    wTxt = textW(f10, "AUTO");
+  // the parts in their order: 0 wheel, 1 driver's seat, 2 fan, 3 passenger's seat, 4 A/C and AUTO
+  const int wd[5] = { v.climWheel >= 0 ? maskW(kWv_WHEEL) : 0, v.climSeatL >= 0 ? maskW(kWv_SEAT) : 0, v.climFan >= 0 ? 33 : 0,
+                      v.climSeatR >= 0 ? maskW(kWv_SEAT) : 0, wTxt };
+  int n = 0, sum = 0;
+  for (int i = 0; i < 5; i++)
+    if (wd[i])
+      n++, sum += wd[i];
+  if (!n)
+    return;
+  int l = xl + climTempW(v.climDT), r = xr - climTempW(v.climPT);
+  int d = r - l - sum, gap = n == 1 ? d / 2 : n == 2 ? d / 3 : n == 3 ? d / 4 : n == 4 ? d / 5 : d / 6;  // constant divisors (no __aeabi_idiv)
+  if (gap < 2)
+    gap = 2;
+  int x = l + gap;
+  for (int i = 0; i < 5; i++) {
+    if (!wd[i])
+      continue;
+    if (i == 0)  // the steering wheel's heating: on red, off grey
+      mask(kWv_WHEEL, x, 92, v.climWheel > 0 ? cRed() : cClimOff());
+    else if (i == 1 || i == 3) {  // a seat: its colour by the level, three dots under it
+      int lv = i == 1 ? v.climSeatL : v.climSeatR;
+      mask(kWv_SEAT, x, 91, climSeatColor(lv));
+      climDots(x + 7, 112, lv, 3);
+    } else if (i == 2)  // the fan: 7 bars rising to the right, the first `fan` filled white
+      for (int k = 0; k < 7; k++) {
+        int bx = x + k * 5, h = 4 + k * 2;
+        rect(bx, 113 - h, bx + 2, 113, k < v.climFan ? cWhite() : cClimOff());
+      }
+    else {  // A/C over AUTO, centred in their column; one of them alone at the row's middle
+      int cx = x + wd[4] / 2;
+      if (v.climAc >= 0)
+        text(f10, cx, v.climAuto >= 0 ? 101 : 107, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
+      if (v.climAuto >= 0)
+        text(f10, cx, v.climAc >= 0 ? 113 : 107, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
+    }
+    x += wd[i] + gap;
+  }
 }
 
 // Sport mode: the rev counter under the divider (as an M cluster's bar): 21 slanted segments of one shape for 0..7000 rpm, lit up to
