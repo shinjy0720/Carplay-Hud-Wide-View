@@ -63,7 +63,7 @@ class WideView(T.EndToEnd):
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
-            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row')
+            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter')
 
     def setUp(self):
         super().setUp()
@@ -205,6 +205,34 @@ class WideView(T.EndToEnd):
         self.assertNotIn('climate', self.rglog())  # the state at the start: no row
         f.write_text('clim1 2 245 230 1 1 3 2 0 1\n')
         self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*climate', r), timeout=8)
+
+    def test_sport_mode_rev_counter(self):
+        # the HMI's drive file (drv1): Sport on -> the rev counter row; a stale file (no new seq for 2 s) -> back to the next turn
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-drive'
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        import threading
+        import time
+        stop = [False]
+
+        def feed():
+            seq = 1
+            while not stop[0]:
+                f.write_text('drv1 %u 1 %u\n' % (seq, 2000 + seq * 100 % 3000))
+                seq += 1
+                time.sleep(0.2)
+        t = threading.Thread(target=feed, daemon=True)
+        t.start()
+        self.addCleanup(lambda: stop.__setitem__(0, True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*, rpm', r), timeout=8)
 
 
 if __name__ == '__main__':

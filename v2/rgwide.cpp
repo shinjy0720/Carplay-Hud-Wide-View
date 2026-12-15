@@ -105,7 +105,7 @@ void crashStable(u32 now, u32 t0) {
 }
 
 struct Opts {
-  bool on, eta, lanes, song, addr, blink, move, clim;
+  bool on, eta, lanes, song, addr, blink, move, clim, tacho;
   u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
 };
 Opts g_o;
@@ -121,6 +121,7 @@ const Opts &opts(u32 now) {
     g_o.blink = !has("hud_blink_off");
     g_o.move = !has("hud_car_move_off");
     g_o.clim = !has("hud_climate_off");
+    g_o.tacho = !has("hud_tacho_off");
     char w[8] = { 0 };
     int n = cfgRead("wideview_car", w, sizeof w);
     for (int i = 0; i < n && i < 7; i++)
@@ -180,6 +181,30 @@ bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
   if (g_clUntil && (int)(g_clUntil - now) <= 0)
     g_clUntil = 0;
   return g_clUntil != 0;
+}
+
+// ---------------------------------------------------------------- Sport mode's rev counter (0.2.0-beta.5)
+// /dev/shmem/carplaymenu-drive: "drv1 <seq> <Sport: 1 on, 0 off, -1 not known> <rpm>\n", written by the HMI from MOST (where the
+// driving mode and the revs come from: the MOST capture). Read at most every 100 ms; older than 2 s = not known (no rev counter).
+const char *const kDriveFile = "/dev/shmem/carplaymenu-drive";
+u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm;
+int g_drSport = -1;
+bool sportNow(u32 now) {
+  if (!g_drMs || now - g_drMs >= 100u) {
+    g_drMs = now ? now : 1;
+    char b[64];
+    int n = rg_file_read(kDriveFile, b, sizeof b);
+    if (n > 6 && b[0] == 'd' && b[1] == 'r' && b[2] == 'v' && b[3] == '1' && b[n - 1] == '\n') {
+      const char *q = b + 4;
+      u32 seq = (u32)sNum(q);
+      int sp = sNum(q), r = sNum(q);
+      if (seq != g_drSeq) {
+        g_drSeq = seq, g_drSport = sp, g_drRpm = r > 0 ? (u32)r : 0;
+        g_drSeenMs = now ? now : 1;
+      }
+    }
+  }
+  return g_drSport == 1 && g_drSeenMs && now - g_drSeenMs < 2000u;
 }
 
 // ---------------------------------------------------------------- the song (as the 1.6 glue: device/wideview.h wideTidy / wideSong)
@@ -618,6 +643,12 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     fillRoute(g_v, *g, g_w, o);
   else
     fillFree(g_v, g_w, o, now);
+  if (o.tacho && sportNow(now)) {  // Sport mode: the rev counter under a red divider
+    g_v.tacho = true;
+    g_v.rpm = (g_drRpm + 50u) / 100u;
+    if (g_v.rpm > 99)
+      g_v.rpm = 99;
+  }
   if (climNow(now) && o.clim) {  // the climate changed: its row for 4 s (over the song's)
     g_v.clim = true;
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
@@ -660,7 +691,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     char b[160];
     snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
              g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
-             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : "");
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : g_v.tacho ? ", rpm" : "");
     say(b);
   }
 }

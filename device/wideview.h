@@ -423,10 +423,14 @@ struct View {
   // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
   bool clim;
   int climDT, climPT, climAc, climAuto, climFan, climSeatL, climSeatR, climWheel;
+  // Sport mode (0.2.0-beta.5): the row under the divider is the rev counter, the divider red
+  bool tacho;
+  u32 rpm;  // in 100s (the picture changes per 100 rpm at most)
 };
 
 void songRow(const View &v);
 void climateRow(const View &v);
+void tachoRow(const View &v);
 void drawFree(const View &v);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
@@ -529,9 +533,11 @@ void draw(const View &v) {
     int w = distW(v.remNum, v.remUnit, 14, 10);
     dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
   }
-  rect(0, 87, W - 1, 88, white);
+  rect(0, 87, W - 1, 88, v.tacho ? cRed() : white);
   if (v.clim) {
     climateRow(v);
+  } else if (v.tacho) {
+    tachoRow(v);
   } else if (v.song[0]) {
     songRow(v);
   } else if (v.next) {
@@ -615,6 +621,49 @@ void climateRow(const View &v) {
       int x = 146 + i * 6, h = 4 + i * 2;
       rect(x, 113 - h, x + 3, 113, i < v.climFan ? cClimOn() : cClimOff());
     }
+}
+
+// Sport mode: the rev counter under the divider (as an M cluster's bar): 21 slanted segments of one shape for 0..7000 rpm, lit up to
+// the revs, each in its band's colour (light blue to 3000, blue to 5000, orange to 6000, red above), unlit ones a dark tone of it;
+// 0..7 under them (6 and 7 red), the revs right ("3,400" over "rpm", red above 6000)
+void tachoRow(const View &v) {
+  // constant divisors only (the compiler multiplies; no __aeabi_uidiv)
+  static const int N = 21, X0 = 6, X1 = 196, Y0 = 93, H = 11, SK = 3;
+  const u32 maxR = 70;  // 7000 rpm in 100s
+  u32 lit = (v.rpm * N + maxR / 2) / maxR;
+  for (int i = 0; i < N; i++) {
+    u32 top = (u32)(i + 1) * maxR * 100u / N;  // the segment's upper end, rpm
+    u16 on, off;
+    if (top <= 3000)
+      on = rgb(94, 200, 240), off = rgb(23, 54, 68);
+    else if (top <= 5000)
+      on = rgb(47, 111, 214), off = rgb(19, 37, 74);
+    else if (top <= 6000)
+      on = rgb(242, 106, 46), off = rgb(74, 34, 20);
+    else
+      on = rgb(235, 35, 35), off = rgb(74, 18, 18);
+    int a = X0 + (int)((u32)i * (X1 - X0) / N), b = X0 + (int)((u32)(i + 1) * (X1 - X0) / N) - 2;
+    for (int y = 0; y < H; y++) {  // a parallelogram leaning right: the top row SK px to the right of the bottom one
+      int dx = SK - (y * SK + H / 2) / H;
+      rect(a + dx, Y0 + y, b + dx, Y0 + y, (u32)i < lit ? on : off);
+    }
+  }
+  const WvFont *t9 = font(false, 9);
+  for (u32 k = 0; k <= 7; k++) {
+    char d[2] = { (char)('0' + k), 0 };
+    int x = X0 + (int)(k * (X1 - X0) / 7);
+    text(t9, x, 115, d, k >= 6 ? cRed() : rgb(200, 204, 210), k ? 1 : 0);
+  }
+  char n[12];
+  u32 r = v.rpm * 100u;
+  if (r >= 1000) {
+    utoa(n, sizeof n, r / 1000u);
+    char t[5] = { ',', (char)('0' + r / 100u % 10u), '0', '0', 0 };
+    scat(n, sizeof n, t);
+  } else
+    utoa(n, sizeof n, r);
+  text(font(true, 15), W - 4, 106, n, r > 6000 ? cRed() : cWhite(), 2);
+  text(t9, W - 4, 115, "rpm", rgb(138, 143, 150), 2);
 }
 
 // no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge;
@@ -725,9 +774,13 @@ void drawFree(const View &v) {
     int id = cars[v.car - 1];
     mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
   }
-  rect(0, 87, W - 1, 88, white);  // the divider, always
+  rect(0, 87, W - 1, 88, v.tacho ? cRed() : white);  // the divider, always (red in Sport mode)
   if (v.clim) {  // the climate changed: its row for 4 s
     climateRow(v);
+    return;
+  }
+  if (v.tacho) {  // Sport mode: the rev counter
+    tachoRow(v);
     return;
   }
   if (v.song[0]) {  // a new song: its row for 5 s

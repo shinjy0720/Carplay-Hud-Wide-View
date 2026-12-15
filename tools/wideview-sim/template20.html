@@ -153,6 +153,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 </div>
 
 <div class="card">
+<h2>Sport 모드 · 회전수</h2>
+<div class="row"><label for="sport">Sport 모드</label><input id="sport" type="checkbox"><span></span></div>
+<div class="row"><label for="rpm">회전수</label><input id="rpm" type="range" min="700" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
+<p class="note">Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). 차에서는 HMI 가 MOST 에서 주행 모드와 회전수를 듣고 <code>/dev/shmem/carplaymenu-drive</code> 에 써야 하는데, 어디서 오는지는 아직 찾는 중입니다(메뉴 'MOST 기록'). '주행 재생'을 누르면 회전수가 오르내립니다.</p>
+</div>
+
+<div class="card">
 <h2>공조 (바뀔 때 4초)</h2>
 <div class="row"><label for="cl_dT">운전석 온도</label><input id="cl_dT" type="range" min="16" max="28" step="0.5" value="24"><output id="cl_dTV"></output></div>
 <div class="row"><label for="cl_pT">조수석 온도</label><input id="cl_pT" type="range" min="16" max="28" step="0.5" value="23"><output id="cl_pTV"></output></div>
@@ -187,7 +194,7 @@ const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비�
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
 
 const MENU = [['wideview_off','Wide View 화면'],['hud_eta_off','도착시간·남은거리'],['hud_lanes_off','차로 안내'],['hud_offnavi_off','경로 없을 때 동·도로·주행시간'],
-  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기'],['hud_climate_off','공조 바뀔 때 표시']];
+  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기'],['hud_climate_off','공조 바뀔 때 표시'],['hud_tacho_off','Sport 모드에서 회전수 막대']];
 const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
 let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
@@ -242,7 +249,8 @@ function lanesUi() {
 }
 let pics = 0, simNow = 1000, lastReal = performance.now(), climUntil = 0, songUntil = 0;
 function draw() {
-  MENU.forEach((m, i) => ex.sw(i < 8 ? i : 10, $('m' + i).checked ? 0 : 1));
+  MENU.forEach((m, i) => ex.sw(i < 8 ? i : i + 2, $('m' + i).checked ? 0 : 1));
+  ex.drive(on('sport') ? 1 : 0, n('rpm'));
   ['dT', 'pT', 'ac', 'auto', 'fan', 'seatL', 'seatR', 'wheel'].forEach((id, i) => {
     const el = $('cl_' + id); ex.setClim(i, el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.round(+el.value * (i < 2 ? 10 : 1)));
   });
@@ -288,6 +296,7 @@ function tick(t) {
     if (d <= 0) { d = 0; playing = false; $('play').textContent = '주행 재생'; }
     $('dist').value = d;
   }
+  if (on('sport')) { const p = (t / 1000) % 6; $('rpm').value = Math.round((p < 4 ? 1500 + p * 1350 : 6900 - (p - 4) * 2700) / 100) * 100; }
   if (on('cam')) $('camDist').value = Math.max(0, n('camDist') - mps * dt);
   if (on('sec')) $('secRem').value = Math.max(0, n('secRem') - mps * dt);
   labels(); draw();
@@ -307,6 +316,7 @@ function apply(p) {
 }
 function labels() {
   $('spdV').textContent = n('spd') + ' km/h';
+  $('rpmV').textContent = n('rpm').toLocaleString('en-US') + ' rpm';
   $('cl_dTV').textContent = n('cl_dT') + '°'; $('cl_pTV').textContent = n('cl_pT') + '°';
   $('cl_fanV').textContent = n('cl_fan'); $('cl_seatLV').textContent = n('cl_seatL') + '단'; $('cl_seatRV').textContent = n('cl_seatR') + '단';
   $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°';

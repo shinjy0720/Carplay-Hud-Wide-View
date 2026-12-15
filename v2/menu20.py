@@ -7,7 +7,7 @@
     Middle without a route: Song now (always) / Song now (on a change) / Nothing / 3-door (F56) / 5-door (F55) / Convertible (F57) /
         Clubman (F54) / Countryman (F60)   (file wideview_car: no file / chg / nil / f56 / f55 / f57 / f54 / f60)
 
-Every row is a switch file in the menu's folder that rgwide.cpp reads again within 5 s (the "..._off" files: present = off). Ids 800..899
+Every row is a switch file in the menu's folder that rgwide.cpp reads again within 5 s (the "..._off" files: present = off). Ids 800..853 and 860..979
 and texts 300..330 are unused by 2.0 (its highest: id 756, text 184).
 
 Korean: src/menu_texts/ko.json (the 2.0 rows and ours), used for every HMI language: the car's menu reads Korean whatever language
@@ -27,6 +27,7 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라'),
     ('hud_car_move_off', 'Car moves (no route)', '경로 없을 때 차 움직이기'),
     ('hud_climate_off', 'Climate on a change', '공조 바뀔 때 표시'),
+    ('hud_tacho_off', 'Rev counter in Sport mode', 'Sport 모드에서 회전수 막대'),
     ('+most_capture', 'MOST capture (climate)', 'MOST 기록 (공조 찾기용, 재시작 후)'),  # "+": ticked = the file present
 ]
 MIDS = [  # (word or None for no file, English, Korean)
@@ -45,7 +46,7 @@ TXT_SUB_HELP = 330
 
 
 def row_ids(k):  # action, component, bool model, text model, text
-    return 810 + k, 820 + k, 830 + k, 840 + k, 320 + k  # texts 320..: 301.. ran into 310 at 10 rows
+    return 900 + k, 920 + k, 940 + k, 960 + k, 340 + k  # ids 900..979, texts 340..359: up to 20 rows
 
 
 def mid_ids(j):
@@ -296,7 +297,7 @@ void wvTicks(bmw::PluginApp *self) {
 }
 
 ''' % (rows, labels, mids)
-    assert len(ROWS) <= 10 and len(MIDS) <= 8  # ids 810..849: 10 rows at most
+    assert len(ROWS) <= 12 and len(MIDS) <= 8  # 12 handler stubs
     s = once(s, '\nbool appOnInit(bmw::PluginApp *self) {\n', code + 'bool appOnInit(bmw::PluginApp *self) {\n', 'appOnInit')
     s = once(s, '  bool ok = self->onInit();  // non-virtual call = the base implementation\n',
              '  wvRegister(self);  // Wide View 0.2\n  bool ok = self->onInit();  // non-virtual call = the base implementation\n  wvTicks(self);\n',
