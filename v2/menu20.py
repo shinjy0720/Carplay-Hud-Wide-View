@@ -220,6 +220,13 @@ bool wvRowSet(int k) {
   snprintf(p, sizeof p, "%%s/%%s", kCfgDir, kWvRows[k].file);
   bool on = !wvRowOn(k);
   flagSet(p, !on);
+  if (k == 0 && on) {  // Wide View on again: the bootloop guard's mark goes (boot.sh wrote it with wideview_off)
+    snprintf(p, sizeof p, "%%s/wv_guard_off", kCfgDir);
+    if (flagGet(p)) {
+      unlink(p);
+      logLine("CarPlayMenu: Wide View: on again after the bootloop guard turned it off");
+    }
+  }
   g_app->updateModel(kWvRows[k].model, on);
   char b[120];
   snprintf(b, sizeof b, "CarPlayMenu: Wide View: %%s -> %%s", kWvLabels[k], on ? "ON" : "OFF");

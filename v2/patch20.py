@@ -294,6 +294,20 @@ BUILD = [
      'out/rghook-chs.o out/chs/rgchs.o out/chs/rgchsdraw.o out/chs/rgwide.o "${CHS_O[@]}"'),
 ]
 
+# boot.sh: the bootloop guard turns Wide View off first. 2.0's guard counts failed boots in a row (boot_pending left over: the HMI did
+# not run a minute) and goes to safe mode at 3. Wide View is the newest code (0.1.0-beta.6 looped), so 2 in a row write wideview_off
+# (the HMI's listener and the mm-ipod picture both stop; 2.0 as it was) and wv_guard_off (the reason, for the log and the menu).
+# It stays off until "Wide View picture" is ticked again. The third failed boot still goes to safe mode.
+BOOT = [
+    ("  rm -f $D/restart_asked\n  if [ $n -ge 3 ]; then\n",
+     "  rm -f $D/restart_asked\n"
+     "  if [ $n -ge 2 ] && [ ! -f $D/wideview_off ]; then  # Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py)\n"
+     "    echo 1 > $D/wideview_off; echo $n > $D/wv_guard_off\n"
+     "    glog \"WIDE VIEW OFF: $n failed boots in a row; Wide View stays off until its menu row is ticked again\"\n"
+     "  fi\n"
+     "  if [ $n -ge 3 ]; then\n"),
+]
+
 
 def main():
     root = sys.argv[1]
@@ -305,6 +319,7 @@ def main():
         os.path.join(src, 'hud.h'): edited(rd(os.path.join(src, 'hud.h')), HUD, 'hud.h'),
         os.path.join(src, 'cpm.cpp'): edited(rd(os.path.join(src, 'cpm.cpp')), CPM, 'cpm.cpp'),
         os.path.join(root, 'build.sh'): edited(rd(os.path.join(root, 'build.sh')), BUILD, 'build.sh'),
+        os.path.join(root, 'plugin', 'boot.sh'): edited(rd(os.path.join(root, 'plugin', 'boot.sh')), BOOT, 'boot.sh'),
     }
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:

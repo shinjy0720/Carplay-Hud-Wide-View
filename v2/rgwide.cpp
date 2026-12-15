@@ -54,6 +54,56 @@ void say(const char *s) { rg_log_line(s); }
 
 // ---------------------------------------------------------------- the speed cameras, the zones, the GPS (0.2 phase 3)
 #include "rgadas.h"
+// ---------------------------------------------------------------- crash-loop guard (0.2.0-beta.2)
+// mm-ipod with our code dying again and again (each start soon after the last) would leave the iPhone unconnected and can bring the
+// watchdog's reset. /dev/shmem (gone at every boot, kept across mm-ipod restarts) holds "wvstart <count> <ms>": the count of Wide View
+// starts each within 90 s of the one before (CLOCK_MONOTONIC: one clock for every process since the boot), back to 0 once Wide View
+// has run 60 s. At 4 Wide View stays off until the next boot, and the log says so. boot.sh's guard covers whole failed boots.
+const char *const kCrashFile = "/dev/shmem/carplaymenu-wvstart";
+bool g_crashOff, g_crashChecked, g_crashCleared;
+u32 numAt(const char *&q) {
+  while (*q == ' ')
+    q++;
+  u32 x = 0;
+  while (*q >= '0' && *q <= '9')
+    x = x * 10u + (u32)(*q++ - '0');
+  return x;
+}
+void crashWrite(u32 n, u32 now) {
+  char b[40];
+  snprintf(b, sizeof b, "wvstart %u %u\n", n, now);
+  rg_file_write(kCrashFile, b);
+}
+void crashCheck(u32 now) {
+  if (g_crashChecked)
+    return;
+  g_crashChecked = true;
+  char b[40];
+  u32 n = 0, last = 0;
+  int k = rg_file_read(kCrashFile, b, sizeof b);
+  if (k > 8 && b[0] == 'w' && b[1] == 'v' && b[2] == 's') {
+    const char *q = b + 7;
+    n = numAt(q);
+    last = numAt(q);
+  }
+  if (n && now - last > 90000u)
+    n = 0;  // long enough since the last start: an ordinary reconnect, not a loop
+  if (n >= 4) {
+    g_crashOff = true;
+    char m[150];
+    snprintf(m, sizeof m, "wide view: OFF until the next boot: mm-ipod started %u times in a row, each within 90 s, Wide View never ran a minute", n);
+    say(m);
+    return;  // the count stays: every further start in this boot stays off too
+  }
+  crashWrite(n + 1, now);
+}
+void crashStable(u32 now, u32 t0) {
+  if (g_crashCleared || g_crashOff || now - t0 < 60000u)
+    return;
+  g_crashCleared = true;
+  crashWrite(0, now);
+}
+
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move;
   u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
@@ -63,7 +113,7 @@ u32 g_optMs;
 const Opts &opts(u32 now) {
   if (!g_optMs || now - g_optMs >= 5000u) {
     g_optMs = now ? now : 1;
-    g_o.on = !has("wideview_off");
+    g_o.on = !has("wideview_off") && !g_crashOff;
     g_o.eta = !has("hud_eta_off");
     g_o.lanes = !has("hud_lanes_off");
     g_o.song = !has("hud_song_off");
@@ -451,6 +501,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   g_aNow = now;
   if (!g_t0)
     g_t0 = now ? now : 1;
+  crashCheck(now);
+  crashStable(now, g_t0);
   {  // the engine started again (the HMI counts e0 543 "on" after "off"): the driving time from 0:00
     static u32 ign = 0xffffffffu;
     const HmiGps &hg = hmiGps();

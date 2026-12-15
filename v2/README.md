@@ -25,6 +25,9 @@ calls; build.sh: the object), `build20.py` (payload), `test_e2e.py` (PC: real rg
    `/dev/shmem/carplaymenu-gps` (52/00 C17: lat, lon, heading, km/h, fix; e0 543: an engine-start counter). mm-ipod reads them:
    "동 · 도로" under the divider, the driving time from 0:00 at each engine start, and 0.1's camera query / GPS average speed zones
    over `cameras.bin` (the installer's list, copied into the menu's folder; 1 MB buffer). Switch `hud_adas_off` = cameras off.
+3b. **Bootloop guard (0.2.0-beta.2):** boot.sh (2.0's guard: safe mode at 3 failed boots in a row) turns Wide View off
+   at 2 (`wideview_off` + `wv_guard_off`, until the menu row is ticked again); rgwide.cpp turns it off until the next boot when
+   mm-ipod started 4 times in a row, each within 90 s, without a minute of Wide View (`/dev/shmem/carplaymenu-wvstart`).
 4. Album art (off since 0.1.0-beta.7).
 
 The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI-Custom-App-Installer branch `wideview-2`).

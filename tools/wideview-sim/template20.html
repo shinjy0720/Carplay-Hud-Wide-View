@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wide View HUD 시뮬레이터 (2.0)</title>
+<meta name="claude:search" content="Wide View 0.2(st1ng 2.0 바탕)의 HUD 그림을 mm-ipod 코드(v2/rgwide.cpp) 그대로 브라우저에서 그려 보는 시뮬레이터. 회전, 거리, 차로, 도착시간, 다음 안내, 노래, 동·도로, 과속카메라, 구간단속, 2.0 차 메뉴 스위치.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d10;--panel:#14171c;--line:#262b33;--ink:#e8ebef;--sub:#9aa3ad;--acc:#6ee528;--red:#ff5a4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow-x:clip}
+h1{font:700 30px/1.08 "Inter Tight",Inter,sans-serif;margin:0}
+button,select,input{font:inherit;color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding:20px 20px 8px;max-width:1280px;margin:auto}
+.top p{color:var(--sub);margin:6px 0 0;max-width:820px}
+.glass{background:#000;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.glass .in{max-width:1280px;margin:auto;padding:10px 20px 12px;display:grid;gap:8px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bar .cap{margin-left:auto}
+.bar button{min-height:34px;padding:4px 10px;background:#1d2128;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:14px}
+.bar button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.scene{position:relative;overflow:auto;border-radius:10px;display:flex;justify-content:safe center;align-items:center;padding:26px 10px 64px;
+ background:linear-gradient(#5d7894 0,#93a9bd 38%,#7f8a8f 39%,#4b4f52 100%)}
+.scene.night{background:linear-gradient(#05070b 0,#0c1220 38%,#15181c 39%,#0b0c0e 100%)}
+.scene.plain{background:#000;padding:14px 0}
+.road{position:absolute;inset:39% 0 0 0;pointer-events:none;background:
+ linear-gradient(90deg,transparent 49.6%,#e9e4c8 49.6% 50.4%,transparent 50.4%) center/100% 100% no-repeat;
+ clip-path:polygon(44% 0,56% 0,100% 100%,0 100%);opacity:.25}
+.scene.plain .road,.scene.plain .dash{display:none}
+.dash{position:absolute;left:0;right:0;bottom:0;height:46px;background:linear-gradient(#1a1b1d,#0d0d0e);border-radius:50% 50% 0 0/40px 40px 0 0;pointer-events:none}
+.comb{position:relative;flex:none;max-width:100%;padding:10px 14px;border-radius:14px 14px 6px 6px;
+ background:linear-gradient(rgba(40,44,50,.35),rgba(20,22,26,.55));box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.35)}
+.scene.plain .comb{background:none;box-shadow:none;padding:0}
+#hud{display:block;mix-blend-mode:screen;filter:drop-shadow(0 0 1.5px rgba(255,255,255,.35))}
+.scene.plain #hud{mix-blend-mode:normal;filter:none}
+#hud.px{image-rendering:pixelated;filter:none}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--sub);font-size:14px}
+.stats b{color:var(--ink);font:600 18px "Inter Tight",Inter,sans-serif;margin-right:4px}
+.stats .warn b{color:var(--red)}
+.cap{color:var(--sub);font-size:13px}
+</style>
+<header class="top">
+<h1>Wide View HUD 시뮬레이터 <span style="color:var(--acc)">2.0</span></h1>
+<p>차의 mm-ipod 에서 도는 0.2 코드(<code>v2/rgwide.cpp</code> + <code>device/wideview.h</code>)를 WebAssembly로 그대로 빌드했습니다. 그림은 clusterhud 서비스에 넘기는 그 248×116 ARGB8888 한 장(HUD MAP = MINI 교차로 뷰 0x13)이고, 차 메뉴의 스위치 파일·HMI 위치 파일도 같은 이름으로 읽습니다. 카메라·구간단속 값만 GPS 계산 대신 아래에서 직접 넣습니다.</p>
+</header>
+<section class="glass">
+<div class="in">
+<div class="bar" role="group" aria-label="보기">
+<button data-z="1" aria-pressed="true">실제 크기</button><button data-z="2">2배</button><button data-z="3">3배(픽셀)</button>
+<span style="width:10px"></span>
+<button data-bg="day" aria-pressed="true">낮 도로</button><button data-bg="night">밤 도로</button><button data-bg="plain">검정 배경</button>
+<span class="cap" id="sizeCap"></span>
+</div>
+<div class="scene" id="scene"><div class="road"></div><div class="dash"></div>
+<div class="comb"><canvas id="hud" width="410" height="119" aria-label="HUD 전체 화면"></canvas></div></div>
+<div class="stats" id="stats"></div>
+<div class="cap" id="cap">불러오는 중…</div>
+</div>
+</section>
+
+<style>
+main{max-width:1280px;margin:auto;padding:16px 20px 40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font:600 15px "Inter Tight",Inter,sans-serif;margin:0 0 10px;color:var(--acc)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;align-items:center;gap:8px;margin:6px 0}
+.row label{color:var(--sub);font-size:14px}
+.row output{color:var(--sub);font-variant-numeric:tabular-nums;min-width:4.2em;text-align:right;font-size:14px}
+input[type=text],input[type=number],select{width:100%;min-height:40px;background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btns button,.btn{min-height:40px;padding:6px 12px;background:#1d2128;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.btns button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.play{background:var(--acc)!important;color:#08110a!important;font-weight:600;border:0!important}
+.lanes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lane{display:grid;gap:4px;justify-items:center;background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px}
+.lane button{min-width:44px;min-height:36px;background:#1d2128;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}
+.lane .rec{border-color:var(--acc);color:var(--acc)}
+.note{color:var(--sub);font-size:13px;margin:8px 0 0}
+</style>
+<main>
+<div class="card">
+<h2>상황</h2>
+<div class="btns" id="presets"></div>
+<div class="row" style="margin-top:12px"><label for="spd">주행 속도</label><input id="spd" type="range" min="10" max="120" step="10" value="50"><output id="spdV"></output></div>
+<div class="btns" style="margin-top:8px"><button id="play" class="play">주행 재생</button></div>
+<p class="note">2.0 은 그림 칸이 하나라 턴 직전 깜빡임 대신 마지막 50 m 동안 화살표가 초록으로 고정됩니다. 그림은 바뀔 때만 서비스로 갑니다(서비스가 다 받으면 BITMAP_FREE 로 다음 그림).</p>
+</div>
+
+<div class="card">
+<h2>차 메뉴 · Wide View (HUD)</h2>
+<div id="menu"></div>
+<div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div>
+<p class="note">체크를 끄면 차에서처럼 그 이름의 스위치 파일(<code>…_off</code>, <code>wideview_car</code>)이 생깁니다. 'Wide View 화면'을 끄면 Wide View 그림이 내려가고 HUD 는 원래 2.0 그림으로 돌아갑니다.</p>
+</div>
+
+<div class="card">
+<h2>경로 · 경로 없음</h2>
+<div class="row"><label for="free">목적지 없음</label><input id="free" type="checkbox"><span></span></div>
+<div class="row"><label for="carFast">차 움직임</label><select id="carFast"><option value="1">실제 속도 (5분에 한 번)</option><option value="30" selected>30배 빠르게 보기</option></select><span></span></div>
+<div class="row"><label for="dong">동</label><input id="dong" type="text" value="장항동"><span></span></div>
+<div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
+<div class="row"><label for="driveMin">주행시간</label><input id="driveMin" type="range" min="0" max="300" step="1" value="23"><output id="driveMinV"></output></div>
+<p class="note">동·도로는 HMI 가 MOST 에서 듣고 쓰는 <code>/dev/shmem/carplaymenu-pos</code> 와 같은 모양으로 넘깁니다. 주행시간은 차에서 시동 걸 때마다 0:00 부터.</p>
+</div>
+
+<div class="card">
+<h2>현재 안내</h2>
+<div class="row"><label for="type">회전</label><select id="type"></select><span></span></div>
+<div class="row"><label for="angle">출구 각도</label><input id="angle" type="range" min="-180" max="180" step="5" value="0"><output id="angleV"></output></div>
+<div class="row"><label for="dist">회전까지</label><input id="dist" type="range" min="0" max="3000" step="1" value="923"><output id="distV"></output></div>
+<div class="row"><label for="road">이름</label><input id="road" type="text" list="names" value="일산, 의정부 방면"><span></span></div>
+<div class="row"><label for="eta">도착시간</label><input id="eta" type="text" value="오후 3:07"><span></span></div>
+<div class="row"><label for="rem">남은거리</label><input id="rem" type="text" value="4.3 km"><span></span></div>
+<datalist id="names"></datalist>
+<p class="note">도착시간·남은거리는 아이폰이 보내는 글자 그대로("오후 3:07", "4.3 km")입니다.</p>
+</div>
+
+<div class="card">
+<h2>차로</h2>
+<div class="row"><label for="nl">차로 수</label><input id="nl" type="range" min="0" max="8" step="1" value="3"><output id="nlV"></output></div>
+<div class="lanes" id="lanes"></div>
+<p class="note">위 버튼: 방향(아이폰이 보내는 각도로 바꿔 넘김), 아래 버튼: 추천 여부(초록).</p>
+</div>
+
+<div class="card">
+<h2>과속카메라 · 구간단속</h2>
+<div class="row"><label for="cam">카메라</label><input id="cam" type="checkbox" checked><span></span></div>
+<div class="row"><label for="camLim">제한속도</label><input id="camLim" type="number" value="60" min="10" max="130" step="10"><span></span></div>
+<div class="row"><label for="camDist">카메라까지</label><input id="camDist" type="range" min="0" max="1000" step="50" value="150"><output id="camDistV"></output></div>
+<div class="row"><label for="over">과속 중</label><input id="over" type="checkbox"><span></span></div>
+<div class="row"><label for="sec">구간단속</label><input id="sec" type="checkbox"><span></span></div>
+<div class="row"><label for="secLim">구간 제한</label><input id="secLim" type="number" value="80" min="10" max="130" step="10"><span></span></div>
+<div class="row"><label for="secAvg">구간 평균</label><input id="secAvg" type="range" min="0" max="130" step="1" value="74"><output id="secAvgV"></output></div>
+<div class="row"><label for="secRem">남은 구간</label><input id="secRem" type="range" min="0" max="40000" step="100" value="3200"><output id="secRemV"></output></div>
+<p class="note">차에서는 순정 내비 GPS + cameras.bin 으로 계산한 값(50 m 단위)이 이 자리로 들어옵니다. 경로 없이 과속 중이고 카메라가 없으면 제한속도 표지만 그립니다.</p>
+</div>
+
+<div class="card">
+<h2>노래</h2>
+<div class="row"><label for="artist">가수</label><input id="artist" type="text" value="아이유"><span></span></div>
+<div class="row"><label for="title">제목</label><input id="title" type="text" value="Love wins all (feat. V)"><span></span></div>
+<div class="btns" style="margin-top:8px"><button id="songGo">곡 바뀜</button></div>
+<p class="note">곡이 바뀌면 5초 동안 다음 안내 줄 자리에 '가수 - 제목'. 앨범 커버는 2.0 판에서 아직 꺼 둠(♪).</p>
+</div>
+
+<div class="card">
+<h2>다음 안내</h2>
+<div class="row"><label for="next">다음 안내</label><input id="next" type="checkbox" checked><span></span></div>
+<div class="row"><label for="nType">회전</label><select id="nType"></select><span></span></div>
+<div class="row"><label for="nAngle">출구 각도</label><input id="nAngle" type="range" min="-180" max="180" step="5" value="0"><output id="nAngleV"></output></div>
+<div class="row"><label for="nStep">거리</label><input id="nStep" type="range" min="0" max="10000" step="50" value="1200"><output id="nStepV"></output></div>
+<div class="row"><label for="nRoad">이름</label><input id="nRoad" type="text" list="names" value="일산, 덕양 방면"><span></span></div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<h2>rghook.log (Wide View 줄)</h2>
+<pre id="log" style="margin:0;white-space:pre-wrap;color:var(--sub);font-size:13px;max-height:180px;overflow:auto"></pre>
+</div>
+</main>
+<script>
+{
+const WASM = '__WASM_B64__';
+const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],[29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[11,'출발'],[12,'도착']];
+const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
+
+const MENU = [['wideview_off','Wide View 화면'],['hud_eta_off','도착시간·남은거리'],['hud_lanes_off','차로 안내'],['hud_offnavi_off','경로 없을 때 동·도로·주행시간'],
+  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기']];
+const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
+const $ = id => document.getElementById(id);
+let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
+const opts = () => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+$('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = '1';
+$('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
+$('menu').innerHTML = MENU.map(([f, t], i) => `<div class="row"><label for="m${i}">${t}</label><input id="m${i}" type="checkbox" checked><span class="cap">${f}</span></div>`).join('');
+
+const PRESETS = {
+  '기본': {type:2,dist:12,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:1100,nRoad:'서부간선로 방면'},
+  '차로': {type:1,dist:165,road:'강변북로(일산) 방면',nl:4,lanesSet:[{b:9,r:1},{b:3,r:0},{b:2,r:0},{b:4,r:0}],cam:0,sec:0,next:1,nType:2,nStep:1400,nRoad:'의정부, 판교 방면'},
+  '카메라': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
+  '카메라 과속': {type:2,dist:923,road:'일산, 의정부 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:1,camDist:150,sec:0,next:1,nType:1,nStep:1200,nRoad:'일산, 덕양 방면'},
+  '구간단속': {type:3,dist:2300,road:'분기 후 합류',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:0,sec:1,secAvg:86,secRem:1100,next:1,nType:2,nStep:5400,nRoad:'의정부, 판교 방면'},
+  '턴 직전 초록': {type:2,dist:40,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:600,nRoad:'서부간선로 방면'},
+  '유턴': {type:4,dist:240,road:'호수로 방면',nl:4,lanesSet:[{b:9,r:1},{b:11,r:0},{b:2,r:0},{b:2,r:0}],cam:0,sec:0,next:1,nType:4,nStep:650,nRoad:'서부간선로 방면'},
+  '회전교차로': {type:30,angle:-90,dist:180,road:'양평로23길 방면',nl:0,cam:0,sec:0,next:1,nType:6,nAngle:90,nStep:400,nRoad:'호수로 방면'},
+  '진출': {type:23,dist:420,road:'서부간선로 방면',nl:2,lanesSet:[{b:2,r:0},{b:6,r:1}],cam:0,sec:0,next:1,nType:22,nStep:1200,nRoad:'강변북로(일산) 방면'},
+  '긴 이름': {type:2,dist:273,road:'한국지역난방공사, 고양벤처타운 방면',nl:3,lanesSet:[{b:1,r:0},{b:2,r:1},{b:6,r:1}],cam:1,over:0,camDist:100,sec:0,next:1,nType:2,nStep:304,nRoad:'일산병원, 일산동구청 방면'},
+  '도착': {type:12,dist:80,road:'14m',nl:0,cam:0,sec:0,next:0,rem:'80 m'},
+  '경로 없음 (차)': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0,car:'f54'},
+  '경로 없음 카메라': {free:1,curRoad:'호수로',cam:1,over:0,camDist:350,sec:0,car:'f54'},
+  '경로 없음 과속': {free:1,curRoad:'호수로',cam:0,over:1,sec:0,car:'f54'},
+  '경로 없음 노래': {free:1,curRoad:'중앙로',cam:0,sec:0,over:0,car:''},
+  '경로 없음 비우기': {free:1,curRoad:'중앙로',cam:1,camDist:300,sec:0,over:0,car:'nil'},
+  '경로 없음 구간단속': {free:1,curRoad:'자유로',cam:0,sec:1,secAvg:86,secRem:3200,car:'f54'},
+};
+$('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
+
+let ex;
+const C = $('hud'), cx = C.getContext('2d');
+let lastImg = null;
+const show = (shown) => {
+  lastImg = shown;
+  const plain = $('scene').classList.contains('plain'), zoomed = C.classList.contains('px') || C.style.width === '820px';
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, 410, 119);
+  cx.fillStyle = '#4a4f55'; cx.font = '600 38px Inter, sans-serif'; cx.fillText('62', 22, 92);
+  cx.font = '13px Inter, sans-serif'; cx.fillText('km/h', 68, 92);
+  if (plain || zoomed) cx.fillText('순정 속도 자리', 14, 112);
+  if (shown) cx.putImageData(shown, 158, 0);
+  else { cx.fillStyle = '#4a4f55'; cx.fillText('Wide View 꺼짐: 원래 2.0 그림', 200, 60); }
+  if (plain || zoomed) { cx.setLineDash([3, 3]); cx.strokeStyle = '#4a4f57'; cx.strokeRect(157.5, 0.5, 249, 116); cx.setLineDash([]); }
+};
+const setStr = (id, s) => { const b = new TextEncoder().encode(s.slice(0, 120) + '\0'); new Uint8Array(ex.memory.buffer).set(b, ex.str()); ex.setStr(id); };
+const n = id => +$(id).value, on = id => $(id).checked ? 1 : 0;
+const cstr = p => { const m = new Uint8Array(ex.memory.buffer); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); };
+
+function lanesUi() {
+  const k = n('nl'); $('nlV').textContent = k;
+  $('lanes').innerHTML = lanes.slice(0, k).map((l, i) =>
+    `<div class="lane"><button data-d="${i}" aria-label="${i + 1}차로 방향">${BITN[l.b]}</button><button data-r="${i}" class="${l.r ? 'rec' : ''}" aria-pressed="${!!l.r}">${l.r ? '추천' : '—'}</button></div>`).join('');
+}
+let pics = 0, t0 = performance.now();
+function draw() {
+  MENU.forEach((m, i) => ex.sw(i, $('m' + i).checked ? 0 : 1));
+  setStr(0, $('car').value); ex.sw(8, $('car').value ? 1 : 0);
+  ex.reset();
+  ex.set(0, n('type')); ex.set(1, Math.round(n('dist'))); ex.set(2, n('angle')); ex.set(3, 0);
+  setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
+  const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
+  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
+  const cam = on('cam'), sec = on('sec'), over = on('over');
+  ex.set(20, cam || sec || over ? 1 : 0);
+  ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(50, Math.round(n('camDist') / 50) * 50) : 0); ex.set(24, over);
+  ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50);
+  ex.set(29, sec ? n('secLim') : n('camLim'));
+  setStr(6, $('curRoad').value); setStr(7, $('dong').value);
+  const free = on('free'), moving = free && /^f/.test($('car').value);
+  const now = (Math.round((performance.now() - t0) * (moving ? +$('carFast').value : 1)) + 1000) >>> 0;
+  const sent = ex.step(free ? 0 : 1, now, n('driveMin'));
+  pics += sent;
+  let img = null;
+  if (ex.sent()) {
+    const w = ex.bmW(), h = ex.bmH(), px = new Uint32Array(ex.memory.buffer, ex.bm(), w * h);
+    img = new ImageData(w, h);
+    for (let i = 0; i < px.length; i++) { const p = px[i]; img.data[i*4] = (p>>16)&255; img.data[i*4+1] = (p>>8)&255; img.data[i*4+2] = p&255; img.data[i*4+3] = 255; }
+  }
+  show(img);
+  $('stats').innerHTML = img
+    ? `<span><b>248 × 116</b>ARGB8888 → chs_bitmap(HUD, MAP)</span><span><b>${(248*116*4).toLocaleString()}</b>바이트 / 장 (서비스가 C05 로 바꿔 보냄)</span>` +
+      `<span><b>${ex.green() ? '초록' : '흰색'}</b>화살표</span>`
+    : `<span class="warn"><b>꺼짐</b>Wide View 그림 없음 (wideview_off)</span>`;
+  const lg = cstr(ex.log()).trim().split('\n').slice(-12).join('\n'); if ($('log').textContent !== lg) $('log').textContent = lg;
+}
+let playing = false, last = 0;
+function tick(t) {
+  if (!playing) return;
+  const dt = last ? (t - last) / 1000 : 0; last = t;
+  const mps = n('spd') / 3.6;
+  if (!on('free')) {
+    let d = n('dist') - mps * dt;
+    if (d <= 0) { d = 0; playing = false; $('play').textContent = '주행 재생'; }
+    $('dist').value = d;
+  }
+  if (on('cam')) $('camDist').value = Math.max(0, n('camDist') - mps * dt);
+  if (on('sec')) $('secRem').value = Math.max(0, n('secRem') - mps * dt);
+  labels(); draw();
+  requestAnimationFrame(tick);
+}
+function apply(p) {
+  for (const [k, v] of Object.entries(p)) {
+    if (k === 'lanesSet') { v.forEach((l, i) => lanes[i] = {...l}); continue; }
+    const el = $(k); if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+  }
+  if (!('over' in p)) $('over').checked = false;
+  if (!('free' in p)) $('free').checked = false;
+  if (!('rem' in p)) $('rem').value = '4.3 km';
+  if (!('angle' in p)) $('angle').value = 0; if (!('nAngle' in p)) $('nAngle').value = 0;
+  labels(); lanesUi(); draw();
+}
+function labels() {
+  $('spdV').textContent = n('spd') + ' km/h';
+  $('angleV').textContent = n('angle') + '°'; $('nAngleV').textContent = n('nAngle') + '°';
+  $('driveMinV').textContent = Math.floor(n('driveMin') / 60) + ':' + String(n('driveMin') % 60).padStart(2, '0');
+  $('distV').textContent = Math.round(n('dist')) + ' m';
+  $('camDistV').textContent = Math.round(n('camDist')) + ' m'; $('secAvgV').textContent = n('secAvg') + ' km/h';
+  $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km';
+  $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';
+}
+document.addEventListener('input', e => { if (e.target.closest('main') && ex) { if (e.target.id === 'nl') lanesUi(); labels(); draw(); } });
+$('presets').addEventListener('click', e => { const k = e.target.dataset.p; if (k) apply(PRESETS[k]); });
+$('lanes').addEventListener('click', e => {
+  const d = e.target.dataset.d, r = e.target.dataset.r;
+  if (d !== undefined) { const l = lanes[+d]; l.b = BITS[(BITS.indexOf(l.b) + 1) % BITS.length]; }
+  else if (r !== undefined) lanes[+r].r ^= 1; else return;
+  lanesUi(); draw();
+});
+$('play').addEventListener('click', () => {
+  playing = !playing; $('play').textContent = playing ? '멈춤' : '주행 재생';
+  if (playing) { if (!on('free') && n('dist') <= 0) $('dist').value = 923; last = 0; requestAnimationFrame(tick); }
+});
+$('songGo').addEventListener('click', () => { setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(30, 1); draw(); });
+const zoomTo = z => {
+  C.style.width = 410 * z + 'px'; C.style.height = z === 1 ? 'auto' : 119 * z + 'px'; C.style.maxWidth = z === 1 ? '100%' : 'none';
+  document.querySelector('.comb').style.maxWidth = z === 1 ? '100%' : 'none'; C.classList.toggle('px', z === 3);
+  document.querySelectorAll('[data-z]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.z === z));
+  $('sizeCap').textContent = z === 1 ? 'HUD 410 × 119 화소를 그대로' : `${z}배 확대(${410 * z} × ${119 * z})`;
+  show(lastImg);
+};
+document.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => zoomTo(+b.dataset.z)));
+document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', () => {
+  $('scene').className = 'scene' + (b.dataset.bg === 'day' ? '' : ' ' + b.dataset.bg);
+  document.querySelectorAll('[data-bg]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  show(lastImg);
+}));
+setInterval(() => { if (ex && !playing) draw(); }, 250);  // the moving car, the song's 5 s, the clock: as the worker's cycle
+(async () => {
+  try {
+    const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
+    ({instance: {exports: ex}} = await WebAssembly.instantiate(bin, {}));
+    $('cap').textContent = '0.2 코드(WebAssembly) 준비됨 — 값을 바꾸면 바로 다시 그립니다.'; zoomTo(1);
+    setStr(5, $('artist').value); setStr(4, $('title').value); ex.set(30, 1);
+    apply(PRESETS['카메라']);
+  } catch (err) { $('cap').textContent = 'WebAssembly를 불러오지 못했습니다: ' + err.message; }
+})();
+}
+</script>
+</body>
+</html>

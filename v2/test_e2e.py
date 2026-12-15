@@ -63,10 +63,14 @@ class WideView(T.EndToEnd):
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
-            'test_no_route_camera_and_road_from_the_hmi_files')
+            'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off')
 
     def setUp(self):
         super().setUp()
+        try:  # the crash-loop count (rgwide.cpp crashCheck) lives in /dev/shmem: every test starts as a fresh boot
+            os.unlink('/dev/shmem/carplaymenu-wvstart')
+        except OSError:
+            pass
         if self._testMethodName not in self.OURS:  # upstream's own tests: with Wide View switched off, 2.0 is as it was
             (self.dir / 'wideview_off').write_text('1\n')
 
@@ -161,6 +165,25 @@ class WideView(T.EndToEnd):
                     (shm / f).unlink()
                 except OSError:
                     pass
+
+    def test_crash_loop_turns_wide_view_off(self):
+        # four Wide View starts in a row, each within 90 s, none a minute long: this start stays off (the plain 2.0 drawing)
+        import time
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-wvstart'
+        f.write_text('wvstart 4 %u\n' % ((int(time.monotonic() * 1000) - 5000) & 0xffffffff))
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        text = self.wait_log(lambda t: 'show_drawing d=1 a=0' in t)
+        self.assertFalse(self.shows(text))
+        self.assertIn('wide view: OFF until the next boot', self.rglog())
 
 
 if __name__ == '__main__':
