@@ -75,6 +75,7 @@ jobs:
           UPSTREAM=$W/nbtevo-carplay-advanced python3 v2/test_guard.py
           python3 v2/test_hmi_rx.py   # 0.2.0-beta.17: the climate and the driving mode from the captured MOST bytes
           python3 v2/test_rpm.py      # 0.2.0-beta.17: the revs from the DME over the diagnostic gateway (a fake one), Sport only
+          sh v2/test_usb20.sh         # 0.2.0-beta.18: USB update and USB logs (mksh, a fake stick and installer)
           python3 v2/test_restart.py  # 0.2.0-beta.16: Restart to apply = app reset, never a hard reboot
           python3 v2/test_layout.py   # 0.2.0-beta.14: nothing under the cluster's speed, scrolling names, the arrival time from field 5
 

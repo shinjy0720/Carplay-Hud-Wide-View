@@ -8,6 +8,11 @@ extern "C" {
 #include "rgwide.h"
 int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 char *getenv(const char *);
+#ifndef WV_SIM
+void *dlopen(const char *, int);
+void *dlsym(void *, const char *);
+int unlink(const char *);
+#endif
 }
 
 typedef unsigned char u8;
@@ -475,13 +480,56 @@ const char *addrLine() {
   return g_addr;
 }
 
+u32 manId(u32 type, const char *road) {  // a maneuver as the iPhone names it: its type and road
+  u32 h = 2166136261u ^ type;
+  for (const char *q = road; *q; q++)
+    h = (h ^ (u8)*q) * 16777619u;
+  return h | 1u;
+}
+// beta.18 (car 12/16 04:04, stopped by a junction): TMAP put "교차로 37 m" back in front of "서초3동 사거리 1.4 km" at every recalculation
+// and took it out again, so the HUD changed between the two every few seconds; the 37 m one grew (37, 42, 47, 52 m: behind the car).
+// When the current maneuver changes to one whose next is the maneuver shown just before, and it is near (under 200 m), that next
+// stays shown until the new one comes closer twice in a row (then it is really ahead).
+struct Hold {
+  u32 shown, lastCur, id, lastM, closer;
+  bool on;
+} g_hold;
+bool holdNext(const rg_view &g, const rg_wide &w) {
+  u32 cur = manId(g.type, g.road), nxt = w.has_next ? manId(w.next_type, w.next_road) : 0;
+  if (cur != g_hold.lastCur) {
+    g_hold.on = false;
+    if (nxt && nxt == g_hold.shown && g.dist < 200u) {
+      g_hold.on = true, g_hold.id = cur, g_hold.lastM = g.dist, g_hold.closer = 0;
+      say("wide view: a maneuver put back in front of the one shown: the shown one stays until it comes closer");
+    }
+    g_hold.lastCur = cur;
+  } else if (g_hold.on) {
+    if (g.dist + 3u < g_hold.lastM) {
+      if (++g_hold.closer >= 2)
+        g_hold.on = false;
+    } else if (g.dist > g_hold.lastM)
+      g_hold.closer = 0;
+    g_hold.lastM = g.dist;
+  }
+  if (g_hold.on && !nxt)
+    g_hold.on = false;
+  g_hold.shown = g_hold.on ? nxt : cur;
+  return g_hold.on;
+}
+
 void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   v.kind = wv::kindOf(g.type, g.angle, g.side);
   if (g.type >= 28 && g.type <= 46)
     v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
   u32 m = g.dist;
   bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
-  v.green = o.blink && turn && m <= 50;  // 2.0: one surface, no blink pair: the last 50 m green (see v2/README.md)
+  // beta.18 (car 12/16: one picture green at 443 m, the new maneuver's first): green only when this same maneuver was already near
+  // (at most 150 m) the cycle before, so a maneuver's first picture is never green
+  static u32 s_gId, s_gM = 0xffffffffu;
+  u32 id = manId(g.type, g.road);
+  bool near = id == s_gId && s_gM <= 150u;
+  s_gId = id, s_gM = m;
+  v.green = o.blink && turn && m <= 50 && near;  // 2.0: one surface, no blink pair: the last 50 m green (see v2/README.md)
   if ((m >= 100 && m < 1000) || v.green)
     m = udiv(m + 5, 10) * 10;
   wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
@@ -659,8 +707,43 @@ extern "C" void rgw_remove(struct chs *c) {
   g_h.key = 0;
 }
 
+// 0.2.0-beta.18: the menu's "USB에서 업데이트" / "로그 USB에 옮기기" (menu20.py usbup) asks here, in mm-ipod (root: it may install and
+// write the stick), as 1.6's HUD worker did (MINI Custom App patch/hud_usb.py): /dev/shmem/carplaymenu-usbreq "USB2 update|logs"; the
+// one that removes it starts /dev/shmem/carplaymenu-usb.sh without mm-ipod's LD_PRELOAD (P_NOWAITO: it outlives mm-ipod)
+void usbWatch(u32 now) {
+#ifndef WV_SIM
+  static u32 s_ms;
+  if (s_ms && now - s_ms < 500u)
+    return;
+  s_ms = now ? now : 1;
+  char b[48];
+  int n = rg_file_read("/dev/shmem/carplaymenu-usbreq", b, sizeof b);
+  if (n < 9 || b[0] != 'U' || b[1] != 'S' || b[2] != 'B' || b[3] != '2' || b[4] != ' ')
+    return;
+  bool logs = b[5] == 'l';
+  if (!logs && !(b[5] == 'u' && b[6] == 'p'))
+    return;
+  if (unlink("/dev/shmem/carplaymenu-usbreq") != 0)
+    return;  // the menu or another took it
+  typedef int (*SpawnLE)(int, const char *, const char *, ...);
+  static SpawnLE sp;
+  if (!sp)
+    sp = (SpawnLE)dlsym(dlopen("libc.so.3", 2), "spawnle");
+  static char *const envp[] = { (char *)"PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot", 0 };
+  int pid = sp ? sp(3 /* P_NOWAITO */, "/bin/ksh", "ksh", "/dev/shmem/carplaymenu-usb.sh", logs ? "logs" : "update", "mm-ipod",
+                    (char *)0, envp)
+               : -1;
+  char m[120];
+  snprintf(m, sizeof m, "wide view: USB %s asked by the menu: usb20.sh started (pid %d)", logs ? "logs" : "update", pid);
+  say(m);
+#else
+  (void)now;
+#endif
+}
+
 extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *g, int have, int route, unsigned now) {
   g_aNow = now;
+  usbWatch(now);  // beta.18
   if (!g_t0)
     g_t0 = now ? now : 1;
   crashCheck(now);
@@ -675,6 +758,21 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     }
   }
   const Opts &o = opts(now);
+  {  // beta.18: one line every 30 s with what came from the HMI (car 12/16: no camera, no rev counter, and nothing said why)
+    static u32 s_ms;
+    if (!s_ms || now - s_ms >= 30000u) {
+      s_ms = now ? now : 1;
+      const HmiGps &hg = hmiGps();
+      sportNow(now);
+      char b[300];
+      snprintf(b, sizeof b,
+               "wide view status: GPS from the HMI %s (seq %u, fix %u, %u km/h), position \"%s\", mode %d rpm %u (seq %u), climate seq %u, "
+               "cameras %d bytes, pictures %u",
+               hg.live ? "live" : "none", hg.seq, hg.fix, hg.kmh, addrLine(), g_drSport, g_drRpm, g_drSeq, g_cl.seq, g_adasDbLen,
+               g_h.count);
+      say(b);
+    }
+  }
   if (!o.on) {  // switched off in the menu: our picture down, the HUD back to the plain 2.0 drawing
     if (g_h.claimed) {
       rgw_remove(c);
@@ -734,16 +832,29 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_remM = 0;
   if (const char *song = songLine(g_w, o.song, now))
     wv::scopy(g_v.song, sizeof g_v.song, song);
-  if (route && have)
-    fillRoute(g_v, *g, g_w, o);
-  else
+  if (route && have) {
+    if (holdNext(*g, g_w)) {  // beta.18: the maneuver before shown on, as the iPhone's next
+      static rg_view h;
+      h = *g;
+      h.type = g_w.next_type, h.side = g_w.next_side, h.angle = g_w.next_angle, h.dist = g_w.next_step, h.nl = 0;
+      wv::scopy(h.road, sizeof h.road, g_w.next_road);
+      rg_wide w2 = g_w;
+      w2.has_next = 0;
+      fillRoute(g_v, h, w2, o);
+    } else
+      fillRoute(g_v, *g, g_w, o);
+  } else {
+    g_hold.lastCur = g_hold.shown = 0, g_hold.on = false;
     fillFree(g_v, g_w, o, now);
+  }
   if (!sportNow(now) && greenNow(now))  // Green mode: the divider green (the menu's rev counter switch does not matter)
     g_v.eco = true;
-  if (sportNow(now) && !(o.tacho && g_drRpm))  // Sport without the revs (beta.17: not on MOST): only the divider red
+  if (sportNow(now) && !o.tacho)  // Sport with the rev counter switched off in the menu: only the divider red
     g_v.sport = true;
-  if (o.tacho && sportNow(now) && g_drRpm) {  // Sport mode: the rev counter under a red divider
+  // Sport mode: the rev counter under a red divider; beta.18 (the user, 12/16): shown also before the DME's revs come (unlit, "--")
+  if (o.tacho && sportNow(now)) {
     g_v.tacho = true;
+    g_v.rpmNone = !g_drRpm;
     g_v.rpm = (g_drRpm + 50u) / 100u;
     if (g_v.rpm > 99)
       g_v.rpm = 99;

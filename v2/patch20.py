@@ -189,7 +189,7 @@ HUD_RX = r'''// ===== Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py): the B
 // /dev/shmem/carplaymenu-pos: "pos1\n" city \n district \n dong \n road ... ".\n" (52/00 27b op c, when one of them changes)
 // /dev/shmem/carplaymenu-gps: "gps1 <seq> <lat e5> <lon e5> <heading deg> <km/h> <fix: 4 = GPS> <ignitions>\n" (52/00 c17, about 1 s)
 const char *const kWvPosFile = "/dev/shmem/carplaymenu-pos", *const kWvGpsFile = "/dev/shmem/carplaymenu-gps";
-u32 g_wvGpsSeq, g_wvIgnOn, g_wvPosN, g_wvGpsN;
+u32 g_wvGpsSeq, g_wvIgnOn, g_wvPosN, g_wvGpsN, g_wvGpsFix, g_wvModeN;  // beta.18: fix, mode messages for the status line
 u8 g_wvIgnWas = 0xff;
 char g_wvPosLast[6 * 65 + 16];
 u32 g_wvPosLastN;
@@ -251,6 +251,7 @@ void wvGpsSeen(const u8 *d, u32 n) {  // [0-3] longitude [4-7] latitude (2^32 = 
   u32 spd = (u32)(d[12] << 8 | d[13]), raw = (u32)(d[14] << 8 | d[15]);
   u32 hdg = (3600u - ((raw * 3600u) >> 16)) % 3600u / 10u;
   u32 fix = (lat == 0 && lon == 0) ? 0 : d[8];  // the first c17 after a boot: "fix 04" at 0, 0 (v1.6.40): no position
+  g_wvGpsFix = fix;  // beta.18: the status line
   int la = (int)(((long long)lat * 36000000LL) >> 32), lo = (int)(((long long)lon * 36000000LL) >> 32);
   char b[120];
   int k = snprintf(b, sizeof b, "gps1 %u %d %d %u %u %u %u\n", ++g_wvGpsSeq, la, lo, hdg, spd * 36u / 1000u, fix, g_wvIgnOn);
@@ -271,9 +272,10 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
   g_wvIgnWas = d[1];
 }
 // 0.2.0-beta.17: the climate and the driving mode, found with the MOST capture (car 12/16, MINI F5x, IHKA FBlock 71):
-//   71/00 222 op c (driver) and 223 (passenger), 11 bytes: [8] fan 3 per step (03 06 09 0c), [9] A/C 0 on / 1 off, [10] the set
-//   temperature in quarter degrees from 12 (0x34 = 25.0: the driver's 25 at the start); AUTO, the seats and the steering wheel are not
-//   on MOST (-1). The driver's message carries the fan and the A/C.
+//   71/00 222 op c (driver) and 223 (passenger), 11 bytes: [8] fan 3 per step (03 06 09 0c), [9] AUTO 1 on / 0 off, [10] the set
+//   temperature in half degrees (beta.18, the user 12/16: the car at 27 showed 25.5, and one press moved us 0.5 against the car's 1:
+//   0x36 = 27); the seats and the steering wheel are not on MOST (-1). The driver's message carries the fan and AUTO. ([9] was read
+//   as the A/C in beta.17: the user saw "A/C off" when AUTO came on, and the other way round.)
 //   05/00 c73 op c, [0]: 03 Mid, 04 Sport, 07 Green (Green not confirmed: the capture started in it or before it).
 // /dev/shmem/carplaymenu-climate "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>" (tenths; seq up when
 // one of them changes) and /dev/shmem/carplaymenu-drive "drv1 <seq> <mode 1 Sport 2 Green 0 Mid -1> <rpm>" (again every 500 ms: mm-ipod
@@ -284,12 +286,12 @@ u32 g_wvClSeq, g_wvClN, g_wvDrSeq, g_wvDrMs, g_wvDrN;
 int g_wvMode = -1;
 volatile u32 g_wvRpm, g_wvRpmMs;  // the revs from the DME (wvRpmThread below), when last read
 void wvRpmStart();
-int wvTemp(u8 v) {  // quarter degrees from 12 -> tenths (25.0 -> 250); 0 and ff: LO / HI as the climate row reads them
+int wvTemp(u8 v) {  // half degrees -> tenths (0x36 -> 270); 0 and ff: LO / HI as the climate row reads them
   if (v == 0)
     return 0;
   if (v == 0xff)
     return 999;
-  return 120 + (int)v * 5 / 2;
+  return (int)v * 5;
 }
 void wvClimSeen(bool passenger, const u8 *d, u32 n) {
   if (n < 11)
@@ -299,7 +301,8 @@ void wvClimSeen(bool passenger, const u8 *d, u32 n) {
     c[i] = g_wvCl[i];
   c[passenger ? 1 : 0] = wvTemp(d[10]);
   if (!passenger) {
-    c[2] = d[9] == 0 ? 1 : d[9] == 1 ? 0 : -1;  // A/C
+    c[2] = -1;                                  // A/C: not on MOST
+    c[3] = d[9] == 1 ? 1 : d[9] == 0 ? 0 : -1;  // AUTO (beta.18)
     c[4] = d[8] <= 0x15 ? (int)d[8] / 3 : -1;   // fan 0..7
   }
   bool same = true;
@@ -315,8 +318,8 @@ void wvClimSeen(bool passenger, const u8 *d, u32 n) {
     wvFileWrite(kWvClimFile, b, (u32)k);
   if (g_log && g_wvClN++ < 40) {
     char m[160];
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: climate (71/00 %s): driver %d passenger %d A/C %d fan %d", passenger ? "223" : "222",
-             c[0], c[1], c[2], c[4]);
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: climate (71/00 %s): driver %d passenger %d AUTO %d fan %d", passenger ? "223" : "222",
+             c[0], c[1], c[3], c[4]);
     g_log(m);
   }
 }
@@ -333,6 +336,7 @@ void wvModeSeen(const u8 *d, u32 n) {
   if (n < 1)
     return;
   int m = d[0] == 4 ? 1 : d[0] == 7 ? 2 : d[0] == 3 ? 0 : -1;
+  g_wvModeN++;
   if (m != g_wvMode && g_log && g_wvDrN++ < 40) {
     char t[100];
     snprintf(t, sizeof t, "CarPlayMenu: HUD: wide view: driving mode (05/00 c73) %02x -> %s", d[0],
@@ -361,12 +365,16 @@ void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive
 // Sport (the only place the rev counter shows), in short turns: the gauges' lease (a UDP port bound on 127.0.0.1:42861) taken first,
 // one TCP connection for at most 400 ms, then both let go, so a running gauge app and this one take turns. Socket calls through dlsym
 // (libsocket.so.3 on QNX 6.5): the plugin links nothing new, so a unit without them only goes without the revs.
+// beta.18 (car 12/16: no rev counter in Sport, the reason not in the log): when 169.254.21.3 does not take the connection, the
+// gateway is looked for as the gauges do (HSFZ identification, UDP 6811 broadcast on 169.254/16, the one answer tagged DIAGADR10);
+// when the DME refuses or does not answer 01 0c three times, the same value is asked as UDS 22 f4 0c (ISO 15031 data identifier
+// F40C = PID 0C), and back again after three more; every 30 s one status line (wvStatusTick) says how far it got.
 #if defined(__arm__)
-enum { WV_SOL_SOCKET = 0xffff, WV_SO_RCVTIMEO = 0x1006, WV_SO_SNDTIMEO = 0x1005, WV_SO_ERROR = 0x1007, WV_O_NONBLOCK = 0x80,
-       WV_F_SETFL = 4, WV_EINPROGRESS = 236 };
+enum { WV_SOL_SOCKET = 0xffff, WV_SO_RCVTIMEO = 0x1006, WV_SO_SNDTIMEO = 0x1005, WV_SO_ERROR = 0x1007, WV_SO_BROADCAST = 0x20,
+       WV_O_NONBLOCK = 0x80, WV_F_SETFL = 4 };
 #else  // the host tests (Linux)
-enum { WV_SOL_SOCKET = 1, WV_SO_RCVTIMEO = 20, WV_SO_SNDTIMEO = 21, WV_SO_ERROR = 4, WV_O_NONBLOCK = 04000, WV_F_SETFL = 4,
-       WV_EINPROGRESS = 115 };
+enum { WV_SOL_SOCKET = 1, WV_SO_RCVTIMEO = 20, WV_SO_SNDTIMEO = 21, WV_SO_ERROR = 4, WV_SO_BROADCAST = 6, WV_O_NONBLOCK = 04000,
+       WV_F_SETFL = 4 };
 #endif
 typedef int (*WvSock)(int, int, int);
 typedef int (*WvConn)(int, const void *, unsigned);
@@ -375,9 +383,9 @@ typedef long (*WvRecv)(int, void *, unsigned long, int);
 typedef int (*WvSso)(int, int, int, const void *, unsigned);
 typedef int (*WvGso)(int, int, int, void *, unsigned *);
 typedef long (*WvSendto)(int, const void *, unsigned long, int, const void *, unsigned);
+typedef long (*WvRecvfrom)(int, void *, unsigned long, int, void *, unsigned *);
 typedef int (*WvFcntl)(int, int, ...);
 typedef int (*WvPoll)(void *, unsigned long, int);
-typedef int *(*WvErrno)(void);
 struct WvNet {
   WvSock sock;
   WvConn conn, bind;
@@ -386,21 +394,28 @@ struct WvNet {
   WvSso sso;
   WvGso gso;
   WvSendto sendto;
+  WvRecvfrom recvfrom;
   WvFcntl fcntl;
   WvPoll poll;
   bool tried, ok;
 };
 WvNet g_wvNet;
 const char *g_wvGateway = "169.254.21.3";
+u32 g_wvGwIp;  // the gateway found by the identification broadcast (0: none)
 u32 g_wvRpmN, g_wvRpmFail;
 bool g_wvRpmThread;
+// for the status line: how far the revs got
+enum { WV_RPM_IDLE, WV_RPM_NOSOCK, WV_RPM_BUSY, WV_RPM_NOGW, WV_RPM_REFUSED, WV_RPM_SILENT, WV_RPM_OK };
+volatile int g_wvRpmState = WV_RPM_IDLE;
+volatile u32 g_wvRpmConnOk, g_wvRpmConnNo, g_wvRpmAns, g_wvRpmNeg, g_wvRpmNrc, g_wvRpmBusy, g_wvRpmAsk;  // g_wvRpmAsk 0: 01 0c, 1: 22 f40c
 bool wvNetLoad() {
   if (g_wvNet.tried)
     return g_wvNet.ok;
   g_wvNet.tried = true;
   static const char *const libs[] = { "libsocket.so.3", "libsocket.so", "libc.so.3", "libc.so.6" };
   WvNet &n = g_wvNet;
-  for (int i = 0; i < 4 && !(n.sock && n.conn && n.bind && n.send && n.recv && n.sso && n.gso && n.sendto && n.fcntl && n.poll); i++) {
+  for (int i = 0; i < 4 && !(n.sock && n.conn && n.bind && n.send && n.recv && n.sso && n.gso && n.sendto && n.recvfrom && n.fcntl && n.poll);
+       i++) {
     void *h = dlopen(libs[i], 2);
     if (!h)
       continue;
@@ -413,11 +428,12 @@ bool wvNetLoad() {
     WV_SYM(sso, WvSso, "setsockopt");
     WV_SYM(gso, WvGso, "getsockopt");
     WV_SYM(sendto, WvSendto, "sendto");
+    WV_SYM(recvfrom, WvRecvfrom, "recvfrom");
     WV_SYM(fcntl, WvFcntl, "fcntl");
     WV_SYM(poll, WvPoll, "poll");
 #undef WV_SYM
   }
-  n.ok = n.sock && n.conn && n.bind && n.send && n.recv && n.sso && n.gso && n.sendto && n.fcntl && n.poll;
+  n.ok = n.sock && n.conn && n.bind && n.send && n.recv && n.sso && n.gso && n.sendto && n.recvfrom && n.fcntl && n.poll;
   if (g_log)
     g_log(n.ok ? "CarPlayMenu: HUD: wide view: the revs: socket calls found (DME over the diagnostic gateway, in Sport)"
                : "CarPlayMenu: HUD: wide view: the revs: no socket calls in the HMI: no rev counter");
@@ -453,6 +469,13 @@ void wvTimeouts(int fd, u32 ms) {
   g_wvNet.sso(fd, WV_SOL_SOCKET, WV_SO_RCVTIMEO, tv, sizeof tv);
   g_wvNet.sso(fd, WV_SOL_SOCKET, WV_SO_SNDTIMEO, tv, sizeof tv);
 }
+bool wvReady(int fd, short ev, int ms) {
+  struct {
+    int fd;
+    short ev, rev;
+  } p = { fd, ev, 0 };
+  return g_wvNet.poll(&p, 1, ms) == 1;
+}
 int wvLease() {  // the gauges' lock: a UDP port on 127.0.0.1; held = another one asks (one byte), as their reserve_gateway
   int fd = g_wvNet.sock(2, 2, 0);
   if (fd < 0)
@@ -467,21 +490,54 @@ int wvLease() {  // the gauges' lock: a UDP port on 127.0.0.1; held = another on
   }
   return fd;
 }
-int wvConnect() {  // non-blocking connect, 1 s at most, then blocking with 300 ms timeouts
+// the gateway by HSFZ identification: 00 00 00 00 00 11 to 169.254.255.255:6811, the one sender on 169.254/16 whose answer
+// (control 0011) carries "DIAGADR10" (head units answer with other tags); two different ones: none (as the gauges' discover_gateway)
+u32 wvDiscover() {
+  int fd = g_wvNet.sock(2, 2, 0);
+  if (fd < 0)
+    return 0;
+  int on = 1;
+  u8 a[16];
+  wvAddr(a, 0xa9feffffu, 6811);
+  static const u8 q[6] = { 0, 0, 0, 0, 0, 0x11 };
+  u32 found = 0;
+  bool two = false;
+  if (g_wvNet.sso(fd, WV_SOL_SOCKET, WV_SO_BROADCAST, &on, sizeof on) == 0 && g_wvNet.fcntl(fd, WV_F_SETFL, WV_O_NONBLOCK) == 0 &&
+      g_wvNet.sendto(fd, q, sizeof q, 0, a, 16) == (long)sizeof q) {
+    u32 until = nowMs() + 600u;
+    while (nowMs() < until && wvReady(fd, 1 /* POLLIN */, 100)) {
+      u8 r[512], from[16];
+      unsigned fl = 16;
+      long k = g_wvNet.recvfrom(fd, r, sizeof r, 0, from, &fl);
+      if (k < 6 || r[4] != 0 || r[5] != 0x11)
+        continue;
+      u32 ip = (u32)from[4] << 24 | (u32)from[5] << 16 | (u32)from[6] << 8 | from[7];
+      if ((ip & 0xffff0000u) != 0xa9fe0000u || (ip & 0xff00u) == 0 || (ip & 0xff00u) == 0xff00u)
+        continue;
+      for (long i = 6; i + 9 <= k; i++)
+        if (r[i] == 'D' && r[i + 1] == 'I' && r[i + 2] == 'A' && r[i + 3] == 'G' && r[i + 4] == 'A' && r[i + 5] == 'D' && r[i + 6] == 'R' &&
+            r[i + 7] == '1' && r[i + 8] == '0' && (i + 9 >= k || r[i + 9] < '0' || r[i + 9] > '9')) {
+          if (found && found != ip)
+            two = true;
+          found = ip;
+          break;
+        }
+    }
+  }
+  close(fd);
+  return two ? 0 : found;
+}
+int wvConnectTo(u32 ip) {  // non-blocking connect, 1 s at most, then blocking with 300 ms timeouts
   int fd = g_wvNet.sock(2, 1, 0);
   if (fd < 0)
     return -1;
   u8 a[16];
-  wvAddr(a, wvIp(g_wvGateway), 6801);
+  wvAddr(a, ip, 6801);
   g_wvNet.fcntl(fd, WV_F_SETFL, WV_O_NONBLOCK);
   if (g_wvNet.conn(fd, a, 16) < 0) {
-    struct {
-      int fd;
-      short ev, rev;
-    } p = { fd, 4 /* POLLOUT */, 0 };
     int err = 1;
     unsigned el = sizeof err;
-    if (g_wvNet.poll(&p, 1, 1000) != 1 || g_wvNet.gso(fd, WV_SOL_SOCKET, WV_SO_ERROR, &err, &el) < 0 || err) {
+    if (!wvReady(fd, 4 /* POLLOUT */, 1000) || g_wvNet.gso(fd, WV_SOL_SOCKET, WV_SO_ERROR, &err, &el) < 0 || err) {
       close(fd);
       return -1;
     }
@@ -489,6 +545,26 @@ int wvConnect() {  // non-blocking connect, 1 s at most, then blocking with 300 
   g_wvNet.fcntl(fd, WV_F_SETFL, 0);
   wvTimeouts(fd, 300);
   return fd;
+}
+u32 g_wvDiscMs;
+int wvConnect() {
+  int fd = wvConnectTo(g_wvGwIp ? g_wvGwIp : wvIp(g_wvGateway));
+  if (fd >= 0 || g_wvGwIp)
+    return fd;
+  if (g_wvDiscMs && nowMs() - g_wvDiscMs < 30000u)
+    return -1;
+  g_wvDiscMs = nowMs() | 1u;
+  u32 ip = wvDiscover();
+  if (g_log) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: %s does not answer; the gateway by identification: %u.%u.%u.%u",
+             g_wvGateway, ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+    g_log(m);
+  }
+  if (!ip)
+    return -1;
+  g_wvGwIp = ip;
+  return wvConnectTo(ip);
 }
 bool wvRecvAll(int fd, u8 *b, u32 n) {
   while (n) {
@@ -499,16 +575,19 @@ bool wvRecvAll(int fd, u8 *b, u32 n) {
   }
   return true;
 }
-// one OBD engine-speed request to the DME: rpm, or -1 (the connection is gone), -2 (a refusal / no answer in time)
+// one engine-speed request to the DME (g_wvRpmAsk: 01 0c, or 22 f4 0c): rpm, or -1 (the connection is gone), -2 (a refusal, its
+// code in g_wvRpmNrc), -3 (no answer in time)
 int wvAskRpm(int fd) {
-  static const u8 rq[10] = { 0, 0, 0, 4, 0, 1, 0xf4, 0x12, 0x01, 0x0c };
-  if (g_wvNet.send(fd, rq, sizeof rq, 0) != (long)sizeof rq)
+  static const u8 rq0[10] = { 0, 0, 0, 4, 0, 1, 0xf4, 0x12, 0x01, 0x0c };
+  static const u8 rq1[11] = { 0, 0, 0, 5, 0, 1, 0xf4, 0x12, 0x22, 0xf4, 0x0c };
+  bool uds = g_wvRpmAsk == 1;
+  if (uds ? g_wvNet.send(fd, rq1, sizeof rq1, 0) != (long)sizeof rq1 : g_wvNet.send(fd, rq0, sizeof rq0, 0) != (long)sizeof rq0)
     return -1;
   u32 until = nowMs() + 400u;
   while (nowMs() < until) {
     u8 h[6], b[64];
     if (!wvRecvAll(fd, h, 6))
-      return -1;
+      return -3;  // the socket's 300 ms ran out (or the gateway closed: the next send says so)
     u32 len = (u32)h[0] << 24 | (u32)h[1] << 16 | (u32)h[2] << 8 | h[3], ctrl = (u32)(h[4] << 8 | h[5]);
     if (len > sizeof b || !wvRecvAll(fd, b, len))
       return -1;
@@ -522,14 +601,18 @@ int wvAskRpm(int fd) {
     if (b[2] == 0x7f) {
       if (len >= 5 && b[4] == 0x78)
         continue;  // pending
+      g_wvRpmNrc = len >= 5 ? b[4] : 0;
       return -2;
     }
-    if (len >= 6 && b[2] == 0x41 && b[3] == 0x0c)
+    if (!uds && len >= 6 && b[2] == 0x41 && b[3] == 0x0c)
       return (int)(((u32)b[4] << 8 | b[5]) >> 2);
+    if (uds && len >= 7 && b[2] == 0x62 && b[3] == 0xf4 && b[4] == 0x0c)
+      return (int)(((u32)b[5] << 8 | b[6]) >> 2);
   }
-  return -2;
+  return -3;
 }
 void *wvRpmThread(void *) {
+  u32 misses = 0;
   for (;;) {
     if (g_wvMode != 1) {
       usleep(300000);
@@ -537,32 +620,55 @@ void *wvRpmThread(void *) {
     }
     int lease = wvLease();
     if (lease < 0) {
+      g_wvRpmBusy++;
+      g_wvRpmState = WV_RPM_BUSY;
       usleep(150000);  // a gauge app holds the gateway: its turn
       continue;
     }
     int fd = wvConnect();
     if (fd < 0) {
       close(lease);
+      g_wvRpmConnNo++;
+      g_wvRpmState = WV_RPM_NOGW;
       if (g_log && g_wvRpmFail++ < 3)
-        g_log("CarPlayMenu: HUD: wide view: the revs: the diagnostic gateway does not answer (169.254.21.3:6801)");
+        g_log("CarPlayMenu: HUD: wide view: the revs: the diagnostic gateway does not answer (6801)");
       usleep(g_wvRpmFail > 5 ? 5000000 : 1000000);
       continue;
     }
+    g_wvRpmConnOk++;
     u32 until = nowMs() + 400u;
     while (g_wvMode == 1 && nowMs() < until) {
       int r = wvAskRpm(fd);
       if (r == -1)
         break;
       if (r >= 0 && r < 12000) {
+        misses = 0;
+        g_wvRpmAns++;
+        g_wvRpmState = WV_RPM_OK;
         g_wvRpm = (u32)r, g_wvRpmMs = nowMs() | 1u;
         wvDriveWrite();
         if (g_log && g_wvRpmN++ == 0) {
           char m[100];
-          snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs from the DME: %d rpm", r);
+          snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs from the DME: %d rpm (%s)", r, g_wvRpmAsk ? "22 f40c" : "01 0c");
           g_log(m);
         }
-      } else if (r == -2 && g_log && g_wvRpmFail++ < 3)
-        g_log("CarPlayMenu: HUD: wide view: the revs: the DME did not answer 01 0c");
+      } else if (r < 0) {
+        if (r == -2)
+          g_wvRpmNeg++;
+        g_wvRpmState = r == -2 ? WV_RPM_REFUSED : WV_RPM_SILENT;
+        if (g_log && g_wvRpmFail++ < 6) {
+          char m[120];
+          snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: the DME %s %s", r == -2 ? "refused" : "did not answer",
+                   g_wvRpmAsk ? "22 f40c" : "01 0c");
+          g_log(m);
+        }
+        if (++misses >= 3) {  // the other way of asking
+          misses = 0;
+          g_wvRpmAsk ^= 1u;
+        }
+        if (r == -3)
+          break;  // a new connection for the next turn
+      }
       usleep(80000);
     }
     close(fd);
@@ -572,12 +678,35 @@ void *wvRpmThread(void *) {
   return 0;
 }
 void wvRpmStart() {
-  if (g_wvRpmThread || !wvNetLoad())
+  if (g_wvRpmThread || !wvNetLoad()) {
+    if (!g_wvNet.ok)
+      g_wvRpmState = WV_RPM_NOSOCK;
     return;
+  }
   g_wvRpmThread = true;
   int t;
   if (pthread_create(&t, 0, wvRpmThread, 0) != 0 && g_log)
     g_log("CarPlayMenu: HUD: wide view: the revs: thread failed");
+}
+// beta.18 (car 12/16: the debug lines had pushed the start-up lines out of the 32 KB log, so nothing said whether the position, GPS,
+// climate, mode and revs came): one line every 30 s with all of it
+u32 g_wvStatMs;
+void wvStatusTick() {
+  u32 now = nowMs();
+  if (g_wvStatMs && now - g_wvStatMs < 30000u)
+    return;
+  g_wvStatMs = now | 1u;
+  if (!g_log)
+    return;
+  static const char *const st[] = { "not asked (no Sport yet)", "no socket calls", "a gauge app holds the gateway", "no gateway",
+                                    "the DME refuses", "the DME does not answer", "ok" };
+  char m[400];
+  snprintf(m, sizeof m,
+           "CarPlayMenu: HUD: wide view status: position %u, GPS %u (fix %u), climate %u, mode %d (%u messages), revs: %s (%s; "
+           "connections %u ok / %u not, answers %u, refusals %u (last %02x), gateway busy %u, last %u rpm)",
+           g_wvPosN, g_wvGpsN, g_wvGpsFix, g_wvClN, g_wvMode, g_wvModeN, st[g_wvRpmState], g_wvRpmAsk ? "22 f40c" : "01 0c",
+           g_wvRpmConnOk, g_wvRpmConnNo, g_wvRpmAns, g_wvRpmNeg, g_wvRpmNrc, g_wvRpmBusy, g_wvRpm);
+  g_log(m);
 }
 // MOST capture (switch most_capture, menu "MOST 기록"): every message that changed, to /dev/shmem/carplaymenu-most.log, to find
 // where the climate (temperatures, A/C, fan, seat and steering wheel heating) comes from. A line: "<ms> <fb>.<inst> <fkt> <op> <len>:
@@ -637,6 +766,21 @@ void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
 void onData(void *, void *is) {'''
 
 HUD = [
+    # 0.2.0-beta.18: the car types of a MINI with a HUD only (cpm.cpp kCars above): "mini_6wb" = the MINI box on the 6WB layout;
+    # no file / "auto" = MINI (this release is for a MINI; the 12/16 log showed "BMW 6WA" after the HMI's data was reset)
+    ("  else if (wordIs(w, \"mini\"))\n    g_car = kCarMini;\n",
+     "  else if (wordIs(w, \"mini_6wb\") || wordIs(w, \"mini6wb\"))\n    g_car = kCarMini, g_mini6wb = true;  // Wide View beta.18\n"
+     "  else if (wordIs(w, \"mini\"))\n    g_car = kCarMini;\n"
+     "  if (g_car == kCarAuto)\n    g_car = kCarMini;  // Wide View beta.18: a MINI release\n"),
+    ("void readCar() {\n", "bool g_mini6wb;  // Wide View beta.18: car type MINI 6WB + HUD\nvoid readCar() {\n"),
+    ("  if (fd < 0 && (g_car == kCar6wa || g_car == kCarMini)) {",
+     "  if (fd < 0 && g_mini6wb) {  // Wide View beta.18\n    use6wb(\"car type MINI 6WB + HUD\");\n    return;\n  }\n"
+     "  if (fd < 0 && (g_car == kCar6wa || g_car == kCarMini)) {"),
+    # beta.18: the debug log's "HUD seen ... fkt c05 op d" lines (the HUD's answers to clusterhud's picture parts, 20+ per picture)
+    # filled the 32 KB log in minutes (car 12/16): left out
+    ("    dbgMsg(src == g_self ? \"echo\" : dst == g_self ? \"in  \" : \"seen\", src, dst, fkt, op, p, len);\n",
+     "    if (!(fkt == 0xC05 && op == kOpResultAck && src != g_self && dst != g_self))  // Wide View beta.18: not the picture answers\n"
+     "      dbgMsg(src == g_self ? \"echo\" : dst == g_self ? \"in  \" : \"seen\", src, dst, fkt, op, p, len);\n"),
     ("void onData(void *, void *is) {", HUD_RX),
     ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
      "    wvCapture(fb, inst, fkt, op, p + 32, an);  // Wide View: the MOST capture (switch most_capture)\n"
@@ -652,10 +796,22 @@ HUD = [
      "      wvModeSeen(p + 32, an);\n"
      "    if (fb == 0x05)\n"
      "      wvDriveTick();\n"
+     "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
 ]
 
 CPM = [
+    # 0.2.0-beta.18 (the user, 12/16): "Car and HUD type" has only a MINI with a HUD, as MINI Custom App had it (menu20.py keeps the
+    # radios of actions 128 and 127): 128 = MINI 6WA (analogue) + HUD (hud_car mini), 127 = MINI 6WB (digital) + HUD (hud_car
+    # mini_6wb, hud.h: the MINI box on the 6WB layout). No file or another word: the first one ticked (this release is for a MINI).
+    ('                               { 127, 132, "6wb_hud", "BMW 6WB cluster + HUD" },',
+     '                               { 127, 132, "mini_6wb", "MINI 6WB + HUD" },  // Wide View beta.18'),
+    ('                               { 128, 133, "mini", "MINI" } };',
+     '                               { 128, 133, "mini", "MINI 6WA + HUD" } };  // Wide View beta.18'),
+    ('  int fd = open(kHudCar, 0);\n  if (fd < 0)\n    return 0;',
+     '  int fd = open(kHudCar, 0);\n  if (fd < 0)\n    return 5;  // Wide View beta.18: MINI 6WA + HUD'),
+    ('    if (!*b && !*a)\n      return k;\n  }\n  return 0;\n}',
+     '    if (!*b && !*a)\n      return k;\n  }\n  return 5;  // Wide View beta.18: "auto" or another word = MINI 6WA + HUD\n}'),
     ("void applyAtStart() {",
      "// Wide View 0.2: the HMI's MOST client is the one that hears the BMW navigation's position and GPS (hud.h wvPosSeen), so it\n"
      "// listens whenever Wide View is on, not only for the volume gestures\n"
@@ -793,6 +949,15 @@ def main():
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))
+    # 0.2.0-beta.18: USB update and USB logs (v2/usb20.sh) as a C string for the menu (menu20.py usbup)
+    sh = open(os.path.join(HERE, 'usb20.sh'), encoding='utf-8').read()
+    lines = []
+    for ln in sh.splitlines(True):
+        e = ln.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
+        lines.append('"%s"' % e)
+    with open(os.path.join(src, 'hudusb20.h'), 'w', encoding='utf-8') as f:
+        f.write('// v2/usb20.sh as a string (v2/patch20.py writes it; change usb20.sh)\n#pragma once\nstatic const char kUsbSh[] =\n' +
+                '\n'.join(lines) + ';\n')
     sys.path.insert(0, HERE)
     import menu20
     menu20.apply(root)  # the car menu: Wide View's rows, everything in Korean
