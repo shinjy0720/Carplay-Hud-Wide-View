@@ -55,7 +55,7 @@ def mid_ids(j):
 
 # the 2.0 menu in Korean (src/texts.py TEXTS); tester-only explanations shortened
 KO = {
-    1: 'CarPlay 고급 설정', 2: 'CarPlay 전체 화면', 105: '턴 화살표', 5: '클러스터·HUD 턴 화살표', 111: '화살표 모양',
+    1: 'CP HUD 고급설정', 2: 'CarPlay 전체 화면', 105: '턴 화살표', 5: '클러스터·HUD 턴 화살표', 111: '화살표 모양',
     19: '턴까지 채우기', 20: '턴 직전 깜빡임', 112: '효과 색', 22: '자동', 23: '회색', 24: '검정',
     18: 'HUD·클러스터 지도 (베타)', 108: '지도 또는 턴 카드 사용', 109: '표시', 34: 'HUD에 지도', 58: '클러스터에 지도',
     60: 'HUD에 길안내', 181: '클러스터에 길안내', 106: '지도 설정', 35: '지도 크기', 36: '보통', 37: 'HUD 전체',
@@ -79,14 +79,14 @@ KO = {
     171: '10 fps', 172: '15 fps', 173: '20 fps', 176: '25 fps', 177: '30 fps', 178: '40 fps', 179: '길안내 중에만 지도',
     180: '아이폰이 경로 안내 중일 때만 지도를 보여 줌. Waze는 안내 정보를 안 보낼 수 있음: 그때는 지도 없음. 바로 적용.',
     55: '모든 호출을 MOST High로', 25: 'HUD 디버그 로그', 56: 'clusterhud 상세 로그', 59: '다이얼 줌 예전 핀치 방식',
-    26: '차량 및 HUD 종류', 28: 'BMW 6WA 클러스터', 29: 'BMW 6WB 클러스터', 30: 'BMW 6WB 클러스터 + HUD', 33: 'BMW 6WB, HUD만',
-    31: 'MINI', 9: 'iDrive 컨트롤러', 3: 'CarPlay에서 다이얼 기울이기', 16: '다이얼 돌려 지도 줌', 57: '줌 방향 반대로',
+    26: '차량 및 HUD 종류', 28: 'BMW 6WA 클러스터', 29: 'BMW 6WB 클러스터', 30: 'MINI 6WB 전자식 계기판 + HUD', 33: 'BMW 6WB, HUD만',
+    31: 'MINI 6WA 아날로그 계기판 + HUD', 9: 'iDrive 컨트롤러', 3: 'CarPlay에서 다이얼 기울이기', 16: '다이얼 돌려 지도 줌', 57: '줌 방향 반대로',
     10: '터치패드', 4: '터치패드 사용', 11: '탭하여 선택', 7: '두 손가락 탭으로 뒤로', 12: '터치패드 감도', 13: '낮음',
     14: '중간', 15: '높음', 32: 'CarPlay 다시 연결', 6: '재시작하여 적용',
     64: 'CarPlay를 창 대신 화면 전체로. 재시작 후 적용.',
     107: '아이폰의 다음 턴을 클러스터와 HUD에 화살표로 보여 주고 모양을 정함.',
     69: 'CarPlay 지도나 아이폰 턴 카드를 HUD 또는 클러스터에 표시.',
-    70: '차의 클러스터와 HUD 종류. 화살표가 안 나오거나 엉뚱한 곳에 나올 때만 바꾸세요.',
+    70: '차의 계기판 종류. 재시작 후 적용.',
     71: 'CarPlay에서 다이얼 기울이기, 다이얼 줌, 터치패드.',
     72: 'CarPlay 연결을 끊고 다시 연결. 몇 초 걸리며 헤드유닛은 계속 동작.',
     73: '바꾼 설정이 모두 적용되도록 헤드유닛 재시작. 약 1분, 정차 중에 하세요.',
@@ -103,8 +103,8 @@ KO = {
     87: 'HUD 지도와 턴 카드를 항상 야간 색으로. HUD에서 검정은 빛나지 않아 도로와 화살표만 보임. 재시작 후 적용.',
     91: '시험과 버그 보고용. 요청이 없으면 그대로 두세요.', 92: '클러스터와 HUD를 스스로 찾음. 대부분 차에 맞음.',
     93: '아날로그 계기 사이 컬러 화면 (옵션 6WA).', 94: '완전 디지털 클러스터 (옵션 6WB), HUD 없음.',
-    95: '완전 디지털 클러스터와 HUD: 화살표가 둘 다에 나옴.', 96: '완전 디지털 클러스터와 HUD: 화살표는 HUD에만.',
-    97: 'MINI 클러스터와 HUD.', 98: 'BMW가 화살표를 그리는 안내 칸에 지도.', 99: 'HUD 전체에 지도. 예전 클러스터 소프트웨어에서만.',
+    95: 'MINI 전자식(디지털) 계기판과 HUD.', 96: '완전 디지털 클러스터와 HUD: 화살표는 HUD에만.',
+    97: 'MINI 아날로그 계기판(가운데 컬러 화면)과 HUD.', 98: 'BMW가 화살표를 그리는 안내 칸에 지도.', 99: 'HUD 전체에 지도. 예전 클러스터 소프트웨어에서만.',
     100: 'MOST 버스로 그림을 보내는 방식. 요청이 없으면 자동.', 101: '작은 호출도 MOST High로 보냄(보통은 타입 0).',
     102: 'HUD 메시지를 로그에 기록 (버그 보고용).', 103: 'clusterhud 서비스 로그를 자세히 (버그 보고용).',
     104: '다이얼 줌을 CarPlay 자체 줌 대신 예전 두 손가락 핀치로.', 65: '아이폰의 다음 턴을 BMW 내비처럼 화살표로.',
@@ -156,6 +156,20 @@ def xml(s):
     # entry, put right after it above, stays)
     s, n = re.subn(r'\n[ \t]*<button action="80" id="83" model="82"[^>]*/>', '', s)
     assert n == 1, 'the map entry: %d' % n
+    # 0.2.0-beta.18 (the user, 12/16): no "Turn arrows >" (action 510) and no "iDrive controller >" (action 40) in the menu
+    for a in ('510', '40'):
+        s, n = re.subn(r'\n[ \t]*<button action="%s" [^>]*/>' % a, '', s)
+        assert n == 1, 'the entry %s: %d' % (a, n)
+    # beta.18: the car types of a MINI with a HUD only, as MINI Custom App had them: MINI 6WA (analogue) + HUD (action 128, hud_car
+    # mini) and MINI 6WB (digital) + HUD (action 127, hud_car mini_6wb; cpm.cpp kCars and hud.h readCar in patch20.py)
+    m = re.search(r'(<hmiState id="121" [^>]*>\s*<components>)(.*?)(\s*</components>)', s, re.S)
+    rb = dict((a, l) for l, a in re.findall(r'(\n[ \t]*<radiobutton action="(\d+)"[^>]*/>)', m.group(2)))
+    assert '128' in rb and '127' in rb, 'car type radios: %r' % list(rb)
+    s = s[:m.start(2)] + rb['128'] + rb['127'] + s[m.end(2):]
+    # beta.18: the entry row in ConnectedDrive (MINI Connected), after "Vehicle Apps" (state 50, focus 7514: MINI Custom App's
+    # patch/menu_location.py, car-tested) instead of the Media list
+    s, n = re.subn(r'(<pluginApp [^>]*)insertStateID="\d+" insertAfterFocusID="\d+"', r'\1insertStateID="50" insertAfterFocusID="7514"', s)
+    assert n == 1, 'pluginApp: %d' % n
     return s
 
 

@@ -227,7 +227,7 @@ class WideView(T.EndToEnd):
         self.wait_log(lambda t: self.shows(t))
         import time
         time.sleep(1.5)
-        self.assertNotIn('climate', self.rglog())  # the state at the start: no row
+        self.assertIsNone(re.search(r'picture \d+ \(route[^)]*climate', self.rglog()))  # the state at the start: no row
         f.write_text('clim1 2 245 230 1 1 3 2 0 1\n')
         self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*climate', r), timeout=8)
 

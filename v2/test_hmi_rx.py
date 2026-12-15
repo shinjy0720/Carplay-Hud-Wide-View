@@ -43,13 +43,13 @@ static void cl1(const u8 *d, u32 n) { wvClimSeen(true, d, n); }
 static void show(const char *f) { char b[128] = {0}; FILE *x = fopen(f, "r"); if (x) { fgets(b, sizeof b, x); fclose(x); } printf("%s", b); }
 int main() {
   wvDriveTick(); show(CLIM);                                    // the baseline
-  feed("00 00 00 00 64 32 03 07 03 00 34", cl0); show(CLIM);    // driver 25.0, A/C on, fan 1
+  feed("00 00 00 00 64 32 03 07 03 00 34", cl0); show(CLIM);    // driver 26 (half degrees, beta.18), AUTO off, fan 1
   feed("00 00 00 00 64 32 03 07 03 00 34", cl0); show(CLIM);    // the same: no new seq
   feed("00 00 06 37 63 32 03 07 03 00 34", cl0); show(CLIM);    // only the ramping bytes: no new seq
-  feed("00 00 14 37 57 32 03 07 03 00 36", cl0); show(CLIM);    // 25.5
-  feed("00 00 ff ff ff ff 03 3f 03 00 2e", cl1); show(CLIM);    // passenger 23.5
-  feed("00 00 2d 37 14 32 03 07 03 01 38", cl0); show(CLIM);    // 26.0, A/C off
-  feed("00 00 2d 37 14 32 03 07 0c 00 38", cl0); show(CLIM);    // A/C on, fan 4
+  feed("00 00 14 37 57 32 03 07 03 00 36", cl0); show(CLIM);    // 27
+  feed("00 00 ff ff ff ff 03 3f 03 00 2e", cl1); show(CLIM);    // passenger 23
+  feed("00 00 2d 37 14 32 03 07 03 01 38", cl0); show(CLIM);    // 28, AUTO on
+  feed("00 00 2d 37 14 32 03 07 0c 00 38", cl0); show(CLIM);    // AUTO off, fan 4
   feed("03 04 01 01", drv); show(DRV);
   feed("04 01 01 01", drv); show(DRV);
   g_now += 300; wvDriveTick(); show(DRV);                       // not yet 500 ms
@@ -76,13 +76,13 @@ class HmiRx(unittest.TestCase):
     def test_climate(self):
         o = self.out
         self.assertEqual(o[0], 'clim1 1 -1 -1 -1 -1 -1 -1 -1 -1')
-        self.assertEqual(o[1], 'clim1 2 250 -1 1 -1 1 -1 -1 -1')
+        self.assertEqual(o[1], 'clim1 2 260 -1 -1 0 1 -1 -1 -1')
         self.assertEqual(o[2], o[1])
         self.assertEqual(o[3], o[1])
-        self.assertEqual(o[4], 'clim1 3 255 -1 1 -1 1 -1 -1 -1')
-        self.assertEqual(o[5], 'clim1 4 255 235 1 -1 1 -1 -1 -1')
-        self.assertEqual(o[6], 'clim1 5 260 235 0 -1 1 -1 -1 -1')
-        self.assertEqual(o[7], 'clim1 6 260 235 1 -1 4 -1 -1 -1')
+        self.assertEqual(o[4], 'clim1 3 270 -1 -1 0 1 -1 -1 -1')
+        self.assertEqual(o[5], 'clim1 4 270 230 -1 0 1 -1 -1 -1')
+        self.assertEqual(o[6], 'clim1 5 280 230 -1 1 1 -1 -1 -1')
+        self.assertEqual(o[7], 'clim1 6 280 230 -1 0 4 -1 -1 -1')
 
     def test_drive(self):
         o = self.out

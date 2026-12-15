@@ -27,3 +27,4 @@ bool adasViewNow(AdasView &v) {
   v = g_simAv.v;
   return true;
 }
+int g_adasDbLen = 0;  // beta.18: the status line (no camera list in the simulator)

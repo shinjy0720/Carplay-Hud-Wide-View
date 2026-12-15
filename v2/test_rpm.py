@@ -52,8 +52,9 @@ def frame(ctrl, body):
 class Gateway(threading.Thread):
     """HSFZ on 127.0.0.1:6801: answers 01 0c for the DME with 2000 rpm after an alive check and a 'pending'."""
 
-    def __init__(self):
+    def __init__(self, obd=True):
         super().__init__(daemon=True)
+        self.obd = obd  # False: the DME refuses 01 0c (7f 01 11) and answers only 22 f4 0c
         self.s = socket.socket()
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.s.bind(('127.0.0.1', 6801))
@@ -97,7 +98,12 @@ class Gateway(threading.Thread):
                     c.sendall(frame(0x12, b''))                            # an alive check
                     c.sendall(frame(1, bytes([0x12, 0xf4, 0x7f, 0x01, 0x78])))   # pending
                     first = False
-                c.sendall(frame(1, bytes([0x12, 0xf4, 0x41, 0x0c, 0x1f, 0x40])))   # 8000 / 4 = 2000 rpm
+                if body[2:4] == bytes([0x22, 0xf4]):
+                    c.sendall(frame(1, bytes([0x12, 0xf4, 0x62, 0xf4, 0x0c, 0x0b, 0xb8])))   # 3000 / 4 = 750 rpm
+                elif not self.obd:
+                    c.sendall(frame(1, bytes([0x12, 0xf4, 0x7f, 0x01, 0x11])))
+                else:
+                    c.sendall(frame(1, bytes([0x12, 0xf4, 0x41, 0x0c, 0x1f, 0x40])))   # 8000 / 4 = 2000 rpm
         except OSError:
             return
 
@@ -129,6 +135,17 @@ class Rpm(unittest.TestCase):
         self.assertTrue(gw.alive_answered)
         self.assertGreater(len(gw.requests), 3)                            # a few a second while in Sport
         self.assertIn('the revs from the DME: 2000 rpm', r.stderr)
+
+    def test_uds_when_the_dme_refuses_obd(self):  # beta.18: 22 f4 0c after three refusals of 01 0c
+        gw = Gateway(obd=False)
+        gw.start()
+        try:
+            r = subprocess.run([self.build()], check=True, capture_output=True, text=True, timeout=30)
+        finally:
+            gw.stop()
+        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 750$')
+        self.assertIn(bytes([0xf4, 0x12, 0x22, 0xf4, 0x0c]), gw.requests)
+        self.assertIn('the revs from the DME: 750 rpm (22 f40c)', r.stderr)
 
     def test_a_gauge_app_holding_the_gateway_is_left_alone(self):
         lease = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

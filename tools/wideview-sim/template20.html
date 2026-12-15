@@ -157,21 +157,19 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>주행 모드 · 회전수</h2>
 <div class="row"><label for="mode">주행 모드</label><select id="mode"><option value="0">Mid</option><option value="1">Sport</option><option value="2">Green</option></select><span></span></div>
 <div class="row"><label for="rpm">회전수</label><input id="rpm" type="range" min="700" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
-<p class="note">Green 모드일 때는 구분선이 초록색이 됩니다. Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). 차에서는 HMI 가 MOST 에서 주행 모드와 회전수를 듣고 <code>/dev/shmem/carplaymenu-drive</code> 에 써야 하는데, 어디서 오는지는 아직 찾는 중입니다(메뉴 'MOST 기록'). '주행 재생'을 누르면 회전수가 오르내립니다.</p>
+<p class="note">Green 모드일 때는 구분선이 초록색이 됩니다. Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). 차에서는 HMI 가 MOST(05/00 c73)에서 주행 모드를 듣고, 회전수는 Sport 일 때만 진단 게이트웨이로 DME 에 물어 <code>/dev/shmem/carplaymenu-drive</code> 에 씁니다. '주행 재생'을 누르면 회전수가 오르내립니다.</p>
 </div>
 
 <div class="card">
 <h2>공조 (바뀔 때 4초)</h2>
-<div class="row"><label for="cl_dT">운전석 온도</label><input id="cl_dT" type="range" min="16" max="28" step="0.5" value="24"><output id="cl_dTV"></output></div>
-<div class="row"><label for="cl_pT">조수석 온도</label><input id="cl_pT" type="range" min="16" max="28" step="0.5" value="23"><output id="cl_pTV"></output></div>
-<div class="row"><label for="cl_ac">A/C</label><input id="cl_ac" type="checkbox" checked><span></span></div>
+<div class="row"><label for="cl_dT">운전석 온도</label><input id="cl_dT" type="range" min="16" max="28" step="1" value="24"><output id="cl_dTV"></output></div>
+<div class="row"><label for="cl_pT">조수석 온도</label><input id="cl_pT" type="range" min="16" max="28" step="1" value="23"><output id="cl_pTV"></output></div>
 <div class="row"><label for="cl_auto">AUTO</label><input id="cl_auto" type="checkbox" checked><span></span></div>
 <div class="row"><label for="cl_fan">바람 세기</label><input id="cl_fan" type="range" min="0" max="7" step="1" value="3"><output id="cl_fanV"></output></div>
 <div class="row"><label for="cl_seatL">운전석 시트 열선</label><input id="cl_seatL" type="range" min="0" max="3" step="1" value="1"><output id="cl_seatLV"></output></div>
 <div class="row"><label for="cl_seatR">조수석 시트 열선</label><input id="cl_seatR" type="range" min="0" max="3" step="1" value="0"><output id="cl_seatRV"></output></div>
-<div class="row"><label for="cl_wheel">핸들 열선</label><input id="cl_wheel" type="checkbox" checked><span></span></div>
 <div class="btns" style="margin-top:8px"><button id="climGo">공조 바뀜</button></div>
-<p class="note">차에서는 HMI 가 MOST 에서 공조 값을 듣고 <code>/dev/shmem/carplaymenu-climate</code> 에 쓰면 4초 동안 아래 줄에 뜹니다. 값이 어디서 오는지는 아직 찾는 중이라(메뉴 'MOST 기록'), 지금은 이 시뮬레이터에서만 볼 수 있습니다. 값을 바꾼 뒤 '공조 바뀜'을 누르세요.</p>
+<p class="note">차에서는 HMI 가 MOST(공조 71/00 222·223)에서 온도(1도 단위)·AUTO·바람 세기를 듣고 <code>/dev/shmem/carplaymenu-climate</code> 에 쓰면 4초 동안 아래 줄에 뜹니다. 바람 세기가 가운데, 그 왼쪽이 운전석·오른쪽이 조수석 시트 열선입니다. 시트 열선은 아직 MOST 에서 못 찾아서 차에서는 안 나오고, 여기서만 자리를 볼 수 있습니다. 값을 바꾼 뒤 '공조 바뀜'을 누르세요.</p>
 </div>
 
 <div class="card">
@@ -253,7 +251,8 @@ function draw() {
   MENU.forEach((m, i) => ex.sw(i < 8 ? i : i + 2, $('m' + i).checked ? 0 : 1));
   ex.drive(n('mode'), n('rpm'));
   ['dT', 'pT', 'ac', 'auto', 'fan', 'seatL', 'seatR', 'wheel'].forEach((id, i) => {
-    const el = $('cl_' + id); ex.setClim(i, el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.round(+el.value * (i < 2 ? 10 : 1)));
+    const el = $('cl_' + id);  // beta.18: no A/C (not on MOST) and no heated wheel (the car has none): -1
+    ex.setClim(i, !el ? -1 : el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.round(+el.value * (i < 2 ? 10 : 1)));
   });
   setStr(0, $('car').value); ex.sw(8, $('car').value ? 1 : 0);
   ex.reset();
