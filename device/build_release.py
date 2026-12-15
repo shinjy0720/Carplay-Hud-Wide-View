@@ -30,7 +30,7 @@ def main():
     wf = yaml.safe_load(open(os.path.join(repo, '.github/workflows/build-hud-release.yml'), encoding='utf-8'))
     env = dict(os.environ)
     env.update(IN_DEBUG_CAPS='false', IN_KOREAN='true', IN_LAYOUT_VALUES='', IN_MINI_MENU='true',
-               IN_UPSTREAM_ZIP='upstream/nbtevo-carplay-advanced-1.6.5.zip', IN_VERSION=version)
+               IN_UPSTREAM_ZIP=os.environ.get('WV_UPSTREAM_ZIP', 'upstream/nbtevo-carplay-advanced-1.6.5.zip'), IN_VERSION=version)
     started = False
     for st in wf['jobs']['build']['steps']:
         name = st.get('name', '')
@@ -57,7 +57,8 @@ def main():
         genv.close()
         env['GITHUB_ENV'] = genv.name
         print('== ' + name, flush=True)
-        r = subprocess.run(['bash', '-e', '-c', st['run']], cwd=repo, env=env)
+        script = st['run'].replace('find work -name build.sh | head -1', 'find work -maxdepth 2 -name build.sh | head -1')  # 2.0: tools/winexe/build.sh too
+        r = subprocess.run(['bash', '-e', '-c', script], cwd=repo, env=env)
         for line in open(genv.name, encoding='utf-8'):
             if '=' in line:
                 k, v = line.rstrip('\n').split('=', 1)

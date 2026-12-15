@@ -1,0 +1,26 @@
+# Wide View 0.2: on st1ng/nbtevo-carplay-advanced 2.0
+
+2.0 changed how the HUD is reached: the **clusterhud service** (`libclusterhud-svc.so`) owns every output to the cluster and the
+HUD, and CarPlay sends it pictures. The MINI patch chain of 1.6.5 (51 patches on its hud.h) does not apply (45 anchors gone), so
+0.2 starts again from 2.0 and keeps only Wide View: the whole HUD as one 248 x 116 picture.
+
+| | 0.1.x (1.6.5) | 0.2.x (2.0) |
+|---|---|---|
+| Where it draws | `hud.h` in mm-ipod, MOST calls of its own (C05, 0x13 / 0x14) | `librghook-chs.so` in mm-ipod renders, **clusterhud** sends |
+| The picture | C05 by hand, frame 0x01 off / 0x10 / 0x13 on | `chs_bitmap(HUD, MAP)`: the service codes C05 and hides the guidance frame while it is up (`FRAMES_EXCL`) |
+| Renderer | `device/wideview.h` | the same file, `WV_CORE_ONLY` (the 1.6 glue left out) |
+
+Files: `rgwide.cpp` / `rgwide.h` (the 2.0 glue), `patch20.py` (rghook.c: arrival time text, next maneuver, the song; rgchs.c: the
+calls; build.sh: the object), `build20.py` (payload), `test_e2e.py` (PC: real rghook.c + worker + clusterhud's host service).
+
+## Phases
+1. **Done (0.2.0):** route picture (turn, distance, street, lanes, arrival time, remaining distance, next turn), the song for 5 s
+   after a change, the no-route picture (car / song panel / Made by, driving time since CarPlay connected), the menu's switch files
+   read every 5 s (`wideview_off`, `hud_eta_off`, `hud_lanes_off`, `hud_song_off`, `hud_offnavi_off`, `hud_blink_off`,
+   `hud_car_move_off`, `wideview_car`). Near the turn the arrow turns green (no blink: one picture surface through the service).
+2. Korean car menu on 2.0's `cpm.cpp` (the rows of 0.1's `device/menu_wide.py`).
+3. Position ("동 · 도로") and the speed cameras / average speed sections: the HMI plugin hears the car's GPS and position on MOST
+   (as 0.1's logs show) and has to hand them to mm-ipod (a file in /dev/shmem).
+4. Album art (off since 0.1.0-beta.7).
+
+The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI-Custom-App-Installer branch `wideview-2`).

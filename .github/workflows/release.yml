@@ -54,14 +54,28 @@ jobs:
         run: python3 -m unittest discover -s tests
 
       - name: Build the payload
-        run: python3 device/build_release.py installer "$VER"
+        shell: bash
+        run: |
+          if [[ "$VER" == 0.1.* ]]; then
+            python3 device/build_release.py installer "$VER"                       # 1.6.5 + the MINI patch chain + hud_wide
+          else
+            python3 v2/build20.py installer/out "$VER" installer/tools/adas/data/cameras.bin   # 2.0 (clusterhud) + v2/patch20.py
+          fi
+
+      - name: Wide View on 2.0, end to end on the PC (clusterhud's host service, MINI HUD family)
+        if: ${{ !startsWith(env.VER, '0.1.') }}
+        run: |
+          W=installer/out/work20
+          UPSTREAM=$W/nbtevo-carplay-advanced CLUSTERHUD_SRC=$W/clusterhud python3 v2/test_e2e.py \
+            WideView.test_route_picture_is_one_bitmap_in_the_junction_view WideView.test_guidance_drawing_left_alone_while_wide_view_holds_the_hud \
+            WideView.test_no_route_picture_and_the_song WideView.test_switched_off_leaves_the_plain_drawing
 
       - name: Notes
         shell: bash
         run: |
           f="release-notes/v${VER}.md"
           if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
-          printf '\n---\n빌드: MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
+          printf '\n---\n빌드: 0.1.x = MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py, 0.2.x = st1ng 2.0 + v2/patch20.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
 
       - name: Publish
         uses: softprops/action-gh-release@v2

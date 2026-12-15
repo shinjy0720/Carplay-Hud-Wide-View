@@ -1,0 +1,451 @@
+// rgwide.cpp — CarPlay HUD Wide View for nbtevo-carplay-advanced 2.0 (librghook-chs.so). See rgwide.h.
+// The renderer is device/wideview.h's namespace wv (WV_CORE_ONLY: none of its 1.6.x MOST glue); this file is the 2.0 glue:
+// rg_view + rg_wide -> wv::View -> 248 x 116 ARGB1555 -> ARGB8888 -> chs_bitmap(HUD, MAP).
+// Freestanding like rgchsdraw.cpp: no division by a variable (udiv below), no static constructors, no libc beyond snprintf.
+extern "C" {
+#include "clusterhud.h"
+#include "rgview.h"
+#include "rgwide.h"
+int snprintf(char *, __SIZE_TYPE__, const char *, ...);
+char *getenv(const char *);
+}
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned u32;
+typedef int s32;
+static u32 udiv(u32 a, u32 b) {  // QNX's libc has no __aeabi_uidiv: shift and subtract
+  u32 q = 0, r = 0;
+  for (int i = 31; i >= 0; i--) {
+    r = (r << 1) | ((a >> i) & 1u);
+    if (r >= b) {
+      r -= b;
+      q |= 1u << i;
+    }
+  }
+  return q;
+}
+
+#define WV_CORE_ONLY
+#define WV_ART 0  // no album art on 2.0 yet (0.1.0-beta.7: off)
+#include "wideview.h"
+
+namespace {
+
+// ---------------------------------------------------------------- the menu's switches (carplaymenu/, every 5 s)
+int cfgRead(const char *name, char *buf, u32 cap) {  // as rgchs.c rgc_cfg_read: $RGHOOK_CFG (tests), then the menu's folder
+  const char *dirs[3] = { getenv("RGHOOK_CFG"), "/var/opt/hmi/data/rw/carplaymenu", "/fs/sda1/opt/hmi/data/ID5/carplaymenu" };
+  char p[192];
+  for (u32 i = 0; i < 3; i++) {
+    if (!dirs[i] || !dirs[i][0])
+      continue;
+    snprintf(p, sizeof p, "%s/%s", dirs[i], name);
+    int n = rg_file_read(p, buf, cap);
+    if (n >= 0)
+      return n;
+  }
+  return -1;
+}
+bool has(const char *name) {
+  char t[8];
+  return cfgRead(name, t, sizeof t) >= 0;
+}
+struct Opts {
+  bool on, eta, lanes, song, addr, blink, move;
+  u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+};
+Opts g_o;
+u32 g_optMs;
+const Opts &opts(u32 now) {
+  if (!g_optMs || now - g_optMs >= 5000u) {
+    g_optMs = now ? now : 1;
+    g_o.on = !has("wideview_off");
+    g_o.eta = !has("hud_eta_off");
+    g_o.lanes = !has("hud_lanes_off");
+    g_o.song = !has("hud_song_off");
+    g_o.addr = !has("hud_offnavi_off");
+    g_o.blink = !has("hud_blink_off");
+    g_o.move = !has("hud_car_move_off");
+    char w[8] = { 0 };
+    int n = cfgRead("wideview_car", w, sizeof w);
+    for (int i = 0; i < n && i < 7; i++)
+      if (w[i] >= 'A' && w[i] <= 'Z')
+        w[i] = (char)(w[i] - 'A' + 'a');
+    static const char *const names[5] = { "f56", "f55", "f57", "f54", "f60" };
+    g_o.car = 0;
+    g_o.mid = w[0] == 'c' && w[1] == 'h' && w[2] == 'g' ? 1 : w[0] == 'n' && w[1] == 'i' && w[2] == 'l' ? 2 : 0;
+    for (u32 i = 0; i < 5; i++)
+      if (n >= 3 && w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2])
+        g_o.car = (u8)(i + 1);
+  }
+  return g_o;
+}
+
+// ---------------------------------------------------------------- the song (as the 1.6 glue: device/wideview.h wideTidy / wideSong)
+bool songFeat(const char *q) {
+  static const char *const keys[] = { "feat", "ft.", "ft ", "with " };
+  while (*q == ' ')
+    q++;
+  for (u32 k = 0; k < 4; k++) {
+    u32 i = 0;
+    while (keys[k][i] && (q[i] | 0x20) == keys[k][i])
+      i++;
+    if (!keys[k][i])
+      return true;
+  }
+  return false;
+}
+void tidy(const char *in, char *o, u32 cap) {  // brackets out, featuring kept as " (feat. ...)"; spaces tidied
+  u32 k = 0;
+  int depth = 0;
+  bool sp = false, keep = false;
+  for (const char *q = in; *q && k + 2 < cap; q++) {
+    char c = *q;
+    if (c == '(' || c == '[') {
+      if (!depth && songFeat(q + 1)) {
+        keep = true;
+        if (k)
+          o[k++] = ' ';
+        o[k++] = '(';
+        sp = false;
+      }
+      depth++;
+      continue;
+    }
+    if ((c == ')' || c == ']') && depth) {
+      if (--depth == 0 && keep) {
+        o[k++] = ')';
+        keep = false;
+      }
+      continue;
+    }
+    if (depth && !keep)
+      continue;
+    if (c == ' ') {
+      sp = k > 0 && o[k - 1] != '(';
+      continue;
+    }
+    if (sp && k + 2 < cap)
+      o[k++] = ' ';
+    sp = false;
+    o[k++] = c;
+  }
+  if (keep && k + 1 < cap)
+    o[k++] = ')';
+  o[k] = 0;
+  if (!k)
+    wv::scopy(o, cap, in);
+}
+struct Song {
+  bool init;
+  u32 seen, until;
+  char line[200];
+};
+Song g_song;
+// "가수 - 제목" for 5 s after the song changes (not for the first song of the session), else 0
+const char *songLine(const rg_wide &w, bool on, u32 now) {
+  Song &s = g_song;
+  if (!s.init || !on) {
+    s.init = true;
+    s.seen = w.song_seq;
+    s.until = 0;
+    return 0;
+  }
+  if (w.song_known && w.song_seq != s.seen) {
+    s.seen = w.song_seq;
+    char tt[128], aa[128];
+    tidy(w.title, tt, sizeof tt);
+    tidy(w.artist, aa, sizeof aa);
+    wv::scopy(s.line, sizeof s.line, aa);
+    if (aa[0] && tt[0])
+      wv::scat(s.line, sizeof s.line, " - ");
+    wv::scat(s.line, sizeof s.line, tt);
+    s.until = now + 5000u;
+    if (!s.until)
+      s.until = 1;
+  }
+  if (!s.until)
+    return 0;
+  if ((int)(now - s.until) >= 0) {
+    s.until = 0;
+    return 0;
+  }
+  return s.line[0] ? s.line : 0;
+}
+
+// "오후 3:07" / "3:07 PM" / "15:07" -> "15:07": the token with the colon, 12-hour words to 24
+void etaClock(const char *s, char *out, u32 cap) {
+  out[0] = 0;
+  const char *c = s;
+  while (*c && *c != ':')
+    c++;
+  if (!*c)
+    return;
+  const char *h = c;
+  while (h > s && h[-1] >= '0' && h[-1] <= '9')
+    h--;
+  if (h == c || c[1] < '0' || c[1] > '9' || c[2] < '0' || c[2] > '9')
+    return;
+  u32 hh = 0;
+  for (const char *q = h; q < c; q++)
+    hh = hh * 10 + (u32)(*q - '0');
+  bool pm = false, am = false;
+  for (const char *q = s; *q; q++) {
+    if ((q[0] == 'P' || q[0] == 'p') && (q[1] == 'M' || q[1] == 'm'))
+      pm = true;
+    if ((q[0] == 'A' || q[0] == 'a') && (q[1] == 'M' || q[1] == 'm'))
+      am = true;
+    if ((u8)q[0] == 0xec && (u8)q[1] == 0x98 && (u8)q[2] == 0xa4 && (u8)q[3] == 0xed && (u8)q[4] == 0x9b && (u8)q[5] == 0x84)
+      pm = true;  // 오후
+    if ((u8)q[0] == 0xec && (u8)q[1] == 0x98 && (u8)q[2] == 0xa4 && (u8)q[3] == 0xec && (u8)q[4] == 0xa0 && (u8)q[5] == 0x84)
+      am = true;  // 오전
+  }
+  if (pm && hh < 12)
+    hh += 12;
+  if (am && hh == 12)
+    hh = 0;
+  char t[8];
+  wv::utoa(t, sizeof t, hh % 100u);
+  wv::scopy(out, cap, t);
+  wv::scat(out, cap, ":");
+  t[0] = c[1], t[1] = c[2], t[2] = 0;
+  wv::scat(out, cap, t);
+}
+
+// ---------------------------------------------------------------- one picture
+wv::View g_v;
+rg_wide g_w;
+u32 g_argb[wv::W * wv::H];
+u32 g_t0;  // the worker's first step: the driving time counts from the CarPlay session
+
+void zero(void *p, u32 n) {
+  for (u32 i = 0; i < n; i++)
+    ((u8 *)p)[i] = 0;
+}
+
+void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
+  v.kind = wv::kindOf(g.type, g.angle, g.side);
+  if (g.type >= 28 && g.type <= 46)
+    v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
+  u32 m = g.dist;
+  bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
+  v.green = o.blink && turn && m <= 50;  // 2.0: one surface, no blink pair: the last 50 m green (see v2/README.md)
+  if ((m >= 100 && m < 1000) || v.green)
+    m = udiv(m + 5, 10) * 10;
+  wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
+  if (v.kind == wv::kArrive)
+    wv::scopy(v.name, sizeof v.name, "\xeb\x8f\x84\xec\xb0\xa9");  // 도착
+  else if (!wv::isDistance(g.road))
+    wv::scopy(v.name, sizeof v.name, g.road);
+  if (o.eta) {
+    etaClock(w.eta_s, v.eta, sizeof v.eta);
+    u32 i = 0;  // "4.3 km": number and unit
+    while (w.rem_s[i] && w.rem_s[i] != ' ' && (w.rem_s[i] < 'a' || w.rem_s[i] > 'z'))
+      i++;
+    wv::scopy(v.remNum, sizeof v.remNum, w.rem_s, i);
+    while (w.rem_s[i] == ' ')
+      i++;
+    wv::scopy(v.remUnit, sizeof v.remUnit, w.rem_s + i);
+  }
+  v.nl = g.nl <= 8 && o.lanes ? g.nl : 0;
+  for (u32 i = 0; i < v.nl; i++) {
+    u32 bits = 0;
+    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
+      int a = g.lanes[i].ang[j];
+      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
+    }
+    if (!bits) {
+      v.nl = 0;
+      break;
+    }
+    v.laneBits[i] = (u8)bits;
+    v.laneRec[i] = g.lanes[i].status >= 1;
+  }
+  if (w.has_next && o.eta) {
+    v.next = true;
+    v.nKind = wv::kindOf(w.next_type, w.next_angle, w.next_side);
+    wv::fmtDist(w.next_step, v.nNum, sizeof v.nNum, &v.nUnit);
+    if (v.nKind == wv::kArrive)
+      wv::scopy(v.nName, sizeof v.nName, "\xeb\x8f\x84\xec\xb0\xa9");
+    else if (!wv::isDistance(w.next_road))
+      wv::scopy(v.nName, sizeof v.nName, w.next_road);
+  }
+}
+
+void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
+  v.free = true;
+  if (o.addr) {  // the row under the divider: the driving time since CarPlay connected (the address: phase 3, see v2/README.md)
+    u32 min = udiv(now - g_t0, 60000u);
+    char m[4];
+    wv::utoa(v.drive, sizeof v.drive, udiv(min, 60u));
+    u32 mm = min - udiv(min, 60u) * 60u;
+    m[0] = ':', m[1] = (char)('0' + udiv(mm, 10u)), m[2] = (char)('0' + mm % 10u), m[3] = 0;
+    wv::scat(v.drive, sizeof v.drive, m);
+  }
+  v.car = o.car;
+  if (o.car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
+    static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
+    u32 span = (u32)(wv::W + wv::maskW(cars[o.car - 1]));
+    u32 t = udiv(now, 2000u) % 150u;
+    v.carMove = true;
+    v.carX = wv::W - (int)udiv(t * span, 149u);
+  }
+  if (!v.car && w.song_known && w.title[0] && (o.mid == 0 || (o.mid == 1 && v.song[0]))) {
+    v.np = true;
+    tidy(w.title, v.npTitle, sizeof v.npTitle);
+    tidy(w.artist, v.npArtist, sizeof v.npArtist);
+    v.song[0] = 0;
+  }
+  v.center = !v.car && !v.np;
+}
+
+u32 fnv(const void *p, u32 n, u32 h) {
+  for (u32 i = 0; i < n; i++)
+    h = (h ^ ((const u8 *)p)[i]) * 16777619u;
+  return h;
+}
+
+// ---------------------------------------------------------------- the service side
+struct Hud {
+  bool claimed, owns, said_no, probed, sent;
+  int claim_res;
+  u32 claim_ms, key, sent_ms, busy_ms, count;
+  bool free_ok;  // CHS_EV_BITMAP_FREE since the last picture (0.5.14): the next one goes out at once
+  u16 w, h;
+};
+Hud g_h;
+
+void say(const char *s) { rg_log_line(s); }
+
+}  // namespace
+
+extern "C" int rgw_on(void) { return !has("wideview_off"); }
+
+extern "C" int rgw_owns_hud(void) { return g_h.owns; }
+
+extern "C" void rgw_event(const struct chs_event *ev) {
+  if (ev->display != CHS_DISPLAY_HUD || ev->area != CHS_AREA_MAP)
+    return;
+  if (ev->type == CHS_EV_BITMAP_FREE)
+    g_h.free_ok = true;
+  if (ev->type == CHS_EV_REFUSED) {
+    char b[96];
+    snprintf(b, sizeof b, "wide view: the service refused %s on the HUD (%d)", ev->app, -(int)ev->detail);
+    say(b);
+    if (ev->app[0] == 'c')  // the claim: not again this session; the HUD's GUIDANCE drawing comes back
+      g_h.claim_res = -(int)ev->detail, g_h.owns = false;
+  }
+  if (ev->type == CHS_EV_RESTARTED)  // the library resent its state; ours goes again
+    g_h.key = 0, g_h.free_ok = true;
+}
+
+extern "C" void rgw_remove(struct chs *c) {
+  if (!g_h.sent)
+    return;
+  struct chs_bitmap bm;
+  zero(&bm, sizeof bm);
+  bm.format = CHS_PIX_ARGB8888;
+  bm.w = wv::W, bm.h = wv::H;
+  bm.pixels = 0;  // NULL removes the picture: the guidance frame comes back
+  chs_bitmap(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, &bm);
+  g_h.sent = false;
+  g_h.key = 0;
+}
+
+extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *g, int have, int route, unsigned now) {
+  if (!g_t0)
+    g_t0 = now ? now : 1;
+  const Opts &o = opts(now);
+  if (!o.on) {  // switched off in the menu: our picture down, the HUD back to the plain 2.0 drawing
+    if (g_h.claimed) {
+      rgw_remove(c);
+      chs_release(c, CHS_DISPLAY_HUD, CHS_AREA_MAP);
+      g_h.claimed = g_h.owns = false;
+      say("wide view: off (switch wideview_off)");
+    }
+    return;
+  }
+  if (!caps)
+    return;
+  const struct chs_display_caps &dc = caps->display[CHS_DISPLAY_HUD];
+  bool can = dc.installed && dc.allowed && (dc.area[CHS_AREA_MAP].installed & CHS_KIND_BITMAP);
+  if (!can) {
+    if (!g_h.said_no) {
+      g_h.said_no = true;
+      char b[160];
+      snprintf(b, sizeof b, "wide view: the HUD takes no picture here (family %s, HUD %s): the plain 2.0 drawing stays", caps->family,
+               !dc.installed ? "not fitted" : !dc.allowed ? "not allowed" : "no MAP bitmap");
+      say(b);
+    }
+    g_h.owns = false;
+    return;
+  }
+  if (!g_h.claimed) {
+    if (g_h.claim_ms && now - g_h.claim_ms < 1000u)
+      return;
+    g_h.claim_ms = now ? now : 1;
+    int n = chs_claim(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, CHS_KIND_BITMAP, 0);
+    if (n == CHS_E_PENDING || n == CHS_E_NOSVC)
+      return;
+    g_h.claimed = true;
+    g_h.claim_res = n;
+    char b[120];
+    snprintf(b, sizeof b, "wide view: HUD MAP claimed: %d (family %s, HUD %u x %u)", n, caps->family, dc.width, dc.height);
+    say(b);
+    if (n != CHS_OK)
+      return;
+    g_h.owns = true;
+    g_h.free_ok = true;
+  }
+  if (!g_h.owns)
+    return;
+
+  // the picture of this cycle, as the 1.6 glue made it (device/wideview.h wideRound / wideFree)
+  zero(&g_v, sizeof g_v);
+  rg_wide_get(&g_w);
+  if (const char *song = songLine(g_w, o.song, now))
+    wv::scopy(g_v.song, sizeof g_v.song, song);
+  if (route && have)
+    fillRoute(g_v, *g, g_w, o);
+  else
+    fillFree(g_v, g_w, o, now);
+  u32 key = fnv(&g_v, sizeof g_v, 2166136261u) | 1u;
+  if (key == g_h.key)
+    return;
+  if (g_h.sent && !g_h.free_ok && now - g_h.sent_ms < 1500u)
+    return;  // the unit still takes the last picture (an older service sends no BITMAP_FREE: 1.5 s then)
+  wv::draw(g_v);
+  for (u32 i = 0; i < (u32)(wv::W * wv::H); i++) {  // ARGB1555 -> ARGB8888 (the service converts back: exact)
+    u32 p = wv::g_px[i], r = (p >> 10) & 31, gg = (p >> 5) & 31, b = p & 31;
+    g_argb[i] = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((gg << 3 | gg >> 2) << 8) | (b << 3 | b >> 2);
+  }
+  struct chs_bitmap bm;
+  zero(&bm, sizeof bm);
+  bm.x = 0, bm.y = 0, bm.w = wv::W, bm.h = wv::H;  // the junction view's own box: never the extended x = -158
+  bm.format = CHS_PIX_ARGB8888;
+  bm.pixels = g_argb;
+  int n = chs_bitmap(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, &bm);
+  if (n == CHS_E_BUSY || n == CHS_E_PENDING)
+    return;  // again next cycle
+  if (n != CHS_OK) {
+    struct chs_limit lim;
+    zero(&lim, sizeof lim);
+    chs_last_limit(c, &lim);
+    char b[120];
+    snprintf(b, sizeof b, "wide view: picture refused: %d (limit %u: %d, asked %d): the plain 2.0 drawing takes the HUD back", n, lim.what,
+             lim.limit, lim.asked);
+    say(b);
+    g_h.owns = false;
+    return;
+  }
+  g_h.key = key;
+  g_h.sent = true;
+  g_h.sent_ms = now ? now : 1;
+  g_h.free_ok = false;
+  if (g_h.count++ < 3 || rg_debug_log()) {
+    char b[160];
+    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s)", g_h.count, route && have ? "route" : "no route",
+             g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "");
+    say(b);
+  }
+}

@@ -17,7 +17,9 @@ namespace wv {
 enum { W = 248, H = 116, kSeg = 438, kHandle = 0x13, kHandle2 = 0x14 };  // the junction view's pair (the blink's other phase in 0x14)
 
 u16 g_px[W * H];
+#ifndef WV_CORE_ONLY  // the C05 coding is the 1.6 glue's (2.0: the clusterhud service codes the picture)
 u8 g_c05[32768];  // a picture is 3-20 KB (0.1.0-beta.8: halved, the library's memory)
+#endif
 
 inline u16 rgb(u32 r, u32 g, u32 b) { return (u16)(0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)); }
 const u16 kBlack = 0x8000;
@@ -734,6 +736,7 @@ unsigned rle16(unsigned w, unsigned h, const unsigned short *px, unsigned char *
 }
 
 }  // namespace wv
+#ifndef WV_CORE_ONLY  // the 1.6.x glue (hud.h): MOST calls, options, ADAS; the 2.0 build (v2/rgwide.cpp) takes the renderer only
 
 // ---- the hooks into hud.h's worker
 char g_wideRoad[96];   // the maneuver's own road / description, kept before composeStreet adds its prefixes (worker)
@@ -1154,3 +1157,4 @@ bool wideRound(const Guide &g) {
   wideSongFill(v);
   return wideSend(v, true, g.type, g.dist);
 }
+#endif  // WV_CORE_ONLY

@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Wide View on 2.0, end to end on the PC: the patched rghook.c (route messages and the song in), rgchs.c's worker, v2/rgwide.cpp and
+the clusterhud client library, against clusterhud's own host service with its null back end in the MINI F5x HUD family. The service's
+log shows what would go to the HUD: our picture as show_bitmap in the HUD's MAP area (d=1 a=2), 248 x 116 at 0,0.
+
+    UPSTREAM=<patched 2.0 tree> CLUSTERHUD_SRC=<clusterhud checkout> python3 v2/test_e2e.py
+
+It reuses the upstream test's harness and message builders (tests/test_rgchs.py of the patched tree).
+"""
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+UP = Path(os.environ.get('UPSTREAM', '/tmp/b20')).resolve()
+spec = importlib.util.spec_from_file_location('test_rgchs', UP / 'tests' / 'test_rgchs.py')
+T = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(T)
+
+# the upstream harness, plus the song: "msg 5001 <hex>" goes to on_np (rghook.c's NowPlayingUpdate reader)
+HARNESS = T.E2E_HARNESS.replace('      on_rg(mid, b, n);', '      if (mid == 0x5001) on_np(b, n); else on_rg(mid, b, n);')
+HARNESS = HARNESS.replace('int main(void) {', '#ifndef __APPLE__\nint spawnle(int m, const char *p, const char *a, ...) { return -1; }  /* QNX only (the watcher: off here) */\n#endif\nint main(void) {', 1)
+assert HARNESS != T.E2E_HARNESS
+# the session's route file claimed as init() does on the unit (the upstream harness sets inited = 1 and skips it: no worker on Linux)
+HARNESS = HARNESS.replace('r_close = close; r_unlink = unlink; inited = 1;', 'r_close = close; r_unlink = unlink; inited = 1; { extern int rename(const char *, const char *); r_rename = rename; } rg_clear();', 1)
+assert 'rg_clear();\n' in HARNESS or 'rg_clear();' in HARNESS
+
+
+def np_msg(title, artist):
+    attrs = T.tlv(1, title.encode() + b'\0') + T.tlv(12, artist.encode() + b'\0')
+    return T.tlv(0, attrs)
+
+
+SHOW = re.compile(r'show_bitmap d=1 a=2 x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+)')
+
+
+class WideView(T.EndToEnd):
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import tempfile
+        cls.tmp = tempfile.TemporaryDirectory(prefix='wv20-e2e-')
+        d = Path(cls.tmp.name)
+        svc = os.environ.get('CLUSTERHUD_SVC')
+        if not svc:
+            out = d / 'svc-out'
+            subprocess.run(['make', '-C', str(T.CHS), 'OUT=%s' % out, '%s/clusterhud-svc' % out], check=True, capture_output=True)
+            svc = str(out / 'clusterhud-svc')
+        shutil.copy(svc, d / 'clusterhud-svc')
+        cls.svc = d / 'clusterhud-svc'
+        T.cc(T.CFLAGS + ['-c', '-o', str(d / 'chs.o'), str(T.ROOT / 'src/rgchs.c')])
+        (d / 'h.c').write_text(HARNESS)
+        T.cc(['-w', '-DRGHOOK_CHS', '-I', str(T.ROOT / 'src'), '-c', '-o', str(d / 'h.o'), str(d / 'h.c')])
+        wide = d / 'rgwide.o'
+        subprocess.run(['clang++', '-std=c++11', '-w', '-fno-exceptions', '-fno-rtti', '-DRGHOOK_CHS', '-I', str(T.ROOT / 'src'),
+                        '-I', str(T.CHS / 'include'), '-c', '-o', str(wide), str(T.ROOT / 'src/rgwide.cpp')], check=True)
+        T.cc(T.CFLAGS + ['-o', str(d / 'h'), str(d / 'h.o'), str(d / 'chs.o'), T.draw_obj(d), str(wide)] + T.client_sources()
+             + ['-lpthread'])
+        cls.exe = d / 'h'
+
+    OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
+            'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing')
+
+    def setUp(self):
+        super().setUp()
+        if self._testMethodName not in self.OURS:  # upstream's own tests: with Wide View switched off, 2.0 is as it was
+            (self.dir / 'wideview_off').write_text('1\n')
+
+    def shows(self, text):
+        return [tuple(int(x) for x in m) for m in SHOW.findall(text)]
+
+    def test_route_picture_is_one_bitmap_in_the_junction_view(self):
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5202, T.maneuver(1, 2, 'Ring Road', 90, 300))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m', rem=4300))
+        text = self.wait_log(lambda t: self.shows(t))
+        self.assertEqual(self.shows(text)[0], (0, 0, 248, 116))            # the junction view's own box, never x = -158
+        rg = self.rglog()
+        self.assertIn('wide view: HUD MAP claimed: 0', rg)
+        self.assertIn('wide view: picture 1 (route', rg)
+        n = len(self.shows(text))
+        self.msg(0x5201, T.update(idx=0, metres=300, text='300 m'))     # another distance: another picture
+        self.wait_log(lambda t: len(self.shows(t)) > n)
+
+    def test_guidance_drawing_left_alone_while_wide_view_holds_the_hud(self):
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_log(lambda t: self.shows(t))
+        self.send('sleep 1500')
+        self.msg(0x5201, T.update(idx=0, metres=350, text='350 m'))
+        self.send('sleep 1500')
+        text = self.log.read_text()
+        after = text.split('show_bitmap d=1 a=2', 1)[1]
+        self.assertNotIn('show_drawing d=1 a=0', after)                    # no HUD GUIDANCE drawing after ours went up
+
+    def test_no_route_picture_and_the_song(self):
+        self.start_service()
+        self.start_client()
+        self.msg(0x5001, np_msg('First Song', 'Somebody'))                 # the session's first song: not announced
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))        # a route message starts the worker (as rgc_kick)
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_log(lambda t: self.shows(t))
+        self.msg(0x5201, T.update(state=0, idx=0, metres=0, text=''))     # the route ends: after the 8 s gap, the no-route picture
+        self.wait_rglog(lambda r: 'picture 3 (no route' in r or 'picture 2 (no route' in r, timeout=14)
+        self.msg(0x5001, np_msg('Next Song (feat. Guest) [Live]', 'Band'))
+        self.wait_rglog(lambda r: 'song changed: "Next Song (feat. Guest) [Live]"' in r)
+
+    def test_switched_off_leaves_the_plain_drawing(self):
+        (self.dir / 'wideview_off').write_text('1\n')
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        text = self.wait_log(lambda t: 'show_drawing d=1 a=0' in t)
+        self.assertFalse(self.shows(text))
+
+
+if __name__ == '__main__':
+    unittest.main(argv=[sys.argv[0]] + sys.argv[1:], verbosity=2)
