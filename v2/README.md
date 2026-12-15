@@ -11,7 +11,9 @@ HUD, and CarPlay sends it pictures. The MINI patch chain of 1.6.5 (51 patches on
 | Renderer | `device/wideview.h` | the same file, `WV_CORE_ONLY` (the 1.6 glue left out) |
 
 Files: `rgwide.cpp` / `rgwide.h` (the 2.0 glue), `patch20.py` (rghook.c: arrival time text, next maneuver, the song; rgchs.c: the
-calls; build.sh: the object), `build20.py` (payload), `test_e2e.py` (PC: real rghook.c + worker + clusterhud's host service).
+calls; build.sh: the object; hud.h / cpm.cpp: the HMI side), `hud_rx.inc` (the HMI's MOST listener: position, GPS, climate, driving
+mode, the DME's revs, the 30 s status line), `menu20.py` + `menu20_cpm.inc` (the car menu and its handlers), `usb20.sh` (USB update
+and USB logs), `build20.py` (payload), `test_e2e.py` (PC: real rghook.c + worker + clusterhud's host service).
 
 ## Phases
 1. **Done (0.2.0):** route picture (turn, distance, street, lanes, arrival time, remaining distance, next turn), the song for 5 s
@@ -31,3 +33,7 @@ calls; build.sh: the object), `build20.py` (payload), `test_e2e.py` (PC: real rg
 4. Album art (off since 0.1.0-beta.7).
 
 The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI-Custom-App-Installer branch `wideview-2`).
+5. **Done (0.2.0-beta.17..19):** climate (71/00 222 / 223: temperatures in half degrees, AUTO, fan) and driving mode (05/00 C73) from
+   MOST; Sport's rev counter from the DME over the diagnostic gateway (HSFZ 6801, OBD 01 0C / UDS 22 F40C, under ID6 Apps' gauge
+   lease); the menu renamed CP HUD 고급설정 and moved to ConnectedDrive; MINI car types only; USB update / logs; a maneuver TMAP puts
+   back in front of the shown one is held until it comes closer; the no-route car in each model's paints (`device/wvcars.h`).

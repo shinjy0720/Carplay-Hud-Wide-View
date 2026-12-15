@@ -80,6 +80,13 @@ void mask(int id, int x, int y, u16 c) {
   blitBits(kWvData + m.off, m.w, m.h, x + m.bx, y + m.by, c);
 }
 int maskW(int id) { return id >= 0 && id < kWvMaskN ? kWvMasks[id].w : 0; }
+// the no-route car (v.car 1..5 f56 f55 f57 f54 f60): the line art (a mask), or beta.19's picture in a paint (1..)
+int carMask(int car) {
+  static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
+  return car >= 1 && car <= 5 ? cars[car - 1] : -1;
+}
+bool carPainted(int car, int paint) { return car >= 1 && car <= 5 && paint >= 1 && paint <= kWvCarPics[car - 1].n; }
+int carW(int car, int paint) { return carPainted(car, paint) ? kWvCarPics[car - 1].w : maskW(carMask(car)); }
 // beta.19: a colour car (wvcars.h): paint pixels in the paint's colour times their shade, the rest a grey level; clipped at the edges
 void carPic(const WvCarPic &c, int k, int x, int y) {
   const u8 *pc = c.rgb + 3 * k;
@@ -907,13 +914,12 @@ void drawFree(const View &v) {
     u32 sz = fitSong(v.npTitle, W - 4 - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
     text(font(false, sz), 62, v.npArtist[0] ? 77 : 66, t, white);
   }
-  if (v.car >= 1 && v.car <= 5 && v.carPaint && v.carPaint <= kWvCarPics[v.car - 1].n) {  // beta.19: in its paint
-    const WvCarPic &c = kWvCarPics[v.car - 1];
-    carPic(c, v.carPaint - 1, v.carMove ? v.carX : (W - c.w) >> 1, 87 - c.h);
-  } else if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
-    static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
-    int id = cars[v.car - 1];
-    mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
+  if (v.car >= 1 && v.car <= 5) {  // the car, centred (or driving across), its wheels on the divider; clipped at the edges
+    int x = v.carMove ? v.carX : (W - carW(v.car, v.carPaint)) >> 1;
+    if (carPainted(v.car, v.carPaint))  // beta.19: in its paint
+      carPic(kWvCarPics[v.car - 1], v.carPaint - 1, x, 87 - kWvCarPics[v.car - 1].h);
+    else
+      mask(carMask(v.car), x, 87 - kWvMasks[carMask(v.car)].h, white);
   }
   rect(0, 87, W - 1, 88, v.tacho || v.sport ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
@@ -1322,8 +1328,7 @@ bool wideFree() {
     u8 car = o.car;
     v.car = car;
     if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
-      static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
-      u32 span = (u32)(wv::W + wv::maskW(cars[car - 1]));  // the whole way, both edges included
+      u32 span = (u32)(wv::W + wv::maskW(wv::carMask(car)));  // the whole way, both edges included
       u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
       v.carMove = true;
       v.carX = wv::W - (int)(t * span / 149u);
