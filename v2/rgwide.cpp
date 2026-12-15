@@ -809,10 +809,12 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (!sportNow(now) && greenNow(now))  // Green mode: the divider green (the menu's rev counter switch does not matter)
     g_v.eco = true;
-  if (sportNow(now) && !(o.tacho && g_drRpm))  // Sport without the revs (beta.17: not on MOST): only the divider red
+  if (sportNow(now) && !o.tacho)  // Sport with the rev counter switched off in the menu: only the divider red
     g_v.sport = true;
-  if (o.tacho && sportNow(now) && g_drRpm) {  // Sport mode: the rev counter under a red divider
+  // Sport mode: the rev counter under a red divider; beta.18 (the user, 12/16): shown also before the DME's revs come (unlit, "--")
+  if (o.tacho && sportNow(now)) {
     g_v.tacho = true;
+    g_v.rpmNone = !g_drRpm;
     g_v.rpm = (g_drRpm + 50u) / 100u;
     if (g_v.rpm > 99)
       g_v.rpm = 99;

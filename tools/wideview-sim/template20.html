@@ -156,7 +156,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="card">
 <h2>주행 모드 · 회전수</h2>
 <div class="row"><label for="mode">주행 모드</label><select id="mode"><option value="0">Mid</option><option value="1">Sport</option><option value="2">Green</option></select><span></span></div>
-<div class="row"><label for="rpm">회전수</label><input id="rpm" type="range" min="700" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
+<div class="row"><label for="rpm">회전수 (0 = DME 응답 없음)</label><input id="rpm" type="range" min="0" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
 <p class="note">Green 모드일 때는 구분선이 초록색이 됩니다. Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). 차에서는 HMI 가 MOST(05/00 c73)에서 주행 모드를 듣고, 회전수는 Sport 일 때만 진단 게이트웨이로 DME 에 물어 <code>/dev/shmem/carplaymenu-drive</code> 에 씁니다. '주행 재생'을 누르면 회전수가 오르내립니다.</p>
 </div>
 

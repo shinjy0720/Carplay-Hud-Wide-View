@@ -438,6 +438,7 @@ struct View {
   // Sport mode (0.2.0-beta.5): the row under the divider is the rev counter, the divider red
   bool tacho;
   u32 rpm;  // in 100s (the picture changes per 100 rpm at most)
+  bool rpmNone;  // beta.18: Sport, the revs not known (the DME has not answered): the bar unlit, "--" for the number
   bool eco;  // Green mode (0.2.0-beta.12): the divider green
   bool sport;  // Sport mode without the revs (0.2.0-beta.17: they are not on MOST): the divider red, the row as it is
   // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
@@ -727,7 +728,9 @@ void tachoRow(const View &v) {
   }
   char n[12];
   u32 r = v.rpm * 100u;
-  if (r >= 1000) {
+  if (v.rpmNone)
+    scopy(n, sizeof n, "--");
+  else if (r >= 1000) {
     utoa(n, sizeof n, r / 1000u);
     char t[5] = { ',', (char)('0' + r / 100u % 10u), '0', '0', 0 };
     scat(n, sizeof n, t);
