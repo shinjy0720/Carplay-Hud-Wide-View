@@ -1,0 +1,562 @@
+{
+ "f56": {
+  "w": 103,
+  "h": 44,
+  "paints": [
+   {
+    "file": "chili_red",
+    "ko": "칠리 레드",
+    "code": "851",
+    "rgb": [
+     226,
+     23,
+     31
+    ]
+   },
+   {
+    "file": "british_racing_green",
+    "ko": "브리티시 레이싱 그린",
+    "code": "C3B",
+    "rgb": [
+     36,
+     103,
+     63
+    ]
+   },
+   {
+    "file": "pepper_white",
+    "ko": "페퍼 화이트",
+    "code": "850",
+    "rgb": [
+     255,
+     255,
+     250
+    ]
+   },
+   {
+    "file": "volcanic_orange",
+    "ko": "볼캐닉 오렌지",
+    "code": "B70",
+    "rgb": [
+     255,
+     186,
+     26
+    ]
+   },
+   {
+    "file": "electric_blue",
+    "ko": "일렉트릭 블루",
+    "code": "B86",
+    "rgb": [
+     72,
+     197,
+     254
+    ]
+   },
+   {
+    "file": "moonwalk_grey",
+    "ko": "문워크 그레이",
+    "code": "B71",
+    "rgb": [
+     148,
+     156,
+     159
+    ]
+   },
+   {
+    "file": "thunder_grey",
+    "ko": "썬더 그레이",
+    "code": "B58",
+    "rgb": [
+     75,
+     80,
+     90
+    ]
+   },
+   {
+    "file": "white_silver",
+    "ko": "화이트 실버",
+    "code": "A62",
+    "rgb": [
+     241,
+     247,
+     250
+    ]
+   },
+   {
+    "file": "solaris_orange",
+    "ko": "솔라리스 오렌지",
+    "code": "C29",
+    "rgb": [
+     254,
+     89,
+     36
+    ]
+   },
+   {
+    "file": "emerald_grey",
+    "ko": "에메랄드 그레이",
+    "code": "C1C",
+    "rgb": [
+     148,
+     146,
+     126
+    ]
+   },
+   {
+    "file": "rebel_green",
+    "ko": "레벨 그린",
+    "code": "C19",
+    "rgb": [
+     24,
+     50,
+     35
+    ]
+   },
+   {
+    "file": "rooftop_grey",
+    "ko": "루프탑 그레이",
+    "code": "B47",
+    "rgb": [
+     191,
+     180,
+     167
+    ]
+   },
+   {
+    "file": "zesty_yellow",
+    "ko": "제스티 옐로우",
+    "code": "C5H",
+    "rgb": [
+     255,
+     255,
+     92
+    ]
+   },
+   {
+    "file": "island_blue",
+    "ko": "아일랜드 블루",
+    "code": "C2M",
+    "rgb": [
+     29,
+     122,
+     172
+    ]
+   },
+   {
+    "file": "nanuq_white",
+    "ko": "나눅 화이트",
+    "code": "C6A",
+    "rgb": [
+     255,
+     255,
+     255
+    ]
+   }
+  ]
+ },
+ "f55": {
+  "w": 104,
+  "h": 43,
+  "paints": [
+   {
+    "file": "chili_red",
+    "ko": "칠리 레드",
+    "code": "851",
+    "rgb": [
+     228,
+     31,
+     38
+    ]
+   },
+   {
+    "file": "british_racing_green",
+    "ko": "브리티시 레이싱 그린",
+    "code": "C3B",
+    "rgb": [
+     37,
+     92,
+     58
+    ]
+   },
+   {
+    "file": "pepper_white",
+    "ko": "페퍼 화이트",
+    "code": "850",
+    "rgb": [
+     255,
+     255,
+     245
+    ]
+   },
+   {
+    "file": "moonwalk_grey",
+    "ko": "문워크 그레이",
+    "code": "B71",
+    "rgb": [
+     145,
+     150,
+     155
+    ]
+   },
+   {
+    "file": "electric_blue",
+    "ko": "일렉트릭 블루",
+    "code": "B86",
+    "rgb": [
+     69,
+     187,
+     244
+    ]
+   },
+   {
+    "file": "melting_silver",
+    "ko": "멜팅 실버",
+    "code": "C2K",
+    "rgb": [
+     216,
+     214,
+     205
+    ]
+   },
+   {
+    "file": "thunder_grey",
+    "ko": "썬더 그레이",
+    "code": "B58",
+    "rgb": [
+     75,
+     78,
+     86
+    ]
+   },
+   {
+    "file": "rooftop_grey",
+    "ko": "루프탑 그레이",
+    "code": "B47",
+    "rgb": [
+     180,
+     171,
+     161
+    ]
+   },
+   {
+    "file": "nanuq_white",
+    "ko": "나눅 화이트",
+    "code": "C6A",
+    "rgb": [
+     251,
+     255,
+     255
+    ]
+   }
+  ]
+ },
+ "f57": {
+  "w": 104,
+  "h": 42,
+  "paints": [
+   {
+    "file": "caribbean_aqua",
+    "ko": "캐리비안 아쿠아",
+    "code": "C2E",
+    "rgb": [
+     42,
+     192,
+     197
+    ]
+   },
+   {
+    "file": "zesty_yellow",
+    "ko": "제스티 옐로우",
+    "code": "C5H",
+    "rgb": [
+     255,
+     255,
+     100
+    ]
+   },
+   {
+    "file": "deep_laguna",
+    "ko": "딥 라구나",
+    "code": "C4P",
+    "rgb": [
+     15,
+     96,
+     121
+    ]
+   },
+   {
+    "file": "chili_red",
+    "ko": "칠리 레드",
+    "code": "851",
+    "rgb": [
+     235,
+     26,
+     34
+    ]
+   },
+   {
+    "file": "british_racing_green",
+    "ko": "브리티시 레이싱 그린",
+    "code": "C3B",
+    "rgb": [
+     34,
+     95,
+     60
+    ]
+   },
+   {
+    "file": "pepper_white",
+    "ko": "페퍼 화이트",
+    "code": "850",
+    "rgb": [
+     255,
+     255,
+     245
+    ]
+   },
+   {
+    "file": "moonwalk_grey",
+    "ko": "문워크 그레이",
+    "code": "B71",
+    "rgb": [
+     143,
+     148,
+     149
+    ]
+   },
+   {
+    "file": "island_blue",
+    "ko": "아일랜드 블루",
+    "code": "C2M",
+    "rgb": [
+     25,
+     111,
+     167
+    ]
+   },
+   {
+    "file": "white_silver",
+    "ko": "화이트 실버",
+    "code": "A62",
+    "rgb": [
+     242,
+     246,
+     245
+    ]
+   }
+  ]
+ },
+ "f54": {
+  "w": 100,
+  "h": 37,
+  "paints": [
+   {
+    "file": "pure_burgundy",
+    "ko": "퓨어 버건디",
+    "code": "C2C",
+    "rgb": [
+     84,
+     20,
+     30
+    ]
+   },
+   {
+    "file": "indian_summer_red",
+    "ko": "인디언 서머 레드",
+    "code": "C3X",
+    "rgb": [
+     211,
+     91,
+     84
+    ]
+   },
+   {
+    "file": "digital_blue",
+    "ko": "디지털 블루",
+    "code": "C2A",
+    "rgb": [
+     105,
+     157,
+     197
+    ]
+   },
+   {
+    "file": "melting_silver",
+    "ko": "멜팅 실버",
+    "code": "C2K",
+    "rgb": [
+     181,
+     178,
+     168
+    ]
+   },
+   {
+    "file": "chili_red",
+    "ko": "칠리 레드",
+    "code": "851",
+    "rgb": [
+     227,
+     25,
+     32
+    ]
+   },
+   {
+    "file": "british_racing_green",
+    "ko": "브리티시 레이싱 그린",
+    "code": "C3B",
+    "rgb": [
+     37,
+     91,
+     57
+    ]
+   },
+   {
+    "file": "pepper_white",
+    "ko": "페퍼 화이트",
+    "code": "850",
+    "rgb": [
+     255,
+     255,
+     242
+    ]
+   },
+   {
+    "file": "moonwalk_grey",
+    "ko": "문워크 그레이",
+    "code": "B71",
+    "rgb": [
+     146,
+     149,
+     149
+    ]
+   },
+   {
+    "file": "thunder_grey",
+    "ko": "썬더 그레이",
+    "code": "B58",
+    "rgb": [
+     72,
+     73,
+     84
+    ]
+   },
+   {
+    "file": "white_silver",
+    "ko": "화이트 실버",
+    "code": "A62",
+    "rgb": [
+     237,
+     243,
+     243
+    ]
+   }
+  ]
+ },
+ "f60": {
+  "w": 97,
+  "h": 39,
+  "paints": [
+   {
+    "file": "chestnut",
+    "ko": "체스트넛",
+    "code": "C2D",
+    "rgb": [
+     149,
+     78,
+     41
+    ]
+   },
+   {
+    "file": "sage_green",
+    "ko": "세이지 그린",
+    "code": "C4L",
+    "rgb": [
+     113,
+     147,
+     140
+    ]
+   },
+   {
+    "file": "light_white",
+    "ko": "라이트 화이트",
+    "code": "B15",
+    "rgb": [
+     255,
+     255,
+     255
+    ]
+   },
+   {
+    "file": "island_blue",
+    "ko": "아일랜드 블루",
+    "code": "C2M",
+    "rgb": [
+     27,
+     109,
+     163
+    ]
+   },
+   {
+    "file": "momentum_grey",
+    "ko": "모멘텀 그레이",
+    "code": "C5J",
+    "rgb": [
+     169,
+     190,
+     199
+    ]
+   },
+   {
+    "file": "chili_red",
+    "ko": "칠리 레드",
+    "code": "851",
+    "rgb": [
+     226,
+     25,
+     32
+    ]
+   },
+   {
+    "file": "thunder_grey",
+    "ko": "썬더 그레이",
+    "code": "B58",
+    "rgb": [
+     70,
+     72,
+     84
+    ]
+   },
+   {
+    "file": "moonwalk_grey",
+    "ko": "문워크 그레이",
+    "code": "B71",
+    "rgb": [
+     142,
+     148,
+     151
+    ]
+   },
+   {
+    "file": "melting_silver",
+    "ko": "멜팅 실버",
+    "code": "C2K",
+    "rgb": [
+     189,
+     185,
+     176
+    ]
+   },
+   {
+    "file": "rebel_green",
+    "ko": "레벨 그린",
+    "code": "C19",
+    "rgb": [
+     26,
+     50,
+     37
+    ]
+   }
+  ]
+ }
+}

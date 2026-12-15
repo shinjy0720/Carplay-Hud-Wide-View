@@ -30,7 +30,8 @@ src = os.path.join(tmp, 'src')
 os.makedirs(src)
 for f in (os.path.join(ROOT, 'v2', 'rgwide.cpp'), os.path.join(ROOT, 'v2', 'rgwide.h'), os.path.join(HERE, 'sim20', 'rgadas.h'),
           os.path.join(up, 'src', 'rgview.h'), os.path.join(chs, 'include', 'clusterhud.h'), os.path.join(HERE, 'wv20_wasm.cpp'),
-          os.path.join(ROOT, 'device', 'wideview.h'), os.path.join(ROOT, 'device', 'wideview_assets.h')):
+          os.path.join(ROOT, 'device', 'wideview.h'), os.path.join(ROOT, 'device', 'wideview_assets.h'),
+          os.path.join(ROOT, 'device', 'wvcars.h')):
     shutil.copy(f, src)
 wasm = os.path.join(tmp, 'wv20.wasm')
 subprocess.run(['clang++', '--target=wasm32', '-O2', '-std=c++14', '-nostdlib', '-ffreestanding', '-fno-exceptions', '-fno-rtti',
@@ -38,6 +39,10 @@ subprocess.run(['clang++', '--target=wasm32', '-O2', '-std=c++14', '-nostdlib', 
                 '-o', wasm, os.path.join(src, 'wv20_wasm.cpp')], check=True)
 b64 = base64.b64encode(open(wasm, 'rb').read()).decode()
 page = open(os.path.join(HERE, 'template20.html'), encoding='utf-8').read().replace('__WASM_B64__', b64)
+import json  # noqa: E402  (beta.19: the paints of each model for the page's colour list)
+paints = json.load(open(os.path.join(ROOT, 'device', 'art', 'cars_color', 'colors.json'), encoding='utf-8'))
+page = page.replace('__PAINTS_JSON__', json.dumps({m: [[p['ko'], p['code'], p['rgb']] for p in v['paints']] for m, v in paints.items()},
+                                                  ensure_ascii=False))
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 open(out, 'w', encoding='utf-8').write(page)
 print('%s: %d KB (wasm %d KB)' % (os.path.relpath(out), len(page) // 1024, os.path.getsize(wasm) // 1024))

@@ -11,6 +11,7 @@
 // then 204 0x01 off, 0x10 on, 0x13 on, 20E 0x14 -> 0x13 (the junction view shown); at the end 0x13 off, 0x10 off, 0x01 on.
 // Layout rules: renderer/hudrender.py and docs/RULES.md of the Wide View repository (the PC reference of this file).
 #include "wideview_assets.h"
+#include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
 
 namespace wv {
 
@@ -79,6 +80,26 @@ void mask(int id, int x, int y, u16 c) {
   blitBits(kWvData + m.off, m.w, m.h, x + m.bx, y + m.by, c);
 }
 int maskW(int id) { return id >= 0 && id < kWvMaskN ? kWvMasks[id].w : 0; }
+// beta.19: a colour car (wvcars.h): paint pixels in the paint's colour times their shade, the rest a grey level; clipped at the edges
+void carPic(const WvCarPic &c, int k, int x, int y) {
+  const u8 *pc = c.rgb + 3 * k;
+  for (int j = 0; j < c.h; j++) {
+    int py = y + j;
+    if (py < 0 || py >= H)
+      continue;
+    for (int i = 0; i < c.w; i++) {
+      int px = x + i;
+      u32 v = c.px[j * c.w + i];
+      if (px < 0 || px >= W || !v)
+        continue;
+      if (v >= 128) {
+        u32 sh = v - 128;  // 0..127
+        g_px[py * W + px] = rgb((pc[0] * sh) >> 7, (pc[1] * sh) >> 7, (pc[2] * sh) >> 7);
+      } else
+        g_px[py * W + px] = rgb(v * 2, v * 2, v * 2);
+    }
+  }
+}
 
 // ---- text
 const WvFont *font(bool num, u32 size) {
@@ -431,6 +452,7 @@ struct View {
   bool carMove;     // no route: the car drives right to left (carX), else it stands in the middle
   int carX;
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
+  u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
   // the climate (0.2.0-beta.4), for 4 s after it changed: in place of the row under the divider (before the song). Each part is
   // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
   bool clim;
@@ -885,7 +907,10 @@ void drawFree(const View &v) {
     u32 sz = fitSong(v.npTitle, W - 4 - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
     text(font(false, sz), 62, v.npArtist[0] ? 77 : 66, t, white);
   }
-  if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
+  if (v.car >= 1 && v.car <= 5 && v.carPaint && v.carPaint <= kWvCarPics[v.car - 1].n) {  // beta.19: in its paint
+    const WvCarPic &c = kWvCarPics[v.car - 1];
+    carPic(c, v.carPaint - 1, v.carMove ? v.carX : (W - c.w) >> 1, 87 - c.h);
+  } else if (v.car >= 1 && v.car <= 5) {  // the car, centred, its wheels on the divider
     static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
     int id = cars[v.car - 1];
     mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
