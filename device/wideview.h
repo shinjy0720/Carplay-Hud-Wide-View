@@ -534,12 +534,12 @@ void draw(const View &v) {
     dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
   }
   rect(0, 87, W - 1, 88, v.tacho ? cRed() : white);
-  if (v.clim) {
+  if (v.clim) {  // the order under the divider: a climate change (4 s), a song change (5 s), Sport's rev counter, the next turn
     climateRow(v);
-  } else if (v.tacho) {
-    tachoRow(v);
   } else if (v.song[0]) {
     songRow(v);
+  } else if (v.tacho) {
+    tachoRow(v);
   } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10): it reads as "later", the white above as "now"
     const u16 grey = rgb(170, 175, 182);
     mask(exitRoad(v.nKind, 2), 6, 92, rgb(80, 83, 88));
@@ -796,12 +796,12 @@ void drawFree(const View &v) {
     climateRow(v);
     return;
   }
-  if (v.tacho) {  // Sport mode: the rev counter
-    tachoRow(v);
+  if (v.song[0]) {  // a new song: its row for 5 s (also in Sport mode)
+    songRow(v);
     return;
   }
-  if (v.song[0]) {  // a new song: its row for 5 s
-    songRow(v);
+  if (v.tacho) {  // Sport mode: the rev counter
+    tachoRow(v);
     return;
   }
   int right = 244;
