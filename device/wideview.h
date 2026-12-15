@@ -540,15 +540,16 @@ void draw(const View &v) {
     tachoRow(v);
   } else if (v.song[0]) {
     songRow(v);
-  } else if (v.next) {
-    mask(exitRoad(v.nKind, 2), 6, 92, cRoad());
-    mask(smallMask(v.nKind), 6, 92, white);
-    int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, white);
+  } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10): it reads as "later", the white above as "now"
+    const u16 grey = rgb(170, 175, 182);
+    mask(exitRoad(v.nKind, 2), 6, 92, rgb(80, 83, 88));
+    mask(smallMask(v.nKind), 6, 92, grey);
+    int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, grey);
     if (v.nName[0]) {
       static const u32 sizes[] = { 18, 16, 14 };
       char t[180];
       u32 s = fitName(v.nName, 246 - (end + 7), sizes, 3, 14, t, sizeof t);
-      text(font(false, s), end + 7, 111, t, white);
+      text(font(false, s), end + 7, 111, t, grey);
     }
   } else {
     mask(smallMask(kArrive), 6, 92, white);
