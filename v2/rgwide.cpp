@@ -107,6 +107,7 @@ void crashStable(u32 now, u32 t0) {
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho;
   u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+  int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
 Opts g_o;
 u32 g_optMs;
@@ -122,6 +123,19 @@ const Opts &opts(u32 now) {
     g_o.move = !has("hud_car_move_off");
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
+    char z[12] = { 0 };
+    int zn = cfgRead("hud_tz", z, sizeof z - 1);
+    g_o.tz = 540;
+    if (zn > 0) {
+      int k = 0, sg = 1, v = 0;
+      while (k < zn && (z[k] == ' ' || z[k] == '+' || z[k] == '-'))
+        sg = z[k++] == '-' ? -1 : sg;
+      bool any = false;
+      for (; k < zn && z[k] >= '0' && z[k] <= '9' && v < 10000; k++)
+        v = v * 10 + (z[k] - '0'), any = true;
+      if (any && v <= 840)
+        g_o.tz = sg * v;
+    }
     char w[8] = { 0 };
     int n = cfgRead("wideview_car", w, sizeof w);
     for (int i = 0; i < n && i < 7; i++)
@@ -341,6 +355,20 @@ void etaClock(const char *s, char *out, u32 cap) {
   wv::scat(out, cap, t);
 }
 
+// the arrival time from 0x5201 field 5 (Unix seconds) and the time zone: "HH:MM" (no division by a variable)
+void etaFromUnix(u32 eta, int tz, char *out, u32 cap) {
+  out[0] = 0;
+  if (eta < 946684800u)  // before 2000: not sent
+    return;
+  u32 t = eta + 86400u + (u32)(tz * 60);  // tz >= -14 h: a day added keeps it positive (the day itself does not matter)
+  u32 d = t % 86400u, hh = d / 3600u, mm = d % 3600u / 60u;
+  char a[4];
+  wv::utoa(a, sizeof a, hh);
+  wv::scopy(out, cap, a);
+  char b[4] = { ':', (char)('0' + mm / 10u), (char)('0' + mm % 10u), 0 };
+  wv::scat(out, cap, b);
+}
+
 // ---------------------------------------------------------------- one picture
 wv::View g_v;
 rg_wide g_w;
@@ -353,7 +381,8 @@ void zero(void *p, u32 n) {
 }
 
 // "4.3 km" / "850 m" / "12 km" -> metres (the iPhone's remaining distance, for the camera query's "beyond the destination")
-u32 remMetres(const char *s) {
+// (a Korean iPhone sends "5.7" alone: units = field 9, 0 km 1 mi 2 m 3 yd 4 ft; car 12/16, it read 5 m and hid the cameras)
+u32 remMetres(const char *s, u32 units) {
   u32 a = 0, f = 0, fd = 0;
   const char *q = s;
   while (*q == ' ')
@@ -371,6 +400,10 @@ u32 remMetres(const char *s) {
   if (q[0] == 'k' || q[0] == 'K')
     return a * 1000u + f * 100u;
   if (q[0] == 'm' && (q[1] == 'i' || q[1] == 'I'))
+    return a * 1609u + f * 161u;
+  if (!*q && units == 0)
+    return a * 1000u + f * 100u;
+  if (!*q && units == 1)
     return a * 1609u + f * 161u;
   return a;
 }
@@ -457,6 +490,8 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
     wv::scopy(v.name, sizeof v.name, g.road);
   if (o.eta) {
     etaClock(w.eta_s, v.eta, sizeof v.eta);
+    if (!v.eta[0])  // a Korean iPhone: field 6 is a number, not the text (car 12/16: 도착시간 blank)
+      etaFromUnix(w.eta, o.tz, v.eta, sizeof v.eta);
     u32 i = 0;  // "4.3 km": number and unit
     while (w.rem_s[i] && w.rem_s[i] != ' ' && (w.rem_s[i] < 'a' || w.rem_s[i] > 'z'))
       i++;
@@ -464,6 +499,11 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
     while (w.rem_s[i] == ' ')
       i++;
     wv::scopy(v.remUnit, sizeof v.remUnit, w.rem_s + i);
+    if (v.remNum[0] && !v.remUnit[0]) {  // "5.7" alone (car 12/16): the unit from field 9
+      static const char *const units[5] = { "km", "mi", "m", "yd", "ft" };
+      if (w.rem_units < 5)
+        wv::scopy(v.remUnit, sizeof v.remUnit, units[w.rem_units]);
+    }
   }
   v.nl = g.nl <= 8 && o.lanes ? g.nl : 0;
   for (u32 i = 0; i < v.nl; i++) {
@@ -524,6 +564,31 @@ u32 fnv(const void *p, u32 n, u32 h) {
   for (u32 i = 0; i < n; i++)
     h = (h ^ ((const u8 *)p)[i]) * 16777619u;
   return h;
+}
+
+// a name too long for its box scrolls (0.2.0-beta.14, the user: "…" should move instead): 2 s at its start, then 6 px every 400 ms
+// (one picture per step: the HUD takes a picture in 200-400 ms), 1.5 s at its end, and again; a new name starts at its start
+struct Scroll {
+  u32 key, t0;
+};
+Scroll g_scTop, g_scNext;
+int scrollAt(Scroll &s, const char *name, int over, u32 now) {
+  if (over <= 0) {
+    s.key = 0;
+    return 0;
+  }
+  u32 n = 0;
+  while (name[n])
+    n++;
+  u32 k = fnv(name, n, 2166136261u) | 1u;
+  if (k != s.key)
+    s.key = k, s.t0 = now;
+  u32 steps = udiv((u32)over + 5u, 6u), cycle = 2000u + steps * 400u + 1500u, t = now - s.t0;
+  t -= udiv(t, cycle) * cycle;
+  if (t < 2000u)
+    return 0;
+  u32 st = udiv(t - 2000u, 400u);
+  return st >= steps ? over : (int)(st * 6u);
 }
 
 // ---------------------------------------------------------------- the service side
@@ -636,7 +701,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   zero(&g_v, sizeof g_v);
   rg_wide_get(&g_w);
   if (route && have) {  // for the camera query: no camera past the destination
-    g_remM = remMetres(g_w.rem_s);
+    g_remM = remMetres(g_w.rem_s, g_w.rem_units);
     g_remMs = now;
   } else
     g_remM = 0;
@@ -659,6 +724,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
     g_v.climFan = g_cl.v[4], g_v.climSeatL = g_cl.v[5], g_v.climSeatR = g_cl.v[6], g_v.climWheel = g_cl.v[7];
   }
+  g_v.nameScroll = scrollAt(g_scTop, g_v.name, wv::nameOver(g_v), now);
+  g_v.nNameScroll = scrollAt(g_scNext, g_v.nName, wv::nNameOver(g_v), now);
   u32 key = fnv(&g_v, sizeof g_v, 2166136261u) | 1u;
   if (key == g_h.key)
     return;

@@ -53,6 +53,8 @@ void rect(int x0, int y0, int x1, int y1, u16 c) {  // inclusive
       g_px[y * W + x] = c;
 }
 // a 2-bit mask (rows packed 4 pixels a byte, high bits first) at x, y in colour c
+// a name that scrolls is drawn only inside its box (0.2.0-beta.14): blitBits leaves x outside [g_clipL, g_clipR) alone
+int g_clipL = 0, g_clipR = W;
 void blitBits(const u8 *bits, int w, int h, int x, int y, u16 c) {
   int rowBytes = (w + 3) >> 2;
   for (int j = 0; j < h; j++) {
@@ -62,7 +64,7 @@ void blitBits(const u8 *bits, int w, int h, int x, int y, u16 c) {
     const u8 *row = bits + j * rowBytes;
     for (int i = 0; i < w; i++) {
       int px = x + i;
-      if (px < 0 || px >= W)
+      if (px < g_clipL || px >= g_clipR)
         continue;
       u32 a = (row[i >> 2] >> (6 - 2 * (i & 3))) & 3;
       if (a)
@@ -293,8 +295,13 @@ u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
     }
   return fitCut(s, font(false, 12), 12, maxw, out, cap);
 }
-// a name: the largest size that fits (sizes high to low) down to fullMin, then the first direction, then '…'
-u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap) {
+// a name: the largest size that fits (sizes high to low) down to fullMin, then the first direction, then '…'.
+// over != 0 (0.2.0-beta.14, the user: "…" should scroll instead): where it would be cut, the whole name at scrollSz, *over = how
+// much wider than maxw it is (the caller scrolls it); else *over = 0
+u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap, int *over = 0,
+            u32 scrollSz = 14) {
+  if (over)
+    *over = 0;
   for (u32 i = 0; i < ns; i++)
     if (sizes[i] >= fullMin && textW(font(false, sizes[i]), name) <= maxw) {
       scopy(out, cap, name);
@@ -307,6 +314,11 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
       scopy(out, cap, first);
       return sizes[i];
     }
+  if (over) {
+    scopy(out, cap, name);
+    *over = textW(font(false, scrollSz), name) - maxw;
+    return scrollSz;
+  }
   return fitCut(first, font(false, sizes[ns - 1]), sizes[ns - 1], maxw, out, cap);
 }
 
@@ -427,6 +439,9 @@ struct View {
   bool tacho;
   u32 rpm;  // in 100s (the picture changes per 100 rpm at most)
   bool eco;  // Green mode (0.2.0-beta.12): the divider green
+  // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
+  // nameOver / nNameOver below); 0 = its start
+  int nameScroll, nNameScroll;
 };
 
 void songRow(const View &v);
@@ -442,6 +457,73 @@ void ringNumber(const View &v, int cx, int cy) {
   const WvFont *f = font(true, v.rbExit >= 10 ? 11 : 15);
   text(f, cx, cy + (v.rbExit >= 10 ? 4 : 6), t, v.green ? cGreen() : cWhite(), 1);
 }
+// The cluster's own speed ("0 km/h") sits over the picture's left edge in the row under the divider: the next turn's arrow was under
+// "km/h" (car 12/16), and the user wants the picture to start after it. kRowX: that row's start; kTopX: the big arrow's (the
+// camera layout keeps x 4: its left part is above the speed). kEtaCx: the arrival time / remaining distance column's centre.
+enum { kTopX = 30, kRowX = 30, kEtaCx = 222 };
+struct Box {
+  int x, y, w;
+};
+int etaColLeft(const View &v) {
+  int w = maskW(kWv_L_ETA), r = maskW(kWv_L_REM);
+  if (r > w)
+    w = r;
+  int e = textW(font(true, 14), v.eta), d = distW(v.remNum, v.remUnit, 14, 10);
+  if (e > w)
+    w = e;
+  if (d > w)
+    w = d;
+  return kEtaCx - ((w + 1) >> 1);
+}
+bool camLayout(const View &v) { return v.cam || v.sec || v.nl >= 5; }
+// the current turn's name: draw() and rgwide.cpp's scrolling use the same box
+Box topNameBox(const View &v) {
+  const bool lanes = v.nl > 0;
+  Box b;
+  if (camLayout(v)) {
+    int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
+    b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
+  } else {
+    b.x = kTopX + 52, b.y = lanes ? 78 : 72;
+    b.w = (lanes || !(v.eta[0] || v.remNum[0]) ? 246 : etaColLeft(v) - 6) - b.x;
+  }
+  return b;
+}
+Box nextNameBox(const View &v) {
+  Box b;
+  b.x = kRowX + 26 + distW(v.nNum, v.nUnit, 14, 10) + 7, b.y = 111, b.w = 246 - b.x;
+  return b;
+}
+const u32 kTopSizes[4] = { 18, 16, 14, 12 }, kNextSizes[3] = { 18, 16, 14 };
+// how much wider than its box the name is at the scrolling size (0: it fits, no scrolling)
+int overOf(const char *name, const Box &b, const u32 *sizes, u32 ns) {
+  if (!name[0] || b.w <= 8)
+    return 0;
+  char t[180];
+  int over;
+  fitName(name, b.w, sizes, ns, 14, t, sizeof t, &over);
+  return over > 0 ? over : 0;
+}
+int nameOver(const View &v) { return v.free ? 0 : overOf(v.name, topNameBox(v), kTopSizes, 4); }
+bool nextRowShown(const View &v) { return !v.free && !v.clim && !v.song[0] && !v.tacho && v.next; }
+int nNameOver(const View &v) { return nextRowShown(v) ? overOf(v.nName, nextNameBox(v), kNextSizes, 3) : 0; }
+// a name in its box: whole if it fits, else at the scrolling size, moved left by scroll and clipped to the box
+void nameIn(const char *name, const Box &b, const u32 *sizes, u32 ns, int scroll, u16 c) {
+  if (!name[0] || b.w <= 8)
+    return;
+  char t[180];
+  int over;
+  u32 sz = fitName(name, b.w, sizes, ns, 14, t, sizeof t, &over);
+  if (over <= 0) {
+    text(font(false, sz), b.x, b.y, t, c);
+    return;
+  }
+  int sc = scroll < 0 ? 0 : scroll > over ? over : scroll;
+  g_clipL = b.x, g_clipR = b.x + b.w;
+  text(font(false, sz), b.x - sc, b.y, t, c);
+  g_clipL = 0, g_clipR = W;
+}
+
 void draw(const View &v) {
   if (v.free) {
     drawFree(v);
@@ -450,13 +532,12 @@ void draw(const View &v) {
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
-  int nameX, nameY, nameW;
-  if (v.cam || v.sec || v.nl >= 5) {  // the smaller arrow, the distance under it (with a camera, a section or 5 lanes and more)
+  if (camLayout(v)) {  // the smaller arrow, the distance under it (with a camera, a section or 5 lanes and more)
     mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 44 x 52 picture (hudrender.ring_centre)
       ringNumber(v, 4 + kWvRbCamX[v.kind - kRound], 4 + kWvRbCamY);
-    int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
+    dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
       if (!v.camOver)
@@ -491,25 +572,14 @@ void draw(const View &v) {
       text(t10, e, 55, v.secUnit, white);
       mask(kWv_L_SECREM, 154 - w - 3 - maskW(kWv_L_SECREM), 55, white);
     }
-    nameX = end + 6;
-    nameY = 81;
-    nameW = (lanes ? 246 : 154) - nameX;
   } else {
-    mask(exitRoad(v.kind, 0), 4, 8, cRoad());
-    mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
+    mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
+    mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)
-      ringNumber(v, 4 + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
-    dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
-    nameX = 60;
-    nameY = lanes ? 78 : 72;
-    nameW = lanes ? 186 : 94;
+      ringNumber(v, kTopX + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
+    dist(kTopX + 52, 40, v.dNum, v.dUnit, 26, 15, white);
   }
-  if (v.name[0] && nameW > 8) {
-    static const u32 sizes[] = { 18, 16, 14, 12 };
-    char t[180];
-    u32 s = fitName(v.name, nameW, sizes, 4, 14, t, sizeof t);
-    text(font(false, s), nameX, nameY, t, white);
-  }
+  nameIn(v.name, topNameBox(v), kTopSizes, 4, v.nameScroll, white);
   if (lanes) {
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
     static const int lwF[9] = { 0, 0, 0, 0, 0, 38, 31, 27, 23 };  // no camera, 5 lanes and more: from x 56 (gen_assets LANE_FREE_X0)
@@ -526,15 +596,15 @@ void draw(const View &v) {
         for (int y = 8; y < 46; y += 6)
           rect(x + w, y, x + w, y + 2, white);
     }
-  } else if (v.eta[0] || v.remNum[0]) {
-    const int cx = 202;
-    mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
-    text(font(true, 14), cx, 34, v.eta, white, 1);
-    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 52, white);
+  } else if (v.eta[0] || v.remNum[0]) {  // 0.2.0-beta.14: right of the name, 4 px higher (the user: "too low")
+    const int cx = kEtaCx;
+    mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 14, white);
+    text(font(true, 14), cx, 30, v.eta, white, 1);
+    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 47, white);
     int w = distW(v.remNum, v.remUnit, 14, 10);
-    dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
+    dist(cx - (w >> 1), 63, v.remNum, v.remUnit, 14, 10, white);
   }
-  rect(0, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
+  rect(kTopX, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
   if (v.clim) {  // the order under the divider: a climate change (4 s), a song change (5 s), Sport's rev counter, the next turn
     climateRow(v);
   } else if (v.song[0]) {
@@ -543,18 +613,13 @@ void draw(const View &v) {
     tachoRow(v);
   } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10): it reads as "later", the white above as "now"
     const u16 grey = rgb(170, 175, 182);
-    mask(exitRoad(v.nKind, 2), 6, 92, rgb(80, 83, 88));
-    mask(smallMask(v.nKind), 6, 92, grey);
-    int end = dist(32, 111, v.nNum, v.nUnit, 14, 10, grey);
-    if (v.nName[0]) {
-      static const u32 sizes[] = { 18, 16, 14 };
-      char t[180];
-      u32 s = fitName(v.nName, 246 - (end + 7), sizes, 3, 14, t, sizeof t);
-      text(font(false, s), end + 7, 111, t, grey);
-    }
+    mask(exitRoad(v.nKind, 2), kRowX, 92, rgb(80, 83, 88));
+    mask(smallMask(v.nKind), kRowX, 92, grey);
+    dist(kRowX + 26, 111, v.nNum, v.nUnit, 14, 10, grey);
+    nameIn(v.nName, nextNameBox(v), kNextSizes, 3, v.nNameScroll, grey);
   } else {
-    mask(smallMask(kArrive), 6, 92, white);
-    mask(kWv_L_ARRIVED, 32, 111, white);
+    mask(smallMask(kArrive), kRowX, 92, white);
+    mask(kWv_L_ARRIVED, kRowX + 26, 111, white);
   }
 }
 
@@ -565,13 +630,13 @@ void songRow(const View &v) {
     for (int y = 0; y < 20; y++)
       for (int x = 0; x < 20; x++) {
         const u8 *p = v.artRgb + (y * 20 + x) * 3;
-        g_px[(93 + y) * W + 5 + x] = rgb(p[0], p[1], p[2]);
+        g_px[(93 + y) * W + kRowX - 1 + x] = rgb(p[0], p[1], p[2]);
       }
   else
-    mask(kWv_PLAYER, 8, 91, white);  // the music player (the user's drawing), in place of the note (0.2.0-beta.13)
+    mask(kWv_PLAYER, kRowX + 2, 91, white);  // the music player (the user's drawing), in place of the note (0.2.0-beta.13)
   char t[220];
-  u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
-  text(font(false, s), 32, 111, t, white);
+  u32 s = fitSong(v.song, 246 - (kRowX + 26), t, sizeof t);
+  text(font(false, s), kRowX + 26, 111, t, white);
 }
 
 // the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the
@@ -595,7 +660,7 @@ void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline
   if (t < 0)
     return;
   if (t == 0 || t >= 999) {
-    text(font(false, 16), x, 111, t == 0 ? "LO" : "HI", climTempColor(t), align);
+    text(font(false, 16), x, 109, t == 0 ? "LO" : "HI", climTempColor(t), align);
     return;
   }
   char b[12];
@@ -605,7 +670,7 @@ void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline
     scat(b, sizeof b, f);
   }
   scat(b, sizeof b, "\xc2\xb0");  // °
-  text(font(true, 24), x, 112, b, climTempColor(t), align);
+  text(font(true, 17), x, 109, b, climTempColor(t), align);  // 17 px (0.2.0-beta.14: the row starts after the speed, kRowX)
 }
 // a seat's heating: 1 yellow, 2 orange, 3 red, off grey
 u16 climSeatColor(int lv) {
@@ -617,27 +682,27 @@ void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the f
     rect(x, y, x + 2, y + 2, i < level ? climSeatColor(level) : cClimOff());
   }
 }
-void climateRow(const View &v) {
-  climTemp(v.climDT, 5, 0);
-  climTemp(v.climPT, W - 5, 2);
+void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers x 0..30), temperatures at 17 px
+  climTemp(v.climDT, kRowX + 2, 0);
+  climTemp(v.climPT, W - 4, 2);
   if (v.climAc >= 0)
-    text(font(false, 10), 62, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
+    text(font(false, 10), 92, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
   if (v.climAuto >= 0)
-    text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
+    text(font(false, 10), 92, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
   if (v.climWheel >= 0)  // the steering wheel's heating: on red, off grey
-    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cRed() : cClimOff());
+    mask(kWv_WHEEL, 108, 93, v.climWheel > 0 ? cRed() : cClimOff());
   if (v.climSeatL >= 0) {
-    mask(kWv_SEAT, 104, 91, climSeatColor(v.climSeatL));
-    climDots(111, 112, v.climSeatL, 3);
+    mask(kWv_SEAT, 130, 91, climSeatColor(v.climSeatL));
+    climDots(137, 112, v.climSeatL, 3);
   }
   if (v.climSeatR >= 0) {
-    mask(kWv_SEAT, 124, 91, climSeatColor(v.climSeatR));
-    climDots(131, 112, v.climSeatR, 3);
+    mask(kWv_SEAT, 148, 91, climSeatColor(v.climSeatR));
+    climDots(155, 112, v.climSeatR, 3);
   }
   if (v.climFan >= 0)  // 7 bars rising to the right, the first `fan` filled white
     for (int i = 0; i < 7; i++) {
-      int x = 146 + i * 6, h = 4 + i * 2;
-      rect(x, 113 - h, x + 3, 113, i < v.climFan ? cWhite() : cClimOff());
+      int x = 165 + i * 5, h = 4 + i * 2;
+      rect(x, 113 - h, x + 2, 113, i < v.climFan ? cWhite() : cClimOff());
     }
 }
 
@@ -646,7 +711,7 @@ void climateRow(const View &v) {
 // 0..7 under them (6 and 7 red), the revs right ("3,400" over "rpm", red above 6000)
 void tachoRow(const View &v) {
   // constant divisors only (the compiler multiplies; no __aeabi_uidiv)
-  static const int N = 21, X0 = 6, X1 = 196, Y0 = 93, H = 11, SK = 3;
+  static const int N = 21, X0 = kRowX + 2, X1 = 196, Y0 = 93, H = 11, SK = 3;  // from kRowX: the speed covers x 0..30
   const u32 maxR = 70;  // 7000 rpm in 100s
   u32 lit = (v.rpm * N + maxR / 2) / maxR;
   for (int i = 0; i < N; i++) {
@@ -792,7 +857,7 @@ void drawFree(const View &v) {
     int id = cars[v.car - 1];
     mask(id, v.carMove ? v.carX : (W - maskW(id)) >> 1, 87 - 44, white);  // clipped at the edges
   }
-  rect(0, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
+  rect(kTopX, 87, W - 1, 88, v.tacho ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
     climateRow(v);
     return;
@@ -813,8 +878,8 @@ void drawFree(const View &v) {
   }
   if (v.road[0]) {
     char t[180];
-    u32 sz = fitSong(v.road, right - 6, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
-    text(font(false, sz), 6, 111, t, white);
+    u32 sz = fitSong(v.road, right - (kRowX + 2), t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
+    text(font(false, sz), kRowX + 2, 111, t, white);
   }
 }
 

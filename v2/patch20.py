@@ -34,8 +34,16 @@ RG = [
      "  char eta_s[40]; /* Wide View: the iPhone's arrival time text (0x5201 field 6) */\n"),
     ("        case 5:\n          st.eta = uint_be(d, dn);\n          break;\n",
      "        case 5:\n          st.eta = uint_be(d, dn);\n          break;\n"
-     "        case 6: /* Wide View: the arrival time as the iPhone words it */\n"
-     "          cpstr(st.eta_s, sizeof st.eta_s, d, dn);\n          break;\n"),
+     "        case 6: { /* Wide View: field 6 is TimeRemainingToDestination, a number on a Korean iPhone (car 12/16: the arrival\n"
+     "                     time blank), so only a printable, NUL-ended text is kept; else rgwide.cpp makes HH:MM from field 5 */\n"
+     "          int ok = dn > 1 && d[dn - 1] == 0;\n"
+     "          for (u32 q = 0; ok && q + 1 < dn; q++)\n"
+     "            if (d[q] < 0x20)\n"
+     "              ok = 0;\n"
+     "          if (ok)\n"
+     "            cpstr(st.eta_s, sizeof st.eta_s, d, dn);\n"
+     "          break;\n"
+     "        }\n"),
     ("static void packet_done(void) {",
      r'''/* Wide View: the song now (NowPlayingUpdate 0x5001; the 1.6 MINI patch hud_offnavi, after PirouetteFlip CPA_own 1.9 on_np).
    Parameter 0 the MediaItem attributes: 1 title, 12 artist (UTF-8). Only what changed comes: the last values stay. seq counts the
@@ -144,6 +152,8 @@ int rg_wide_get(struct rg_wide *w) {
     }
     copy_z(w->eta_s, sizeof w->eta_s, st.eta_s);
     copy_z(w->rem_s, sizeof w->rem_s, st.rem_s);
+    w->eta = st.eta;
+    w->rem_units = st.rem_units;
   }
   copy_z(w->title, sizeof w->title, np.ktitle);
   copy_z(w->artist, sizeof w->artist, np.kartist);

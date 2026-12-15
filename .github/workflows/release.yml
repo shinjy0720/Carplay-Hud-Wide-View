@@ -73,6 +73,7 @@ jobs:
             WideView.test_no_route_camera_and_road_from_the_hmi_files WideView.test_crash_loop_turns_wide_view_off \
             WideView.test_climate_change_shows_its_row WideView.test_sport_mode_rev_counter
           UPSTREAM=$W/nbtevo-carplay-advanced python3 v2/test_guard.py
+          python3 v2/test_layout.py   # 0.2.0-beta.14: nothing under the cluster's speed, scrolling names, the arrival time from field 5
 
       - name: Notes
         shell: bash
