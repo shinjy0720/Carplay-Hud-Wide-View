@@ -25,6 +25,10 @@ static unsigned g_now = 1000;
 static unsigned nowMs() { return g_now; }
 static void logLine(const char *s) { fprintf(stderr, "%s\n", s); }
 static void (*g_log)(const char *) = logLine;
+#include <dlfcn.h>
+#include <pthread.h>
+static int wvTestThread(int *, const void *, void *(*f)(void *), void *a) { pthread_t p; return pthread_create(&p, 0, f, a); }
+#define pthread_create wvTestThread
 '''
 
 MAIN = r'''
