@@ -575,7 +575,7 @@ void songRow(const View &v) {
 // the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the
 // passenger's right; between them A/C over AUTO, the steering wheel, the two seats with their heating level as dots, the fan's bars.
 // Colours: temperatures blue (23° and below) or red (24° and above), deeper the further from 23-24°; A/C and AUTO green when on, else grey;
-// the steering wheel red when heated, else white; a seat yellow / orange / red for 1 / 2 / 3, else white; the fan white. Off = grey;
+// the steering wheel red when heated, else grey; a seat yellow / orange / red for 1 / 2 / 3, else grey; the fan white. Off = grey;
 // a part not known is left out and the rest keep their places.
 inline u16 cClimOn() { return rgb(255, 140, 30); }
 inline u16 cClimOff() { return rgb(110, 115, 122); }
@@ -605,9 +605,9 @@ void climTemp(int t, int x, int align) {  // 24° / 22.5° / LO / HI at baseline
   scat(b, sizeof b, "\xc2\xb0");  // °
   text(font(true, 24), x, 112, b, climTempColor(t), align);
 }
-// a seat's heating: 1 yellow, 2 orange, 3 red, off white
+// a seat's heating: 1 yellow, 2 orange, 3 red, off grey
 u16 climSeatColor(int lv) {
-  return lv >= 3 ? rgb(235, 35, 35) : lv == 2 ? rgb(255, 140, 30) : lv == 1 ? rgb(255, 215, 40) : cWhite();
+  return lv >= 3 ? rgb(235, 35, 35) : lv == 2 ? rgb(255, 140, 30) : lv == 1 ? rgb(255, 215, 40) : cClimOff();
 }
 void climDots(int cx, int y, int level, int n) {  // n dots centred on cx, the first `level` lit in the level's colour
   for (int i = 0; i < n; i++) {
@@ -622,8 +622,8 @@ void climateRow(const View &v) {
     text(font(false, 10), 62, 101, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
   if (v.climAuto >= 0)
     text(font(false, 10), 62, 113, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
-  if (v.climWheel >= 0)  // the steering wheel's heating: on red, off white
-    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cRed() : cWhite());
+  if (v.climWheel >= 0)  // the steering wheel's heating: on red, off grey
+    mask(kWv_WHEEL, 80, 93, v.climWheel > 0 ? cRed() : cClimOff());
   if (v.climSeatL >= 0) {
     mask(kWv_SEAT, 104, 91, climSeatColor(v.climSeatL));
     climDots(111, 112, v.climSeatL, 3);
