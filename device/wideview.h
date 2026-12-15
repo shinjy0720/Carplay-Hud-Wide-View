@@ -599,9 +599,9 @@ void draw(const View &v) {
     songRow(v);
   } else if (v.tacho) {
     tachoRow(v);
-  } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10): it reads as "later", the white above as "now"
-    const u16 grey = rgb(170, 175, 182);
-    mask(exitRoad(v.nKind, 2), kRowX, 92, rgb(80, 83, 88));
+  } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10; darker in beta.15: the HUD showed 170 grey near white)
+    const u16 grey = rgb(100, 104, 110);
+    mask(exitRoad(v.nKind, 2), kRowX, 92, rgb(48, 50, 54));
     mask(smallMask(v.nKind), kRowX, 92, grey);
     dist(kRowX + 26, 111, v.nNum, v.nUnit, 14, 10, grey);
     nameIn(v.nName, nextNameBox(v), kNextSizes, 3, v.nNameScroll, grey);
