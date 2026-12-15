@@ -250,6 +250,11 @@ def main():
     for lid, text, size in LABELS:
         lm = label_mask(text, size)
         mask('L_' + lid, lm['lv'], lm['w'], lm['h'], lm['bx'], lm['by'])
+    # the ring's centre of each roundabout arrow (hudrender.ring_centre), for the exit number written in the ring
+    for sid, (w, h) in (('BIG', (46, 72)), ('CAM', (44, 52))):
+        c = [R.ring_centre(a, 0, 0, w, h, False) for a in R.RB_EXITS]
+        lines.append('static const signed char kWvRb%sX[8] = {%s};' % (sid.title(), ', '.join(str(int(round(x))) for x, _ in c)))
+        lines.append('static const signed char kWvRb%sY = %d;' % (sid.title(), int(round(c[0][1]))))
     lines.append('enum WvMaskId {')
     for i, m in enumerate(masks):
         lines.append('  kWv_%s = %d,' % (m[0], i))

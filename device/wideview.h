@@ -444,7 +444,8 @@ void draw(const View &v) {
   if (v.cam || v.sec || v.nl >= 5) {  // the smaller arrow, the distance under it (with a camera, a section or 5 lanes and more)
     mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
-    ringNumber(v, 4 + 22, 4 + 29);  // the ring's centre in the 44 x 52 picture (hudrender round_arrow: y + 0.56 h)
+    if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 44 x 52 picture (hudrender.ring_centre)
+      ringNumber(v, 4 + kWvRbCamX[v.kind - kRound], 4 + kWvRbCamY);
     int end = dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
@@ -486,7 +487,8 @@ void draw(const View &v) {
   } else {
     mask(exitRoad(v.kind, 0), 4, 8, cRoad());
     mask(bigMask(v.kind, false), 4, 8, v.green ? cGreen() : white);
-    ringNumber(v, 4 + 23, 8 + 40);  // the ring's centre in the 46 x 72 picture
+    if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)
+      ringNumber(v, 4 + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
     dist(60, 40, v.dNum, v.dUnit, 26, 15, white);
     nameX = 60;
     nameY = lanes ? 78 : 72;

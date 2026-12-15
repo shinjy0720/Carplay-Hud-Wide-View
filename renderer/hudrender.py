@@ -114,13 +114,25 @@ def uturn_arrow(d, x, y, w, h, small, col):
 RING_DIM = (95, 95, 95)
 
 
+def ring_centre(angle, x, y, w, h, small):
+    """the ring's centre in round_arrow's box (the exit number is written there: gen_assets RB_CENTRES)"""
+    sw = w * (0.17 if small else 0.13)
+    r = w * (0.22 if small else 0.28)
+    entry = h * (0.16 if small else 0.13)
+    room = w / 2 - r - sw - 0.5
+    side = 0 if angle >= 180 else math.sin(math.radians(angle))
+    return x + w / 2 - room * side, y + h - entry - r - sw * 0.5
+
+
 def round_arrow(d, angle, x, y, w, h, small, col):
-    """roundabout: a dim ring, entry from the bottom, the way round counter-clockwise (seen from above: bottom,
-    right, top, left) drawn bright, and the exit leaving the ring outward at the exit angle."""
-    cx = x + w / 2
+    """roundabout: a dim ring, a short entry from the bottom, the way round counter-clockwise (seen from above: bottom,
+    right, top, left) drawn bright, and a long exit leaving the ring outward at the exit angle, as long as the box allows
+    (2026-12-15: the entry was most of the height and the exit so short that its head sat on the ring)."""
     sw = w * (0.17 if small else 0.13)
     r = w * (0.22 if small else 0.28)  # big: room for the exit number inside
-    cy = y + h * (0.46 if small else 0.56)
+    entry = h * (0.16 if small else 0.13)  # the stem below the ring
+    # a sideways exit: the ring (and its entry) moves to the other side, so the exit gets the room
+    cx, cy = ring_centre(angle, x, y, w, h, small)
     rw = max(1.0, sw * 0.4)
     d.ellipse([(cx - r - rw / 2) * K, (cy - r - rw / 2) * K, (cx + r + rw / 2) * K, (cy + r + rw / 2) * K], fill=RING_DIM)
     ri = r - rw / 2
@@ -133,12 +145,26 @@ def round_arrow(d, angle, x, y, w, h, small, col):
         pts.append((cx + r * math.sin(phi), cy - r * math.cos(phi)))
     head, hl = w * (0.2 if small else 0.16), w * (0.22 if small else 0.19)
     if angle >= 180:  # all the way round and back down, left of the entry
-        pts.append((cx - r, min(cy + r + hl + (2 if small else 6), y + h - 1)))  # the tip inside the picture
+        pts.append((cx - r, y + h - 0.5))  # the tip at the bottom edge
         head *= 0.8
     else:
         phi = math.radians(a_end)
-        arm = w * (0.3 if small else 0.22)
-        pts.append((cx + (r + arm) * math.sin(phi), cy - (r + arm) * math.cos(phi)))
+        ux, uy = math.sin(phi), -math.cos(phi)
+        ox, oy = cx + r * ux, cy + r * uy  # where the exit leaves the ring
+        m = head * 0.55  # the head's corners stay inside the box
+        fit = []
+        if ux > 1e-6:
+            fit.append((x + w - 0.5 - ox) / ux)
+        if ux < -1e-6:
+            fit.append((x + 0.5 - ox) / ux)
+        if uy < -1e-6:
+            fit.append((y + 0.5 - oy) / uy)
+        if uy > 1e-6:
+            fit.append((y + h - 0.5 - oy) / uy)
+        arm = min([w * (0.6 if small else 0.5)] + fit)
+        if abs(ux) > 0.2 and abs(uy) > 0.2:
+            arm -= m * 0.6  # diagonal: a corner of the head points at the edge
+        pts.append((ox + arm * ux, oy + arm * uy))
     arrow(d, pts, sw, head, hl, col)
 
 
