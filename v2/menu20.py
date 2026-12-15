@@ -41,6 +41,31 @@ MIDS = [  # (word or None for no file, English, Korean)
     ('f60', 'Countryman (F60)', '컨트리맨 (F60)'),
 ]
 ACT_SUB, ST_SUB, CMP_SUB, TXM_SUB, TXT_SUB = 800, 801, 802, 803, 300
+# 0.2.0-beta.19: each model's paints (device/gen_cars.py, device/art/cars_color/colors.json): "Middle without a route" gets one button a
+# model ("3도어 (F56) 색상 >"), each to a list of radios: the line art, then the paints. A pick sets the model too (wideview_car) and
+# the paint (wideview_color_<model>: its number, none = the line art)
+CAR_KO = {'f56': '3도어 (F56)', 'f55': '5도어 (F55)', 'f57': '컨버터블 (F57)', 'f54': '클럽맨 (F54)', 'f60': '컨트리맨 (F60)'}
+CAR_ORDER = ['f56', 'f55', 'f57', 'f54', 'f60']
+PAINTS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'device', 'art', 'cars_color', 'colors.json'),
+                        encoding='utf-8'))
+
+
+def col_state(m):  # state, hmiAction, its button, text model, text
+    return 1400 + m, 1410 + m, 1420 + m, 1430 + m, 380 + m
+
+
+def col_ids(m, j):  # j 0 = the line art, 1.. the paints: action, component, bool model, text model, text
+    k = m * 20 + j
+    return 1000 + k, 1100 + k, 1200 + k, 1300 + k, 400 + k
+
+
+def col_rows():  # (model index, model, j, Korean label)
+    out = []
+    for m, car in enumerate(CAR_ORDER):
+        out.append((m, car, 0, '선 그림 (흰 선)'))
+        for j, p in enumerate(PAINTS[car]['paints']):
+            out.append((m, car, j + 1, '%s (%s)' % (p['ko'], p['code'])))
+    return out
 ACT_MID, ST_MID, CMP_MID, TXM_MID, TXT_MID = 850, 851, 852, 853, 310
 TXT_SUB_HELP = 330
 # 0.2.0-beta.18: "USB에서 업데이트" and "로그 USB에 옮기기" in the first screen, above "Restart to apply" (MINI Custom App 1.6.39 / 1.6.48)
@@ -131,6 +156,8 @@ def xml(s):
     acts += ['<raAction id="%d"/>' % row_ids(k)[0] for k in range(len(ROWS))]
     acts += ['<raAction id="%d"/>' % mid_ids(j)[0] for j in range(len(MIDS))]
     acts += ['<raAction id="%d"/>' % r[0] for r in USB_ROWS]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (col_state(m)[1], col_state(m)[0]) for m in range(len(CAR_ORDER))]
+    acts += ['<raAction id="%d"/>' % col_ids(m, j)[0] for m, car, j, lab in col_rows()]
     mods = ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB),
             '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MID, TXT_MID)]
     for k in range(len(ROWS)):
@@ -141,6 +168,12 @@ def xml(s):
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for a, c, m, t, x, en, kr in USB_ROWS:
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    for m in range(len(CAR_ORDER)):
+        st, ha, bt, tm, tx = col_state(m)
+        mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (tm, tx)]
+    for m, car, j, lab in col_rows():
+        a, c, bm, tm, tx = col_ids(m, j)
+        mods += ['<raBoolModel id="%d"/>' % bm, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (tm, tx)]
     m = re.search(r'\n([ \t]*)<raAction id="266"/>', s)
     ind = m.group(1)
     s = once(s, '\n%s<raAction id="266"/>' % ind, '\n%s<raAction id="266"/>' % ind + ''.join('\n' + ind + a for a in acts), 'actions')
@@ -154,10 +187,18 @@ def xml(s):
     rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
     radios = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mid_ids(j)[:4])
                      for j in range(len(MIDS)))
+    radios += ''.join('\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, col_state(m)[1], col_state(m)[2], col_state(m)[3])
+                      for m in range(len(CAR_ORDER)))  # beta.19: the paints, a list a model
     states = ('\n%s<hmiState id="%d" text="Wide View (HUD)" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
               % (si, ST_SUB, TXM_SUB, si, rows, si, si))
     states += ('\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                % (si, ST_MID, TXM_MID, si, radios, si, si))
+    for m in range(len(CAR_ORDER)):  # beta.19: one list of paints a model
+        st, ha, bt, tm, tx = col_state(m)
+        rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + col_ids(m, j)[:4])
+                     for mm, car, j, lab in col_rows() if mm == m)
+        states += ('\n%s<hmiState id="%d" text="Paint" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+                   % (si, st, tm, si, rb, si, si))
     m = re.search(r'<hmiState id="81" .*?</hmiState>', s, re.S)
     s = s[:m.end()] + states + s[m.end():]
     # 0.2.0-beta.15: no "HUD and cluster map (beta) >" in CarPlay Advanced Settings (the CarPlay map is not in our release; Wide View's
@@ -199,6 +240,12 @@ def texts(s, ko_path):
     for a, c, m, t, x, en, kr in USB_ROWS:
         add[x] = en
         ko[x] = kr
+    for m, car in enumerate(CAR_ORDER):
+        add[col_state(m)[4]] = '%s paint' % car.upper()
+        ko[col_state(m)[4]] = '%s 색상' % CAR_KO[car]
+    for m, car, j, lab in col_rows():
+        add[col_ids(m, j)[4]] = lab
+        ko[col_ids(m, j)[4]] = lab
     body = ''.join('    %d: %r,\n' % (k, v) for k, v in sorted(add.items()))
     s = once(s, "TEXTS = {\n", "TEXTS = {\n    # Wide View 0.2 (v2/menu20.py)\n" + body, 'TEXTS')
     # Korean for every language (Wide View: the iDrive language does not matter), each file keeping its own 100000 name
@@ -415,7 +462,75 @@ bool start(const char *act, unsigned model) {
 bool onUpdate(void *, const bmw::Parcel &) { return start("update", kModel); }
 bool onLogs(void *, const bmw::Parcel &) { return start("logs", kModelLogs); }
 }  // namespace usbup
+// 0.2.0-beta.19: the paints (radios of each model's list): a pick writes wideview_car (the model) and wideview_color_<model> (the
+// paint's number; the line art: no file), and ticks the model's radio in "Middle without a route"
+struct WvCol {
+  const char *car;
+  unsigned paint, action, model;
+};
+const WvCol kWvCols[] = {
+@COLS@
+};
+const int kWvColN = sizeof kWvCols / sizeof kWvCols[0];
+int wvColOf(const char *car) {  // the paint chosen for a model (0: the line art)
+  char p[160], w[8] = { 0 };
+  snprintf(p, sizeof p, "%%s/wideview_color_%%s", kCfgDir, car);
+  int fd = open(p, 0);
+  if (fd < 0)
+    return 0;
+  long n = read(fd, w, 7);
+  close(fd);
+  int k = 0;
+  for (long i = 0; i < n && w[i] >= '0' && w[i] <= '9'; i++)
+    k = k * 10 + (w[i] - '0');
+  return k;
+}
+void wvColTicks(bmw::PluginApp *self) {
+  for (int i = 0; i < kWvColN; i++)
+    self->updateModel(kWvCols[i].model, (int)kWvCols[i].paint == wvColOf(kWvCols[i].car));
+}
+bool wvColSet(int i) {
+  const WvCol &c = kWvCols[i];
+  char p[160];
+  snprintf(p, sizeof p, "%%s/wideview_color_%%s", kCfgDir, c.car);
+  if (!c.paint)
+    unlink(p);
+  else {
+    char v[8];
+    int n = snprintf(v, sizeof v, "%%u", c.paint);
+    int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, v, (unsigned long)n);
+      (void)w;
+      close(fd);
+    }
+  }
+  for (int j = 0; j < kWvMidN; j++)  // the model itself (its radio in "Middle without a route")
+    if (kWvMids[j].file && kWvMids[j].file[0] == c.car[0] && kWvMids[j].file[1] == c.car[1] && kWvMids[j].file[2] == c.car[2]) {
+      wvMidSet(j);
+      break;
+    }
+  wvColTicks(g_app);
+  char b[96];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: %%s paint -> %%u", c.car, c.paint);
+  logLine(b);
+  return true;
+}
+template <int K>
+bool onWvCol(void *, const bmw::Parcel &) {
+  return wvColSet(K);
+}
 void wvRegister(bmw::PluginApp *self) {
+  {  // beta.19: the paints
+    typedef bool (*Stub)(void *, const bmw::Parcel &);
+    static const Stub cols[] = { @STUBS@ };
+    for (int k = 0; k < kWvColN; k++) {
+      bmw::ActionDelegate d;
+      d.object = self;
+      d.stub = cols[k];
+      self->addHandler(kWvCols[k].action, d);
+    }
+  }
   {  // beta.18: the USB rows
     bmw::ActionDelegate u;
     u.object = self;
@@ -443,6 +558,7 @@ void wvRegister(bmw::PluginApp *self) {
 }
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
+  wvColTicks(self);  // beta.19
   self->updateModel(usbup::kModelLogs, false);
   for (int k = 0; k < kWvRowN; k++)
     self->updateModel(kWvRows[k].model, wvRowOn(k));
@@ -452,6 +568,9 @@ void wvTicks(bmw::PluginApp *self) {
 }
 
 ''' % (rows, labels, mids)
+    cr = col_rows()
+    code = code.replace('@COLS@', ',\n'.join('  { "%s", %du, %du, %du }' % (car, j, col_ids(m, j)[0], col_ids(m, j)[2]) for m, car, j, lab in cr))
+    code = code.replace('@STUBS@', ', '.join('onWvCol<%d>' % i for i in range(len(cr))))
     code = code.replace('@UA@', '%d' % USB_ROWS[0][0]).replace('@UM@', '%d' % USB_ROWS[0][2])
     code = code.replace('@LA@', '%d' % USB_ROWS[1][0]).replace('@LM@', '%d' % USB_ROWS[1][2])
     assert len(ROWS) <= 12 and len(MIDS) <= 8  # 12 handler stubs

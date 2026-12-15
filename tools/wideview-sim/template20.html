@@ -99,6 +99,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <h2>차 메뉴 · Wide View (HUD)</h2>
 <div id="menu"></div>
 <div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div>
+<div class="row"><label for="paint">차 색상</label><select id="paint"></select><span></span></div>
 <p class="note">체크를 끄면 차에서처럼 그 이름의 스위치 파일(<code>…_off</code>, <code>wideview_car</code>)이 생깁니다. 'Wide View 화면'을 끄면 Wide View 그림이 내려가고 HUD 는 원래 2.0 그림으로 돌아갑니다.</p>
 </div>
 
@@ -198,6 +199,14 @@ const MENU = [['wideview_off','Wide View 화면'],['hud_eta_off','도착시간·
   ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기'],['hud_climate_off','공조 바뀔 때 표시'],['hud_tacho_off','Sport 모드에서 회전수 막대']];
 const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
+const PAINTS = __PAINTS_JSON__;  // beta.19: each model's paints (device/art/cars_color/colors.json), black ones left out
+function paintsUi() {  // the colour list of the chosen model; the line art first
+  const ps = PAINTS[$('car').value], el = $('paint'), keep = el.value;
+  el.innerHTML = '<option value="0">선 그림 (흰 선)</option>' + (ps || []).map((p, i) => `<option value="${i + 1}">${p[0]} (${p[1]})</option>`).join('');
+  el.disabled = !ps;
+  el.value = ps && keep && +keep <= ps.length ? keep : (ps ? '1' : '0');
+}
+paintsUi();
 let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
 const opts = () => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
 $('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = '1';
@@ -256,7 +265,7 @@ function draw() {
     const el = $('cl_' + id);  // beta.18: no A/C (not on MOST) and no heated wheel (the car has none): -1
     ex.setClim(i, !el ? -1 : el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.round(+el.value * (i < 2 ? 10 : 1)));
   });
-  setStr(0, $('car').value); ex.sw(8, $('car').value ? 1 : 0);
+  setStr(0, $('car').value); ex.sw(8, $('car').value ? 1 : 0); ex.paint(+$('paint').value || 0);
   ex.reset();
   ex.set(0, n('type')); ex.set(1, Math.round(n('dist'))); ex.set(2, n('angle')); ex.set(3, 0);
   setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
@@ -330,7 +339,7 @@ function labels() {
   $('secRemV').textContent = (n('secRem') / 1000).toFixed(1) + ' km';
   $('nStepV').textContent = n('nStep') >= 1000 ? (n('nStep') / 1000).toFixed(1) + ' km' : n('nStep') + ' m';
 }
-document.addEventListener('input', e => { if (e.target.closest('main') && ex) { if (e.target.id === 'nl') lanesUi(); labels(); draw(); } });
+document.addEventListener('input', e => { if (e.target.closest('main') && ex) { if (e.target.id === 'nl') lanesUi(); if (e.target.id === 'car') paintsUi(); labels(); draw(); } });
 $('presets').addEventListener('click', e => { const k = e.target.dataset.p; if (k) apply(PRESETS[k]); });
 $('lanes').addEventListener('click', e => {
   const d = e.target.dataset.d, r = e.target.dataset.r;

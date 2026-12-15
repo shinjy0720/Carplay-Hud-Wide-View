@@ -111,7 +111,7 @@ void crashStable(u32 now, u32 t0) {
 
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho;
-  u8 car, mid;  // car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+  u8 car, paint, mid;  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
 Opts g_o;
@@ -152,6 +152,17 @@ const Opts &opts(u32 now) {
     for (u32 i = 0; i < 5; i++)
       if (n >= 3 && w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2])
         g_o.car = (u8)(i + 1);
+    g_o.paint = 0;
+    if (g_o.car) {  // beta.19: the paint chosen for this model, a number ("3"), none = the line art
+      char f[24] = "wideview_color_", c[8] = { 0 };
+      wv::scat(f, sizeof f, names[g_o.car - 1]);
+      int cn = cfgRead(f, c, sizeof c - 1);
+      u32 k = 0;
+      for (int i = 0; i < cn && c[i] >= '0' && c[i] <= '9' && k < 100; i++)
+        k = k * 10 + (u32)(c[i] - '0');
+      if (k <= kWvCarPics[g_o.car - 1].n)
+        g_o.paint = (u8)k;
+    }
   }
   return g_o;
 }
@@ -593,9 +604,10 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
     wv::scat(v.drive, sizeof v.drive, m);
   }
   v.car = o.car;
+  v.carPaint = o.paint;
   if (o.car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
     static const int cars[5] = { kWv_CAR_F56, kWv_CAR_F55, kWv_CAR_F57, kWv_CAR_F54, kWv_CAR_F60 };
-    u32 span = (u32)(wv::W + wv::maskW(cars[o.car - 1]));
+    u32 span = (u32)(wv::W + (o.paint ? (int)kWvCarPics[o.car - 1].w : wv::maskW(cars[o.car - 1])));
     u32 t = udiv(now, 2000u) % 150u;
     v.carMove = true;
     v.carX = wv::W - (int)udiv(t * span, 149u);
