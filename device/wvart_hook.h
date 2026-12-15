@@ -16,7 +16,7 @@ static u32 wa_done_n, wa_done_song, wa_ok;
 static u8 wa_rgb[WVART_N * WVART_N * 3], wa_big[WVART_BIG * WVART_BIG * 3];
 static void wa_syn(const u8 *pk, u32 ln) {
   wa_sess = -1;
-  for (u32 q = 9 + 10; q + 3 <= ln - 1; q += 3)
+  for (u32 q = 9 + 10; ln >= 20 && q + 3 <= ln - 1; q += 3) /* ln >= 20: ln - 1 never wraps */
     if (pk[q + 1] == 1 && wa_sess < 0)
       wa_sess = pk[q];
   wa_on = 0;
@@ -32,6 +32,8 @@ static void wa_datagram(u32 seq, const u8 *p, u32 n) {
   if (seq == wa_seq_pkt) /* the same link packet again (a retransmission): already taken */
     return;
   wa_seq_pkt = seq;
+  if (n < 2) /* [id][control] at least: n - 2 below must not wrap */
+    return;
   u32 id = p[0], c = p[1];
   if (c == 0x04) {
     if (n < 12)
