@@ -568,7 +568,7 @@ void songRow(const View &v) {
         g_px[(93 + y) * W + 5 + x] = rgb(p[0], p[1], p[2]);
       }
   else
-    mask(kWv_NOTE, 6, 92, white);
+    mask(kWv_PLAYER, 8, 91, white);  // the music player (the user's drawing), in place of the note (0.2.0-beta.13)
   char t[220];
   u32 s = fitSong(v.song, 246 - 32, t, sizeof t);
   text(font(false, s), 32, 111, t, white);
@@ -773,7 +773,7 @@ void drawFree(const View &v) {
           g_px[(35 + y) * W + 6 + x] = rgb(p[0], p[1], p[2]);
         }
     else
-      mask(kWv_NOTE, 21, 48, white);
+      mask(kWv_PLAYER_L, 6 + ((48 - maskW(kWv_PLAYER_L)) >> 1), 35, white);  // the music player, as in the song row
     char t[200];
     if (v.npArtist[0]) {
       const WvFont *f = font(false, 14);

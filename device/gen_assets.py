@@ -11,7 +11,7 @@ import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFilter, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -139,6 +139,37 @@ def wheel_mask(w, h):
     return shape(w, h, dr)
 
 
+def player_mask(w, h):
+    """the music player for the song row (0.2.0-beta.13, the user's drawing device/art/icons/ipod-src.png, redrawn in 1 px lines on
+    the pixel grid at this size, where a scaled-down copy turns to a blur): the body, the screen with the cover and two text lines,
+    the wheel and its button."""
+    big = Image.new('L', (w * K, h * K))
+    d = ImageDraw.Draw(big)
+
+    def px(x0, y0, x1, y1):  # whole pixels x0..x1, y0..y1 (inclusive), filled
+        d.rectangle([x0 * K, y0 * K, (x1 + 1) * K - 1, (y1 + 1) * K - 1], fill=255)
+    d.rounded_rectangle([0, 0, w * K - 1, h * K - 1], radius=3 * K, outline=255, width=K)  # the body
+    sy = round(0.4 * h)
+    px(2, 2, w - 3, 2), px(2, sy, w - 3, sy), px(2, 2, 2, sy), px(w - 3, 2, w - 3, sy)  # the screen's frame
+    px(4, 4, 6, 6)  # the cover
+    px(8, 4, w - 5, 4), px(8, 6, w - 6, 6)  # title, artist
+    cx, cy, r = w * K / 2, (0.69 * h) * K, 4.6 * K
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=255, width=K)  # the wheel
+    r2 = 1.5 * K
+    d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=255)  # its button
+    m = big.resize((w, h), Image.BOX)
+    return [q2(min(255, v * 4 // 3)) for v in m.getdata()]
+
+
+def player_big(h):
+    """the same player at h px (no route, the song in the middle without cover art): the drawing scaled down, its lines thickened
+    first so they keep about one pixel."""
+    im = Image.open(os.path.join(HERE, 'art', 'icons', 'ipod.png')).convert('L')  # white lines on black, cropped
+    w = round(im.width * h / im.height)
+    s = im.filter(ImageFilter.MaxFilter(15)).resize((w, h), Image.BOX)
+    return [q2(min(255, v * 3)) for v in s.getdata()], w
+
+
 CARS = ['f56', 'f55', 'f57', 'f54', 'f60']  # MINI 3-door, 5-door, convertible, Clubman, Countryman (device/art/cars, the user's line art)
 CAR_H = 44
 
@@ -249,6 +280,9 @@ def main():
         for dirs in LANE_DIRS:
             mask('LANEF%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
     mask('NOTE', note_mask(18, 22), 18, 22)
+    mask('PLAYER', player_mask(14, 24), 14, 24)  # the song row (0.2.0-beta.13)
+    lv, w = player_big(48)
+    mask('PLAYER_L', lv, w, 48)  # the song in the middle, no cover art
     mask('SEAT', seat_mask(14, 18), 14, 18)  # the climate row (0.2.0-beta.4): seat heating
     mask('WHEEL', wheel_mask(18, 18), 18, 18)  # and steering wheel heating
     for c in CARS:
