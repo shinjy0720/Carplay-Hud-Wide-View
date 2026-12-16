@@ -179,6 +179,16 @@ CHS = [
      "    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n"),
     ("static void rgc_finish(int sent_active) {\n  if (rgc_c) {\n",
      "static void rgc_finish(int sent_active) {\n  if (rgc_c) {\n    rgw_remove(rgc_c); /* Wide View: the picture down, the guidance frame back */\n"),
+    # 0.2.0-beta.28 (car 12/16: the service stopped answering 6 min in, right after the BMW navigation drew on the HUD; the worker
+    # stopped and the HUD stayed empty for the session): the session is opened again (chs_open starts the service again if it is gone),
+    # at most 6 times, 15 s apart (rgw_reopen), before the worker gives up as 2.0 did
+    ("    if (nosvc && now - nosvc_since > RGC_NOSVC_MS) {\n"
+     "      rg_log_line(\"chs: the clusterhud service does not answer (not installed?): stopping; the routeguidance file is written as always\");\n",
+     "    if (nosvc && now - nosvc_since > RGC_NOSVC_MS && rgw_reopen(&rgc_c, now)) { /* Wide View beta.28: the session again */\n"
+     "      for (d = 0; d < CHS_DISPLAYS; d++)\n        rgc_d[d].claimed = 0, rgc_d[d].drawn = 0;\n"
+     "      nosvc = 0;\n      continue;\n    }\n"
+     "    if (nosvc && now - nosvc_since > RGC_NOSVC_MS) {\n"
+     "      rg_log_line(\"chs: the clusterhud service does not answer (not installed?): stopping; the routeguidance file is written as always\");\n"),
 ]
 
 # The HMI plugin (cpm.cpp + hud.h, HUD_NO_MOST: its MOST client only listens). Wide View 0.2 phase 3: the BMW navigation's position

@@ -39,6 +39,9 @@ void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *
 int rgw_owns_hud(void);
 int rgw_display(void);                              /* the display Wide View draws on: the HUD, or 0 on the MINI digital cluster */
 void rgw_remove(struct chs *c);
+/* 0.2.0-beta.28: the service stopped answering: the session closed and opened again (chs_open starts the service if it is gone);
+   1 = a new session in *c, 0 = given up (6 times, 15 s apart) */
+int rgw_reopen(struct chs **c, unsigned now);
 
 #ifdef __cplusplus
 }

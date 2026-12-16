@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -64,7 +65,8 @@ class WideView(T.EndToEnd):
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
-            'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0')
+            'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
+            'test_service_lost_session_opened_again')
 
     def setUp(self):
         super().setUp()
@@ -92,6 +94,23 @@ class WideView(T.EndToEnd):
         n = len(self.shows(text))
         self.msg(0x5201, T.update(idx=0, metres=300, text='300 m'))     # another distance: another picture
         self.wait_log(lambda t: len(self.shows(t)) > n)
+
+    def test_service_lost_session_opened_again(self):
+        # 0.2.0-beta.28 (car 12/16: the service stopped answering 6 min in, the worker stopped, the HUD stayed empty): the session is
+        # opened again and the picture comes back once a service answers
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m', rem=4300))
+        self.wait_log(lambda t: self.shows(t))
+        self.procs[0].kill()  # gone, and nobody starts it again (a running one the client library reconnects by itself: RESTARTED)
+        self.procs[0].wait()
+        self.wait_rglog(lambda r: 'the session opened again (1 of 6)' in r, timeout=30)
+        n = len(self.shows(self.log.read_text()))
+        self.start_service()
+        self.msg(0x5201, T.update(idx=0, metres=300, text='300 m'))
+        self.wait_log(lambda t: len(self.shows(t)) > n, timeout=15)
+        self.assertNotIn('stopping;', self.rglog())
 
     def test_mini_digital_cluster_picture_on_display_0(self):
         # 0.2.0-beta.21: the MINI digital cluster (family mini-digital) has no HUD display in the service; its one HUD terminal (82/00,
