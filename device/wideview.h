@@ -468,7 +468,7 @@ struct View {
   bool tacho;
   u32 rpm;  // in 100s (the picture changes per 100 rpm at most)
   bool rpmNone;  // beta.18: Sport, the revs not known (the DME has not answered): the bar unlit, "--" for the number
-  bool shift, shiftOn;  // beta.29: at or over the menu's shift revs the bar flashes: shiftOn the lit phase (all red), else all unlit
+  bool shift, shiftOn;  // beta.29: at or over the menu's shift revs a white frame round the bar flashes (shiftOn: drawn), colours kept
   bool eco;  // Green mode (0.2.0-beta.12): the divider green
   bool sport;  // Sport mode without the revs (0.2.0-beta.17: they are not on MOST): the divider red, the row as it is
   // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
@@ -789,7 +789,7 @@ void tachoRow(const View &v) {
     int a = X0 + (int)((u32)i * (X1 - X0) / N), b = X0 + (int)((u32)(i + 1) * (X1 - X0) / N) - 2;
     for (int y = 0; y < H; y++) {  // a parallelogram leaning right: the top row SK px to the right of the bottom one
       int dx = SK - (y * SK + H / 2) / H;
-      rect(a + dx, Y0 + y, b + dx, Y0 + y, v.shift ? (v.shiftOn ? rgb(255, 40, 40) : off) : (u32)i < lit ? on : off);
+      rect(a + dx, Y0 + y, b + dx, Y0 + y, (u32)i < lit ? on : off);
     }
   }
   const WvFont *t9 = font(false, 9);
@@ -808,7 +808,15 @@ void tachoRow(const View &v) {
     scat(n, sizeof n, t);
   } else
     utoa(n, sizeof n, r);
-  text(font(true, 15), W - 4, 106, n, v.shift ? (v.shiftOn ? cRed() : cWhite()) : r > 6000 ? cRed() : cWhite(), 2);
+  text(font(true, 15), W - 4, 106, n, r > 6000 ? cRed() : cWhite(), 2);
+  if (v.shift && v.shiftOn) {  // beta.29 (the user: the colours as they are, the bar's frame lights up white): 2 px, 1 px off the bar
+    const u16 w = cWhite();
+    const int fx0 = X0 - 3, fx1 = X1 + SK + 1, fy0 = Y0 - 3, fy1 = Y0 + H + 2;
+    rect(fx0, fy0, fx1, fy0 + 1, w);
+    rect(fx0, fy1 - 1, fx1, fy1, w);
+    rect(fx0, fy0, fx0 + 1, fy1, w);
+    rect(fx1 - 1, fy0, fx1, fy1, w);
+  }
   text(t9, W - 4, 115, "rpm", rgb(138, 143, 150), 2);
 }
 
