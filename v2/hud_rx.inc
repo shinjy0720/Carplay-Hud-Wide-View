@@ -628,6 +628,53 @@ void wvRpmStart() {
   if (pthread_create(&t, 0, wvRpmThread, 0) != 0 && g_log)
     g_log("CarPlayMenu: HUD: wide view: the revs: thread failed");
 }
+// beta.32: the MINI digital cluster's KombiSelection (E0/00 702, u16 big-endian), the iDrive 계기판 ticks as bits (car 12/17, ticking
+// them off and on: 0800 0010 0020 0004 0008 0080 the six items, 0400 내비게이션). The service's old Set 0400 (beta.30 and before)
+// left every other bit off, also ones the menu does not show; the factory SLI went from the cluster. Menu row kombi_hidden: those
+// bits (0001 0002 0040 0100 0200) on, unticked off again; the cluster's answer shows which it keeps.
+bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n);  // after sendIn (patch20.py)
+volatile u32 g_wvKsel, g_wvKselSrc;  // the last KombiSelection and its sender (0: not seen)
+void wvKselSeen(u32 src, const u8 *d, u32 n) {
+  if (n < 2)
+    return;
+  u32 v = ((u32)d[0] << 8) | d[1];
+  if (g_log && (!g_wvKselSrc || v != g_wvKsel)) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: cluster selection (E0/00 702 from %04x): %04x", src, v);
+    g_log(m);
+  }
+  g_wvKsel = v, g_wvKselSrc = src;
+}
+const u32 kWvKselHidden = 0x0343;
+void wvKselTick() {
+  static u32 ms;
+  static int last = -1;
+  u32 now = nowMs();
+  if (ms && now - ms < 1000u)
+    return;
+  ms = now | 1u;
+  int f = open("/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", 0);
+  int on = f >= 0;
+  if (f >= 0)
+    close(f);
+  if (last < 0 || !g_wvKselSrc) {  // the state at the start is not a press; nothing to change before the cluster has answered
+    if (last < 0)
+      last = on;
+    return;
+  }
+  if (on == last)
+    return;
+  last = on;
+  u32 v = on ? (g_wvKsel | kWvKselHidden) : (g_wvKsel & ~kWvKselHidden);
+  u8 d[2] = { (u8)(v >> 8), (u8)v };
+  bool ok = wvMostSet((u16)g_wvKselSrc, 0xe0, 0, 0x702, d, 2);
+  if (g_log) {
+    char m[160];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: cluster selection: hidden items %s: Set %04x -> %04x (%s)", on ? "on" : "off", g_wvKsel, v,
+             ok ? "sent" : "not sent");
+    g_log(m);
+  }
+}
 // beta.18 (car 12/16: the debug lines had pushed the start-up lines out of the 32 KB log, so nothing said whether the position, GPS,
 // climate, mode and revs came): one line every 30 s with all of it
 u32 g_wvStatMs;

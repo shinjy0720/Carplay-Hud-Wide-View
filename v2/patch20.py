@@ -221,6 +221,9 @@ HUD = [
      "bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {  // Wide View beta.24: a Get with no data (the revs)\n"
      "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
      "  return sendIn(p, dst, fb, inst, fkt, 1 /* Get */, (const u8 *)0, 0, 0, false);\n}\n"
+     "bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {  // Wide View beta.32: one Set (the cluster selection)\n"
+     "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
+     "  return sendIn(p, dst, fb, inst, fkt, 0 /* Set */, d, n, 0, false);\n}\n"
      "// one of our handles in the other terminal's numbering"),
     ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
      "    wvCapture(fb, inst, fkt, op, p + 32, an);  // Wide View: the MOST capture (switch most_capture)\n"
@@ -242,6 +245,9 @@ HUD = [
      "      wvEngineSpeedSeen(p + 32, an);\n"
      "    if (fb == 0x05)\n"
      "      wvDriveTick();\n"
+     "    if (fb == 0xe0 && inst == 0 && fkt == 0x702 && op == 0xC && src != g_self)  // Wide View beta.32: the cluster selection\n"
+     "      wvKselSeen(src, p + 32, an);\n"
+     "    wvKselTick();\n"
      "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
 ]

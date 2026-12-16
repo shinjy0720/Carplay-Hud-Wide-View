@@ -30,6 +30,7 @@ static void (*g_log)(const char *) = logLine;
 static int wvTestThread(int *, const void *, void *(*f)(void *), void *a) { pthread_t p; return pthread_create(&p, 0, f, a); }
 #define pthread_create wvTestThread
 static bool wvMostGet(u16, u8, u8, u16) { return false; }
+static bool wvMostSet(u16, u8, u8, u16, const u8 *, u32) { return false; }  // beta.32
 '''
 
 MAIN = r'''
