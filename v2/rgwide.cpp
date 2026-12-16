@@ -912,8 +912,10 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   // 0.2.0-beta.23: the MINI digital cluster's junction view is opaque (FAMILIES.md: "opaque (no colour key)"), and its left edge
   // falls just after the "k" of the cluster's own "km/h" under the speed: the picture's black covered "m/h" (car photo 12/16). The
   // row under the divider starts at kRowX, so x 0..29 is free there: the rest of the unit is written in it, in the HUD's text colour.
+  // 0.2.0-beta.25 (car photos 12/16, the factory "km/h" beside it): 12 px was small and 1 px low next to the cluster's "k" (its "h"
+  // 70 % of the "k", the factory one as tall): 15 px (m 9, h 11 px, 28 px wide: x 1..28, the row starts at 30) on the k's baseline.
   if (g_disp == CHS_DISPLAY_CLUSTER)
-    wv::text(wv::font(false, 12), 1, 111, "m/h", wv::cWhite());
+    wv::text(wv::font(false, 15), 1, 110, "m/h", wv::cWhite());
   for (u32 i = 0; i < (u32)(wv::W * wv::H); i++) {  // ARGB1555 -> ARGB8888 (the service converts back: exact)
     u32 p = wv::g_px[i], r = (p >> 10) & 31, gg = (p >> 5) & 31, b = p & 31;
     g_argb[i] = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((gg << 3 | gg >> 2) << 8) | (b << 3 | b >> 2);
