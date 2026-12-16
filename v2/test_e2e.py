@@ -64,7 +64,7 @@ class WideView(T.EndToEnd):
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
-            'test_clean_session_end_is_not_a_crash')
+            'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0')
 
     def setUp(self):
         super().setUp()
@@ -92,6 +92,26 @@ class WideView(T.EndToEnd):
         n = len(self.shows(text))
         self.msg(0x5201, T.update(idx=0, metres=300, text='300 m'))     # another distance: another picture
         self.wait_log(lambda t: len(self.shows(t)) > n)
+
+    def test_mini_digital_cluster_picture_on_display_0(self):
+        # 0.2.0-beta.21: the MINI digital cluster (family mini-digital) has no HUD display in the service; its one HUD terminal (82/00,
+        # display 0) feeds the windshield HUD, so the picture goes to display 0's MAP and the plain GUIDANCE drawing leaves it alone
+        self.env['CHS_NULL_FAMILY'] = 'mini-digital'
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m', rem=4300))
+        show0 = re.compile(r'show_bitmap d=0 a=2 x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+)')
+        text = self.wait_log(lambda t: show0.findall(t))
+        self.assertEqual(tuple(int(x) for x in show0.findall(text)[0]), (0, 0, 248, 116))
+        rg = self.rglog()
+        self.assertIn("the picture goes there", rg)
+        self.assertIn('wide view: HUD MAP claimed: 0 (family mini-digital', rg)
+        self.send('sleep 1500')
+        self.msg(0x5201, T.update(idx=0, metres=350, text='350 m'))
+        self.send('sleep 1500')
+        after = self.log.read_text().split('show_bitmap d=0 a=2', 1)[1]
+        self.assertNotIn('show_drawing d=0 a=0', after)                    # the arrow drawing stays off while the picture is up
 
     def test_guidance_drawing_left_alone_while_wide_view_holds_the_hud(self):
         self.start_service()

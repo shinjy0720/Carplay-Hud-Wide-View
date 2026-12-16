@@ -37,6 +37,7 @@ void rgw_event(const struct chs_event *ev);
 /* route: a maneuver is shown (rgchs.c "show" or "keep"); have / v as rg_view_get gave them */
 void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *v, int have, int route, unsigned now);
 int rgw_owns_hud(void);
+int rgw_display(void);                              /* the display Wide View draws on: the HUD, or 0 on the MINI digital cluster */
 void rgw_remove(struct chs *c);
 
 #ifdef __cplusplus

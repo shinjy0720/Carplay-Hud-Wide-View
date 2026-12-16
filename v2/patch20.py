@@ -172,7 +172,7 @@ CHS = [
      "      if (n > 0) {\n        rgc_events++;\n        rgw_event(&ev); /* Wide View */\n"),
     ("      for (d = 0; d < CHS_DISPLAYS; d++)\n        rgc_draw(d, &L, now);\n",
      "      for (d = 0; d < CHS_DISPLAYS; d++)\n"
-     "        if (!(d == CHS_DISPLAY_HUD && rgw_owns_hud())) /* Wide View holds the HUD: its picture, not this drawing */\n"
+     "        if (!(d == rgw_display() && rgw_owns_hud())) /* Wide View holds the HUD: its picture, not this drawing */\n"
      "          rgc_draw(d, &L, now);\n"),
     ("    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n",
      "    rgw_step(rgc_c, caps_ok ? &caps : 0, &v, have, show || keep, now); /* Wide View: route or no-route picture */\n"
