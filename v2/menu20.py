@@ -29,6 +29,10 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     ('hud_climate_off', 'Climate on a change', '공조 바뀔 때 표시'),
     ('hud_tacho_off', 'Rev counter in Sport mode', 'Sport 모드에서 회전수 막대'),
     ('+most_capture', 'MOST capture (climate)', 'MOST 기록 (공조 찾기용, 재시작 후)'),  # "+": ticked = the file present
+    # 0.2.0-beta.31 (12/17, the user's video): on the MINI digital cluster the service set the cluster's selection to navigation only
+    # (E0/0 702 Set 0400) before pictures and every 30 s: the iDrive 계기판 ticks (GREEN, 평균 연비, 날짜 ...) went. Off by default
+    # (clusterhud switch kombi_nav 0): tick 계기판 > 내비게이션 yourself, with the others.
+    ('+kombi_nav_auto', 'Pick the cluster navigation view (restart)', '계기판 내비게이션 자동 선택 (재시작 후)'),
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
