@@ -67,6 +67,14 @@ def col_rows():  # (model index, model, j, Korean label)
             out.append((m, car, j + 1, '%s (%s)' % (p['ko'], p['code'])))
     return out
 ACT_MID, ST_MID, CMP_MID, TXM_MID, TXT_MID = 850, 851, 852, 853, 310
+# 0.2.0-beta.26 (the user, 12/16): how long the car takes to cross without a route, 1..5 minutes (file hud_car_move_min "1".."5",
+# no file = 5, as before). Ids 1440..1484, texts 390..395 (unused).
+MOVES = [(m, '%d min' % m, '%d분' % m) for m in (1, 2, 3, 4, 5)]
+ACT_MOV, ST_MOV, CMP_MOV, TXM_MOV, TXT_MOV = 1440, 1441, 1442, 1443, 390
+
+
+def mov_ids(j):
+    return 1450 + j, 1460 + j, 1470 + j, 1480 + j, 391 + j
 TXT_SUB_HELP = 330
 # 0.2.0-beta.18: "USB에서 업데이트" and "로그 USB에 옮기기" in the first screen, above "Restart to apply" (MINI Custom App 1.6.39 / 1.6.48)
 USB_ROWS = [  # (action, component, bool model, text model, text, English, Korean)
@@ -155,6 +163,7 @@ def xml(s):
     acts = ['<hmiAction id="%d" target="%d"/>' % (ACT_SUB, ST_SUB), '<hmiAction id="%d" target="%d"/>' % (ACT_MID, ST_MID)]
     acts += ['<raAction id="%d"/>' % row_ids(k)[0] for k in range(len(ROWS))]
     acts += ['<raAction id="%d"/>' % mid_ids(j)[0] for j in range(len(MIDS))]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_MOV, ST_MOV)] + ['<raAction id="%d"/>' % mov_ids(j)[0] for j in range(len(MOVES))]
     acts += ['<raAction id="%d"/>' % r[0] for r in USB_ROWS]
     acts += ['<hmiAction id="%d" target="%d"/>' % (col_state(m)[1], col_state(m)[0]) for m in range(len(CAR_ORDER))]
     acts += ['<raAction id="%d"/>' % col_ids(m, j)[0] for m, car, j, lab in col_rows()]
@@ -167,6 +176,10 @@ def xml(s):
         a, c, m, t, x = mid_ids(j)
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for a, c, m, t, x, en, kr in USB_ROWS:
+        mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MOV, TXT_MOV)]
+    for j in range(len(MOVES)):
+        a, c, m, t, x = mov_ids(j)
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for m in range(len(CAR_ORDER)):
         st, ha, bt, tm, tx = col_state(m)
@@ -185,6 +198,7 @@ def xml(s):
     si = ci[:-4] if len(ci) >= 4 else ''
     rows = ''.join('\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + row_ids(k)[:4]) for k in range(len(ROWS)))
     rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
+    rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MOV, CMP_MOV, TXM_MOV)  # beta.26
     radios = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mid_ids(j)[:4])
                      for j in range(len(MIDS)))
     radios += ''.join('\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, col_state(m)[1], col_state(m)[2], col_state(m)[3])
@@ -193,6 +207,10 @@ def xml(s):
               % (si, ST_SUB, TXM_SUB, si, rows, si, si))
     states += ('\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                % (si, ST_MID, TXM_MID, si, radios, si, si))
+    mv = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mov_ids(j)[:4])
+                 for j in range(len(MOVES)))
+    states += ('\n%s<hmiState id="%d" text="Car crossing time" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+               % (si, ST_MOV, TXM_MOV, si, mv, si, si))
     for m in range(len(CAR_ORDER)):  # beta.19: one list of paints a model
         st, ha, bt, tm, tx = col_state(m)
         rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + col_ids(m, j)[:4])
@@ -240,6 +258,11 @@ def texts(s, ko_path):
     for a, c, m, t, x, en, kr in USB_ROWS:
         add[x] = en
         ko[x] = kr
+    add[TXT_MOV] = 'Car crossing time (no route)'
+    ko[TXT_MOV] = '경로 없을 때 차 움직이는 시간'
+    for j, (mn, en, kr) in enumerate(MOVES):
+        add[mov_ids(j)[4]] = en
+        ko[mov_ids(j)[4]] = kr
     for m, car in enumerate(CAR_ORDER):
         add[col_state(m)[4]] = '%s paint' % car.upper()
         ko[col_state(m)[4]] = '%s 색상' % CAR_KO[car]
@@ -267,9 +290,10 @@ def cpm(s):
                       for k, (f, en, kr) in enumerate(ROWS))
     mids = ',\n'.join('  { %s, %du, %du }' % ('"%s"' % w if w else '0', mid_ids(j)[0], mid_ids(j)[2]) for j, (w, en, kr) in enumerate(MIDS))
     labels = ', '.join('"%s"' % en for f, en, kr in ROWS)
+    movs = ',\n'.join('  { %d, %du, %du }' % (mn, mov_ids(j)[0], mov_ids(j)[2]) for j, (mn, en, kr) in enumerate(MOVES))
     # the C++ (v2/menu20_cpm.inc): plain C++ with @NAME@ slots, filled here (no Python % escapes in it)
     code = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'menu20_cpm.inc'), encoding='utf-8').read()
-    code = code.replace('@ROWS@', rows).replace('@LABELS@', labels).replace('@MIDS@', mids)
+    code = code.replace('@ROWS@', rows).replace('@LABELS@', labels).replace('@MIDS@', mids).replace('@MOVS@', movs)
     cr = col_rows()
     code = code.replace('@COLS@', ',\n'.join('  { "%s", %du, %du, %du }' % (car, j, col_ids(m, j)[0], col_ids(m, j)[2]) for m, car, j, lab in cr))
     code = code.replace('@STUBS@', ', '.join('onWvCol<%d>' % i for i in range(len(cr))))
