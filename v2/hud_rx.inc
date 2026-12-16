@@ -77,6 +77,28 @@ void wvGpsSeen(const u8 *d, u32 n) {  // [0-3] longitude [4-7] latitude (2^32 = 
     g_log(m);
   }
 }
+// 0.2.0-beta.26 (car 12/16, digital cluster: the picture went away about a minute after start and came back with a reboot): the BMW
+// navigation set the HUD up again (CreateInstance answers 0101 > its client, fkt 200 op d, for frame 3 0x10 and the junction view 0x13 /
+// 0x14), which leaves our picture's instance empty and frame 3 hidden; the clusterhud service does not know. Seen here (the HMI hears
+// every HUD message), counted in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>": Wide View in mm-ipod then claims the HUD again.
+const char *const kWvHudSetupFile = "/dev/shmem/carplaymenu-hudsetup";
+u32 g_wvHsSeq, g_wvHsN;
+void wvHudSetupSeen(const u8 *d, u32 n) {  // [0-1] the client's handle, [2-3] the instance
+  if (n < 4)
+    return;
+  u32 inst = (u32)d[2] << 8 | d[3];
+  if (inst != 0x10 && inst != 0x13 && inst != 0x14)
+    return;
+  char b[32];
+  int k = snprintf(b, sizeof b, "hs1 %u\n", ++g_wvHsSeq);
+  if (k > 0 && (u32)k < sizeof b)
+    wvFileWrite(kWvHudSetupFile, b, (u32)k);
+  if (g_log && g_wvHsN++ < 20) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the BMW navigation created instance %02x again: Wide View claims the HUD again", inst);
+    g_log(m);
+  }
+}
 void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
   if (n < 2)
     return;

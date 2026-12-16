@@ -224,6 +224,8 @@ HUD = [
      "      wvClimSeen(fkt == 0x223, p + 32, an);\n"
      "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xC73)  // Wide View: the driving mode (beta.17)\n"
      "      wvModeSeen(p + 32, an);\n"
+     "    if (fb == 0x82 && fkt == 0x200 && op == 0xD && dst != g_self)  // Wide View beta.26: the BMW navigation set the HUD up again\n"
+     "      wvHudSetupSeen(p + 32, an);\n"
      "    if (fb == 0x05 && inst == 0 && op == 0xC && src != g_self)  // Wide View beta.24: the vehicle data's provider (the revs' Get)\n"
      "      g_wvVehSrc = src;\n"
      "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xCD0)  // Wide View beta.24: the revs (EngineSpeed2)\n"

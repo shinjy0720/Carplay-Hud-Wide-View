@@ -74,6 +74,50 @@ bool wvMidSet(int k) {
   logLine(b);
   return true;
 }
+// 0.2.0-beta.26: "경로 없을 때 차 움직이는 시간" 1..5 minutes (hud_car_move_min, no file = 5)
+struct WvMov {
+  int min;
+  unsigned action, model;
+};
+const WvMov kWvMovs[] = {
+@MOVS@
+};
+const int kWvMovN = sizeof kWvMovs / sizeof kWvMovs[0];
+int wvMovLevel() {
+  char p[160], w[4] = { 0 };
+  snprintf(p, sizeof p, "%s/hud_car_move_min", kCfgDir);
+  int fd = open(p, 0);
+  if (fd >= 0) {
+    long n = read(fd, w, 3);
+    (void)n;
+    close(fd);
+  }
+  for (int j = 0; j < kWvMovN; j++)
+    if (w[0] == '0' + kWvMovs[j].min)
+      return j;
+  return kWvMovN - 1;  // 5 minutes
+}
+bool wvMovSet(int k) {
+  char p[160];
+  snprintf(p, sizeof p, "%s/hud_car_move_min", kCfgDir);
+  int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd >= 0) {
+    char c = (char)('0' + kWvMovs[k].min);
+    long w = write(fd, &c, 1);
+    (void)w;
+    close(fd);
+  }
+  for (int j = 0; j < kWvMovN; j++)
+    g_app->updateModel(kWvMovs[j].model, j == k);
+  char b[96];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: car crossing time without a route -> %d min", kWvMovs[k].min);
+  logLine(b);
+  return true;
+}
+template <int K>
+bool onWvMov(void *, const bmw::Parcel &) {
+  return wvMovSet(K);
+}
 template <int K>
 bool onWvRow(void *, const bmw::Parcel &) {
   return wvRowSet(K);
@@ -287,6 +331,13 @@ void wvRegister(bmw::PluginApp *self) {
     d.stub = mids[k];
     self->addHandler(kWvMids[k].action, d);
   }
+  static const Stub movs[5] = { onWvMov<0>, onWvMov<1>, onWvMov<2>, onWvMov<3>, onWvMov<4> };  // beta.26
+  for (int k = 0; k < kWvMovN && k < 5; k++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = movs[k];
+    self->addHandler(kWvMovs[k].action, d);
+  }
 }
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
@@ -297,5 +348,8 @@ void wvTicks(bmw::PluginApp *self) {
   int lv = wvMidLevel();
   for (int j = 0; j < kWvMidN; j++)
     self->updateModel(kWvMids[j].model, j == lv);
+  int mv = wvMovLevel();  // beta.26
+  for (int j = 0; j < kWvMovN; j++)
+    self->updateModel(kWvMovs[j].model, j == mv);
 }
 

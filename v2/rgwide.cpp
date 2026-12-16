@@ -111,7 +111,7 @@ void crashStable(u32 now, u32 t0) {
 
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho;
-  u8 car, paint, mid;  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+  u8 car, paint, mid, moveMin;  // moveMin (beta.26): the car's crossing time without a route, 1..5 minutes (hud_car_move_min)  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
 Opts g_o;
@@ -126,6 +126,10 @@ const Opts &opts(u32 now) {
     g_o.addr = !has("hud_offnavi_off");
     g_o.blink = !has("hud_blink_off");
     g_o.move = !has("hud_car_move_off");
+    {  // beta.26: hud_car_move_min "1".."5" (no file: 5, as before)
+      char mm[4] = { 0 };
+      g_o.moveMin = cfgRead("hud_car_move_min", mm, 1) == 1 && mm[0] >= '1' && mm[0] <= '5' ? (u8)(mm[0] - '0') : 5;
+    }
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
     char z[12] = { 0 };
@@ -605,11 +609,13 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   }
   v.car = o.car;
   v.carPaint = o.paint;
-  if (o.car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
+  if (o.car && o.move) {  // in from the right edge, out at the left one, every 1..5 minutes (beta.26: the menu), a step every 2 s
     u32 span = (u32)(wv::W + wv::carW(o.car, o.paint));
-    u32 t = udiv(now, 2000u) % 150u;
+    u32 steps = (u32)(o.moveMin ? o.moveMin : 5) * 30u;
+    u32 t = udiv(now, 2000u);
+    t -= udiv(t, steps) * steps;  // t % steps without the EABI helper
     v.carMove = true;
-    v.carX = wv::W - (int)udiv(t * span, 149u);
+    v.carX = wv::W - (int)udiv(t * span, steps - 1u);
   }
   if (!v.car && w.song_known && w.title[0] && (o.mid == 0 || (o.mid == 1 && v.song[0]))) {
     v.np = true;
@@ -836,6 +842,34 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (g_h.gave_up)
     return;
+  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again 2.5 s
+    // after its last instance, so the service shows frame 3 and the picture again (before: gone until a reboot, car 12/16)
+    static u32 readMs, seen, pendMs;
+    static bool init;
+    if (!readMs || now - readMs >= 500u) {
+      readMs = now ? now : 1;
+      char b[24];
+      int n = rg_file_read("/dev/shmem/carplaymenu-hudsetup", b, sizeof b);
+      u32 seq = 0;
+      if (n > 4 && b[0] == 'h' && b[1] == 's' && b[2] == '1') {
+        const char *q = b + 3;
+        seq = (u32)sNum(q);
+      }
+      if (!init)
+        init = true, seen = seq;
+      else if (seq != seen)
+        seen = seq, pendMs = now ? now : 1;
+    }
+    if (pendMs && now - pendMs >= 2500u) {
+      pendMs = 0;
+      if (g_h.claimed) {
+        chs_release(c, g_disp, CHS_AREA_MAP);
+        g_h.claimed = g_h.owns = false;
+        g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
+        say("wide view: the BMW navigation set the HUD up again: the HUD claimed again");
+      }
+    }
+  }
   if (!g_h.claimed) {
     if (g_h.claim_ms && now - g_h.claim_ms < (g_h.fails ? 2000u : 1000u))
       return;
