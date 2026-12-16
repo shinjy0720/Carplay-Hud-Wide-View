@@ -205,6 +205,13 @@ HUD = [
      "    if (!(fkt == 0xC05 && op == kOpResultAck && src != g_self && dst != g_self))  // Wide View beta.18: not the picture answers\n"
      "      dbgMsg(src == g_self ? \"echo\" : dst == g_self ? \"in  \" : \"seen\", src, dst, fkt, op, p, len);\n"),
     ("void onData(void *, void *is) {", HUD_RX),
+    # beta.24: the revs' Get (hud_rx.inc wvMostRpmTurn) through the client's own sender: send() is off in this build (HUD_NO_MOST),
+    # sendIn is not; one Get of 05/00 0cd0 with no data, nothing else
+    ("// one of our handles in the other terminal's numbering",
+     "bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {  // Wide View beta.24: a Get with no data (the revs)\n"
+     "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
+     "  return sendIn(p, dst, fb, inst, fkt, 1 /* Get */, (const u8 *)0, 0, 0, false);\n}\n"
+     "// one of our handles in the other terminal's numbering"),
     ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
      "    wvCapture(fb, inst, fkt, op, p + 32, an);  // Wide View: the MOST capture (switch most_capture)\n"
      "    if (fb == 0x52 && inst == 0 && op == 0xC && fkt == 0x27B)  // Wide View: the BMW navigation's position texts\n"
@@ -217,6 +224,10 @@ HUD = [
      "      wvClimSeen(fkt == 0x223, p + 32, an);\n"
      "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xC73)  // Wide View: the driving mode (beta.17)\n"
      "      wvModeSeen(p + 32, an);\n"
+     "    if (fb == 0x05 && inst == 0 && op == 0xC && src != g_self)  // Wide View beta.24: the vehicle data's provider (the revs' Get)\n"
+     "      g_wvVehSrc = src;\n"
+     "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xCD0)  // Wide View beta.24: the revs (EngineSpeed2)\n"
+     "      wvEngineSpeedSeen(p + 32, an);\n"
      "    if (fb == 0x05)\n"
      "      wvDriveTick();\n"
      "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"

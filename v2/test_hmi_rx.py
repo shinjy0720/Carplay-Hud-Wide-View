@@ -29,6 +29,7 @@ static void (*g_log)(const char *) = logLine;
 #include <pthread.h>
 static int wvTestThread(int *, const void *, void *(*f)(void *), void *a) { pthread_t p; return pthread_create(&p, 0, f, a); }
 #define pthread_create wvTestThread
+static bool wvMostGet(u16, u8, u8, u16) { return false; }
 '''
 
 MAIN = r'''
