@@ -671,6 +671,21 @@ Hud g_h;
 
 extern "C" int rgw_on(void) { return !has("wideview_off"); }
 
+// Where the picture goes (0.2.0-beta.21). The service's HUD display normally; on the MINI digital cluster (family mini-digital,
+// IC_MID-G3_5) the service has no HUD transport ("HUD 480x240 when fitted. No transport row"), but the one HUD terminal there, 82/00
+// in the cluster unit (display 0 to the service, 'cluster'), is what feeds the windshield HUD: on a car with the digital cluster and
+// a HUD the plain 2.0 arrow drawn on display 0 showed on the HUD (log 2026-12-16, "family mini-digital ... HUD not fitted"). So there
+// the picture goes to display 0's MAP (junction view 0x13), the same frame 3 slot the MINI HUD uses.
+static int g_disp = CHS_DISPLAY_HUD;
+extern "C" int rgw_display(void) { return g_disp; }
+static bool isFamily(const char *a, const char *b) {
+  while (*a && *a == *b) a++, b++;
+  return *a == *b;
+}
+static bool canMap(const struct chs_display_caps &dc) {
+  return dc.installed && dc.allowed && (dc.area[CHS_AREA_MAP].installed & CHS_KIND_BITMAP);
+}
+
 // the plain 2.0 GUIDANCE drawing stays off the HUD while Wide View holds it or is still getting it (the first claim, a claim again
 // after a refusal): before 0.2.0-beta.15 it came up in those gaps (the "old guidance")
 extern "C" int rgw_owns_hud(void) {
@@ -686,7 +701,7 @@ void hudFail(const char *why) {
 }
 
 extern "C" void rgw_event(const struct chs_event *ev) {
-  if (ev->display != CHS_DISPLAY_HUD || ev->area != CHS_AREA_MAP)
+  if (ev->display != g_disp || ev->area != CHS_AREA_MAP)
     return;
   if (ev->type == CHS_EV_BITMAP_FREE)
     g_h.free_ok = true;
@@ -713,7 +728,7 @@ extern "C" void rgw_remove(struct chs *c) {
   bm.format = CHS_PIX_ARGB8888;
   bm.w = wv::W, bm.h = wv::H;
   bm.pixels = 0;  // NULL removes the picture: the guidance frame comes back
-  chs_bitmap(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, &bm);
+  chs_bitmap(c, g_disp, CHS_AREA_MAP, &bm);
   g_h.sent = false;
   g_h.key = 0;
 }
@@ -787,7 +802,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   if (!o.on) {  // switched off in the menu: our picture down, the HUD back to the plain 2.0 drawing
     if (g_h.claimed) {
       rgw_remove(c);
-      chs_release(c, CHS_DISPLAY_HUD, CHS_AREA_MAP);
+      chs_release(c, g_disp, CHS_AREA_MAP);
       g_h.claimed = g_h.owns = false;
       say("wide view: off (switch wideview_off)");
     }
@@ -795,8 +810,19 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (!caps)
     return;
-  const struct chs_display_caps &dc = caps->display[CHS_DISPLAY_HUD];
-  bool can = dc.installed && dc.allowed && (dc.area[CHS_AREA_MAP].installed & CHS_KIND_BITMAP);
+  if (!g_h.claimed) {  // which display: chosen while nothing is claimed (the family is known once the service answers)
+    int want = CHS_DISPLAY_HUD;
+    if (!canMap(caps->display[CHS_DISPLAY_HUD]) && isFamily(caps->family, "mini-digital") && canMap(caps->display[CHS_DISPLAY_CLUSTER]))
+      want = CHS_DISPLAY_CLUSTER;
+    if (want != g_disp) {
+      g_disp = want;
+      say(want == CHS_DISPLAY_CLUSTER ? "wide view: MINI digital cluster: the HUD is fed from the cluster's HUD terminal (82/00, the "
+                                        "service's display 0): the picture goes there"
+                                      : "wide view: the picture goes to the service's HUD display");
+    }
+  }
+  const struct chs_display_caps &dc = caps->display[g_disp];
+  bool can = canMap(dc);
   if (!can) {
     if (!g_h.said_no) {
       g_h.said_no = true;
@@ -814,7 +840,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     if (g_h.claim_ms && now - g_h.claim_ms < (g_h.fails ? 2000u : 1000u))
       return;
     g_h.claim_ms = now ? now : 1;
-    int n = chs_claim(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, CHS_KIND_BITMAP, 0);
+    int n = chs_claim(c, g_disp, CHS_AREA_MAP, CHS_KIND_BITMAP, 0);
     if (n == CHS_E_PENDING || n == CHS_E_NOSVC)
       return;
     g_h.claimed = true;
@@ -892,7 +918,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   bm.x = 0, bm.y = 0, bm.w = wv::W, bm.h = wv::H;  // the junction view's own box: never the extended x = -158
   bm.format = CHS_PIX_ARGB8888;
   bm.pixels = g_argb;
-  int n = chs_bitmap(c, CHS_DISPLAY_HUD, CHS_AREA_MAP, &bm);
+  int n = chs_bitmap(c, g_disp, CHS_AREA_MAP, &bm);
   if (n == CHS_E_BUSY || n == CHS_E_PENDING)
     return;  // again next cycle
   if (n != CHS_OK) {
