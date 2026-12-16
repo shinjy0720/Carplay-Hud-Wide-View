@@ -66,7 +66,7 @@ class WideView(T.EndToEnd):
             'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
-            'test_service_lost_session_opened_again')
+            'test_service_lost_session_opened_again', 'test_bmw_navigation_setup_claimed_again_within_a_second')
 
     def setUp(self):
         super().setUp()
@@ -111,6 +111,32 @@ class WideView(T.EndToEnd):
         self.msg(0x5201, T.update(idx=0, metres=300, text='300 m'))
         self.wait_log(lambda t: len(self.shows(t)) > n, timeout=15)
         self.assertNotIn('stopping;', self.rglog())
+
+    def test_bmw_navigation_setup_claimed_again_within_a_second(self):
+        # 0.2.0-beta.29 (the user: 4 s without the picture while driving is too long): the HMI's count of the BMW navigation's HUD
+        # set-ups (hs1 <seq>) moves on -> the HUD claimed again 0.7 s after the last message, the picture sent again
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-hudsetup'
+        f.write_text('hs1 1\n')
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_log(lambda t: self.shows(t))
+        import time
+        time.sleep(1.0)
+        f.write_text('hs1 2\n')
+        t0 = time.monotonic()
+        self.wait_rglog(lambda r: 'the HUD claimed again' in r, timeout=5)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        n = self.rglog().count('HUD MAP claimed: 0')
+        self.wait_rglog(lambda r: r.count('HUD MAP claimed: 0') > n - 1 and 'claimed again' in r, timeout=5)
+        self.assertGreaterEqual(self.rglog().count('HUD MAP claimed: 0'), 2)
 
     def test_mini_digital_cluster_picture_on_display_0(self):
         # 0.2.0-beta.21: the MINI digital cluster (family mini-digital) has no HUD display in the service; its one HUD terminal (82/00,

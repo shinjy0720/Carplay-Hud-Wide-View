@@ -859,11 +859,13 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (g_h.gave_up)
     return;
-  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again 4 s
-    // after its last instance, so the service shows frame 3 and the picture again (before: gone until a reboot, car 12/16)
+  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again
+    // once it has been quiet 0.7 s, so the service shows frame 3 and the picture again (before: gone until a reboot, car 12/16).
+    // beta.29 (the user: 4 s without the picture is too long while driving): read every 100 ms, quiet 0.7 s (was 500 ms / 4 s); a
+    // message after the claim claims again, so a long burst costs a short blink each time, never seconds without the picture
     static u32 readMs, seen, pendMs;
     static bool init;
-    if (!readMs || now - readMs >= 500u) {
+    if (!readMs || now - readMs >= 100u) {
       readMs = now ? now : 1;
       char b[24];
       int n = rg_file_read("/dev/shmem/carplaymenu-hudsetup", b, sizeof b);
@@ -875,9 +877,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
       if (!init)
         init = true, seen = seq;
       else if (seq != seen)
-        seen = seq, pendMs = now ? now : 1;  // beta.27: each message of the burst moves it on: one claim, 4 s after the last
+        seen = seq, pendMs = now ? now : 1;  // beta.27: each message of the burst moves it on: one claim, 0.7 s after the last
     }
-    if (pendMs && now - pendMs >= 4000u) {
+    if (pendMs && now - pendMs >= 700u) {
       pendMs = 0;
       if (g_h.claimed) {
         chs_release(c, g_disp, CHS_AREA_MAP);
