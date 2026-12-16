@@ -74,93 +74,61 @@ bool wvMidSet(int k) {
   logLine(b);
   return true;
 }
-// 0.2.0-beta.26: "경로 없을 때 차 움직이는 시간" 1..5 minutes (hud_car_move_min, no file = 5)
-struct WvMov {
-  int min;
+// one-of-several choices kept as one character in a switch file (rgwide.cpp reads it within 5 s): beta.26 "경로 없을 때 차 움직이는
+// 시간" (hud_car_move_min "1".."5", no file = 5) and beta.29 "변속 표시 회전수 (스포츠)" (hud_shift "0".."4", no file = "3" 6000 rpm)
+struct WvPick {
+  const char *file;
+  char code;
+  bool dflt;  // the choice when there is no file (or an unknown character in it)
   unsigned action, model;
+  const char *what;  // for the log
 };
-const WvMov kWvMovs[] = {
-@MOVS@
+const WvPick kWvPicks[] = {
+@PICKS@
 };
-const int kWvMovN = sizeof kWvMovs / sizeof kWvMovs[0];
-int wvMovLevel() {
+const int kWvPickN = sizeof kWvPicks / sizeof kWvPicks[0];
+bool wvSameFile(const char *a, const char *b) {  // cpm.cpp has no libc string functions
+  while (*a && *a == *b)
+    a++, b++;
+  return *a == *b;
+}
+bool wvPickOn(int k) {  // the file's character is this choice's (or no file / unknown and this is the default)
+  const char *f = kWvPicks[k].file;
   char p[160], w[4] = { 0 };
-  snprintf(p, sizeof p, "%s/hud_car_move_min", kCfgDir);
+  snprintf(p, sizeof p, "%s/%s", kCfgDir, f);
   int fd = open(p, 0);
   if (fd >= 0) {
-    long n = read(fd, w, 3);
+    long n = read(fd, w, 1);
     (void)n;
     close(fd);
   }
-  for (int j = 0; j < kWvMovN; j++)
-    if (w[0] == '0' + kWvMovs[j].min)
-      return j;
-  return kWvMovN - 1;  // 5 minutes
+  bool known = false;
+  for (int j = 0; j < kWvPickN; j++)
+    if (wvSameFile(kWvPicks[j].file, f) && w[0] == kWvPicks[j].code)
+      known = true;
+  return known ? w[0] == kWvPicks[k].code : kWvPicks[k].dflt;
 }
-bool wvMovSet(int k) {
+bool wvPickSet(int k) {
+  const WvPick &c = kWvPicks[k];
   char p[160];
-  snprintf(p, sizeof p, "%s/hud_car_move_min", kCfgDir);
+  snprintf(p, sizeof p, "%s/%s", kCfgDir, c.file);
   int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd >= 0) {
-    char c = (char)('0' + kWvMovs[k].min);
-    long w = write(fd, &c, 1);
+    long w = write(fd, &c.code, 1);
     (void)w;
     close(fd);
   }
-  for (int j = 0; j < kWvMovN; j++)
-    g_app->updateModel(kWvMovs[j].model, j == k);
-  char b[96];
-  snprintf(b, sizeof b, "CarPlayMenu: Wide View: car crossing time without a route -> %d min", kWvMovs[k].min);
+  for (int j = 0; j < kWvPickN; j++)
+    if (wvSameFile(kWvPicks[j].file, c.file))
+      g_app->updateModel(kWvPicks[j].model, j == k);
+  char b[120];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: %s -> %s", c.file, c.what);
   logLine(b);
   return true;
 }
 template <int K>
-bool onWvMov(void *, const bmw::Parcel &) {
-  return wvMovSet(K);
-}
-// 0.2.0-beta.29: "변속 표시 회전수 (스포츠)" off / 5000..6500 rpm (hud_shift "0".."4", no file = "3")
-struct WvSft {
-  int code;
-  unsigned action, model;
-};
-const WvSft kWvSfts[] = {
-@SFTS@
-};
-const int kWvSftN = sizeof kWvSfts / sizeof kWvSfts[0];
-int wvSftLevel() {
-  char p[160], w[4] = { 0 };
-  snprintf(p, sizeof p, "%s/hud_shift", kCfgDir);
-  int fd = open(p, 0);
-  if (fd >= 0) {
-    long n = read(fd, w, 3);
-    (void)n;
-    close(fd);
-  }
-  for (int j = 0; j < kWvSftN; j++)
-    if (w[0] == '0' + kWvSfts[j].code)
-      return j;
-  return 3;  // 6000 rpm
-}
-bool wvSftSet(int k) {
-  char p[160];
-  snprintf(p, sizeof p, "%s/hud_shift", kCfgDir);
-  int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (fd >= 0) {
-    char c = (char)('0' + kWvSfts[k].code);
-    long w = write(fd, &c, 1);
-    (void)w;
-    close(fd);
-  }
-  for (int j = 0; j < kWvSftN; j++)
-    g_app->updateModel(kWvSfts[j].model, j == k);
-  char b[96];
-  snprintf(b, sizeof b, "CarPlayMenu: Wide View: shift light -> %d", kWvSfts[k].code);
-  logLine(b);
-  return true;
-}
-template <int K>
-bool onWvSft(void *, const bmw::Parcel &) {
-  return wvSftSet(K);
+bool onWvPick(void *, const bmw::Parcel &) {
+  return wvPickSet(K);
 }
 template <int K>
 bool onWvRow(void *, const bmw::Parcel &) {
@@ -360,35 +328,15 @@ void wvRegister(bmw::PluginApp *self) {
     self->addHandler(usbup::kActLogs, u);
   }
   typedef bool (*Stub)(void *, const bmw::Parcel &);
-  static const Stub rows[12] = { onWvRow<0>, onWvRow<1>, onWvRow<2>, onWvRow<3>, onWvRow<4>,  onWvRow<5>,
-                                 onWvRow<6>, onWvRow<7>, onWvRow<8>, onWvRow<9>, onWvRow<10>, onWvRow<11> };
-  static const Stub mids[8] = { onWvMid<0>, onWvMid<1>, onWvMid<2>, onWvMid<3>, onWvMid<4>, onWvMid<5>, onWvMid<6>, onWvMid<7> };
-  for (int k = 0; k < kWvRowN && k < 12; k++) {
-    bmw::ActionDelegate d;
-    d.object = self;
-    d.stub = rows[k];
-    self->addHandler(kWvRows[k].action, d);
-  }
-  for (int k = 0; k < kWvMidN && k < 8; k++) {
-    bmw::ActionDelegate d;
-    d.object = self;
-    d.stub = mids[k];
-    self->addHandler(kWvMids[k].action, d);
-  }
-  static const Stub movs[5] = { onWvMov<0>, onWvMov<1>, onWvMov<2>, onWvMov<3>, onWvMov<4> };  // beta.26
-  for (int k = 0; k < kWvMovN && k < 5; k++) {
-    bmw::ActionDelegate d;
-    d.object = self;
-    d.stub = movs[k];
-    self->addHandler(kWvMovs[k].action, d);
-  }
-  static const Stub sfts[5] = { onWvSft<0>, onWvSft<1>, onWvSft<2>, onWvSft<3>, onWvSft<4> };  // beta.29
-  for (int k = 0; k < kWvSftN && k < 5; k++) {
-    bmw::ActionDelegate d;
-    d.object = self;
-    d.stub = sfts[k];
-    self->addHandler(kWvSfts[k].action, d);
-  }
+  static const Stub rows[] = { @ROWSTUBS@ }, mids[] = { @MIDSTUBS@ }, picks[] = { @PICKSTUBS@ };
+  bmw::ActionDelegate d;
+  d.object = self;
+  for (int k = 0; k < kWvRowN; k++)
+    d.stub = rows[k], self->addHandler(kWvRows[k].action, d);
+  for (int k = 0; k < kWvMidN; k++)
+    d.stub = mids[k], self->addHandler(kWvMids[k].action, d);
+  for (int k = 0; k < kWvPickN; k++)
+    d.stub = picks[k], self->addHandler(kWvPicks[k].action, d);
 }
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
@@ -399,11 +347,7 @@ void wvTicks(bmw::PluginApp *self) {
   int lv = wvMidLevel();
   for (int j = 0; j < kWvMidN; j++)
     self->updateModel(kWvMids[j].model, j == lv);
-  int mv = wvMovLevel();  // beta.26
-  for (int j = 0; j < kWvMovN; j++)
-    self->updateModel(kWvMovs[j].model, j == mv);
-  int sv = wvSftLevel();  // beta.29
-  for (int j = 0; j < kWvSftN; j++)
-    self->updateModel(kWvSfts[j].model, j == sv);
+  for (int k = 0; k < kWvPickN; k++)
+    self->updateModel(kWvPicks[k].model, wvPickOn(k));
 }
 
