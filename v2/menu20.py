@@ -33,6 +33,8 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     # (E0/0 702 Set 0400) before pictures and every 30 s: the iDrive 계기판 ticks (GREEN, 평균 연비, 날짜 ...) went. Off by default
     # (clusterhud switch kombi_nav 0): tick 계기판 > 내비게이션 yourself, with the others.
     ('+kombi_nav_auto', 'Pick the cluster navigation view (restart)', '계기판 내비게이션 자동 선택 (재시작 후)'),
+    # 0.2.0-beta.32: the cluster selection's bits the 계기판 menu does not show (hud_rx.inc wvKselTick), to bring the factory SLI back
+    ('+kombi_hidden', 'Cluster: hidden items on (SLI test)', '계기판 숨은 항목 켜기 (SLI 시험)'),
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
