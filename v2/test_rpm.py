@@ -39,6 +39,7 @@ static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
   if (g_testAnswer) { u8 d[2] = { 0x1f, 0x40 }; wvEngineSpeedSeen(d, 2); }
   return true;
 }
+static bool wvMostSet(u16, u8, u8, u16, const u8 *, u32) { return false; }  // beta.32 (the cluster selection)
 '''
 
 MAIN = r'''
