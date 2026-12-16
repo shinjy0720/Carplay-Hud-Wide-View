@@ -83,11 +83,14 @@ void wvGpsSeen(const u8 *d, u32 n) {  // [0-3] longitude [4-7] latitude (2^32 = 
 // every HUD message), counted in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>": Wide View in mm-ipod then claims the HUD again.
 const char *const kWvHudSetupFile = "/dev/shmem/carplaymenu-hudsetup";
 u32 g_wvHsSeq, g_wvHsN;
-void wvHudSetupSeen(const u8 *d, u32 n) {  // [0-1] the client's handle, [2-3] the instance
+// beta.27 (car 12/16, the second log: the picture blinked, then went): the BMW navigation's set-up is a burst (0x10 .. 0x15 created and
+// put in frame 3), and the bar 0x15 went into frame 3 half a minute later; each message counts now (CreateInstance of 0x10..0x16, and
+// FrameAddItem into frame 3), and Wide View claims once, after the burst (rgwide.cpp: 4 s without one)
+void wvHudSetupSeen(u32 fkt, const u8 *d, u32 n) {  // 200: [0-1] the client's handle, [2-3] the instance; 22b: [0-1] the frame
   if (n < 4)
     return;
-  u32 inst = (u32)d[2] << 8 | d[3];
-  if (inst != 0x10 && inst != 0x13 && inst != 0x14)
+  u32 inst = fkt == 0x200 ? (u32)d[2] << 8 | d[3] : (u32)d[0] << 8 | d[1];
+  if (fkt == 0x200 ? (inst < 0x10 || inst > 0x16) : inst != 0x10)
     return;
   char b[32];
   int k = snprintf(b, sizeof b, "hs1 %u\n", ++g_wvHsSeq);
@@ -95,7 +98,7 @@ void wvHudSetupSeen(const u8 *d, u32 n) {  // [0-1] the client's handle, [2-3] t
     wvFileWrite(kWvHudSetupFile, b, (u32)k);
   if (g_log && g_wvHsN++ < 20) {
     char m[120];
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the BMW navigation created instance %02x again: Wide View claims the HUD again", inst);
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the BMW navigation set up frame 3 (fkt %03x, %02x): Wide View claims the HUD after it", fkt, inst);
     g_log(m);
   }
 }
