@@ -92,7 +92,7 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
 //   05/00 c73 op c, [0]: 03 Mid, 04 Sport, 07 Green (Green not confirmed: the capture started in it or before it).
 // /dev/shmem/carplaymenu-climate "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>" (tenths; seq up when
 // one of them changes) and /dev/shmem/carplaymenu-drive "drv1 <seq> <mode 1 Sport 2 Green 0 Mid -1> <rpm>" (again every 500 ms: mm-ipod
-// takes it as not known after 2 s; rpm 0 = not known: the revs are not on MOST).
+// takes it as not known after 2 s; rpm 0 = not known). beta.24: the revs are on MOST after all (05/00 0cd0, wvEngineSpeedSeen below).
 const char *const kWvClimFile = "/dev/shmem/carplaymenu-climate", *const kWvDriveFile = "/dev/shmem/carplaymenu-drive";
 int g_wvCl[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 u32 g_wvClSeq, g_wvClN, g_wvDrSeq, g_wvDrMs, g_wvDrN;
@@ -464,11 +464,73 @@ int wvAskRpm(int fd) {
   }
   return -3;
 }
+// 0.2.0-beta.24: the revs on MOST first. Vehicle FBlock 05/00 function 0CD0 (the HMI's CPxyVehicle::CEngineSpeed2), Status: 2 bytes
+// big-endian, quarter rpm (found on a GR Supra's NBT Evo by bryanmishkin/supra-native-hud; the numbers only, no code). The HMI's client
+// asks Get of the node that sends 05/00's status (the vehicle data's provider, g_wvVehSrc) every 150 ms in Sport (the car sends it by
+// itself only now and then); the answer comes back to onData (wvEngineSpeedSeen). Nothing is set and no other function is asked. When
+// 05/00 gives no answer for 3 s, the diagnostic gateway is tried as before (beta.17/22) and MOST again after 60 s.
+bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt);  // after hud.h's sendIn (patch20.py): one Get, no data
+volatile u32 g_wvVehSrc, g_wvMostRpmMs, g_wvMostRpmN, g_wvMostAskN, g_wvMostGiveUpMs;
+void wvEngineSpeedSeen(const u8 *d, u32 n) {
+  if (n < 2)
+    return;
+  u32 r = ((u32)d[0] << 8 | d[1]) >> 2;
+  if (r > 12000)
+    return;
+  g_wvRpm = r, g_wvRpmMs = g_wvMostRpmMs = nowMs() | 1u;
+  g_wvRpmState = WV_RPM_OK;
+  if (g_log && g_wvMostRpmN == 0) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs on MOST (05/00 0cd0 from %04x): %u rpm", (u32)g_wvVehSrc, r);
+    g_log(m);
+  }
+  g_wvMostRpmN++;
+  if (g_wvMode == 1)
+    wvDriveWrite();
+}
+bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: use the gateway
+  if (!g_wvVehSrc)
+    return false;
+  u32 now = nowMs();
+  if (g_wvMostGiveUpMs && (int)(now - g_wvMostGiveUpMs) < 60000)
+    return false;
+  g_wvMostGiveUpMs = 0;
+  static u32 s_askFrom;  // the first ask without an answer since
+  bool sent = wvMostGet((u16)g_wvVehSrc, 0x05, 0, 0xCD0);
+  g_wvMostAskN++;
+  usleep(150000);
+  now = nowMs();
+  if (g_wvMostRpmMs && (int)(now - g_wvMostRpmMs) < 1000) {
+    s_askFrom = 0;
+    return true;
+  }
+  if (!s_askFrom)
+    s_askFrom = now | 1u;
+  if (!sent || (int)(now - s_askFrom) >= 3000) {
+    s_askFrom = 0;
+    g_wvMostGiveUpMs = now | 1u;
+    if (g_log) {
+      char m[140];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: no answer on MOST (05/00 0cd0 to %04x%s): the diagnostic gateway for 60 s",
+               (u32)g_wvVehSrc, sent ? "" : ", not sent");
+      g_log(m);
+    }
+    return false;
+  }
+  return true;
+}
 void *wvRpmThread(void *) {
   u32 misses = 0;
   for (;;) {
     if (g_wvMode != 1) {
       usleep(300000);
+      continue;
+    }
+    if (wvMostRpmTurn())
+      continue;
+    if (!g_wvNet.ok) {
+      g_wvRpmState = WV_RPM_NOSOCK;
+      usleep(500000);
       continue;
     }
     int lease = wvLease();
@@ -531,11 +593,9 @@ void *wvRpmThread(void *) {
   return 0;
 }
 void wvRpmStart() {
-  if (g_wvRpmThread || !wvNetLoad()) {
-    if (!g_wvNet.ok)
-      g_wvRpmState = WV_RPM_NOSOCK;
+  if (g_wvRpmThread)
     return;
-  }
+  wvNetLoad();  // beta.24: the gateway only as the second way; MOST needs no sockets
   g_wvRpmThread = true;
   int t;
   if (pthread_create(&t, 0, wvRpmThread, 0) != 0 && g_log)
@@ -555,9 +615,11 @@ void wvStatusTick() {
                                     "the DME refuses", "the DME does not answer", "ok" };
   char m[400];
   snprintf(m, sizeof m,
-           "CarPlayMenu: HUD: wide view status: position %u, GPS %u (fix %u), climate %u, mode %d (%u messages), revs: %s (%s; "
+           "CarPlayMenu: HUD: wide view status: position %u, GPS %u (fix %u), climate %u, mode %d (%u messages), revs: %s (MOST 05/00 "
+           "0cd0 from %04x: asked %u, answers %u; gateway %s; "
            "connections %u ok / %u not, answers %u, refusals %u (last %02x), gateway busy %u, last %u rpm)",
-           g_wvPosN, g_wvGpsN, g_wvGpsFix, g_wvClN, g_wvMode, g_wvModeN, st[g_wvRpmState], g_wvRpmAsk ? "22 f40c" : "01 0c",
+           g_wvPosN, g_wvGpsN, g_wvGpsFix, g_wvClN, g_wvMode, g_wvModeN, st[g_wvRpmState], (u32)g_wvVehSrc, g_wvMostAskN, g_wvMostRpmN,
+           g_wvRpmAsk ? "22 f40c" : "01 0c",
            g_wvRpmConnOk, g_wvRpmConnNo, g_wvRpmAns, g_wvRpmNeg, g_wvRpmNrc, g_wvRpmBusy, g_wvRpm);
   g_log(m);
 }

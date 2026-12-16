@@ -30,16 +30,29 @@ static void logLine(const char *s) { fprintf(stderr, "%s\n", s); }
 static void (*g_log)(const char *) = logLine;
 static int wvTestThread(int *, const void *, void *(*f)(void *), void *a) { pthread_t p; return pthread_create(&p, 0, f, a); }
 #define pthread_create wvTestThread
+// beta.24: the HMI's MOST client (hud.h): Get 05/00 0cd0 answered by the "car" with 8000 / 4 = 2000 rpm when g_testAnswer
+static int g_testAnswer, g_testGets;
+void wvEngineSpeedSeen(const u8 *, u32);
+static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
+  if (dst == 0x5000 && fb == 0x05 && inst == 0 && fkt == 0xCD0)
+    g_testGets++;
+  if (g_testAnswer) { u8 d[2] = { 0x1f, 0x40 }; wvEngineSpeedSeen(d, 2); }
+  return true;
+}
 '''
 
 MAIN = r'''
 static void show() { char b[128] = {0}; FILE *x = fopen(DRV, "r"); if (x) { fgets(b, sizeof b, x); fclose(x); } printf("%s", b); fflush(stdout); }
 int main(int argc, char **argv) {
   g_wvGateway = "127.0.0.1";
+  const char *how = argc > 1 ? argv[1] : "";
+  if (!strcmp(how, "most") || !strcmp(how, "most-silent"))
+    g_wvVehSrc = 0x5000, g_testAnswer = !strcmp(how, "most");
   u8 mid[4] = { 3, 4, 1, 1 }, sport[4] = { 4, 1, 1, 1 };
   wvModeSeen(mid, 4); usleep(700000); show();                  // Mid: nothing asked
-  wvModeSeen(sport, 4); usleep(1500000); show();               // Sport: the revs
+  wvModeSeen(sport, 4); usleep(!strcmp(how, "most-silent") ? 4500000 : 1500000); show();  // Sport: the revs
   wvModeSeen(mid, 4); usleep(2000000); wvDriveTick(); show();  // Mid again: stale revs dropped
+  fprintf(stderr, "gets %d\n", g_testGets);
   return 0;
 }
 '''
@@ -118,6 +131,33 @@ class Rpm(unittest.TestCase):
         open(os.path.join(d, 't.cpp'), 'w').write(STUBS + code + MAIN.replace('DRV', '"%s/drive"' % d))
         subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         return os.path.join(d, 't')
+
+    def test_revs_on_most_first(self):  # beta.24: 05/00 0cd0 answers: the gateway is not used
+        gw = Gateway()
+        gw.start()
+        try:
+            r = subprocess.run([self.build(), 'most'], check=True, capture_output=True, text=True, timeout=30)
+        finally:
+            gw.stop()
+        out = r.stdout.splitlines()
+        self.assertRegex(out[0], r'^drv1 \d+ 0 0$')
+        self.assertRegex(out[1], r'^drv1 \d+ 1 2000$')
+        self.assertRegex(out[2], r'^drv1 \d+ 0 0$')
+        self.assertEqual(gw.conns, 0)
+        self.assertIn('the revs on MOST (05/00 0cd0 from 5000): 2000 rpm', r.stderr)
+        gets = int(r.stderr.split('gets ')[-1])
+        self.assertTrue(5 <= gets <= 12, gets)                             # every 150 ms in Sport (1.5 s), none in Mid
+
+    def test_gateway_when_most_is_silent(self):  # beta.24: no answer to the Get for 3 s: the gateway as before
+        gw = Gateway()
+        gw.start()
+        try:
+            r = subprocess.run([self.build(), 'most-silent'], check=True, capture_output=True, text=True, timeout=30)
+        finally:
+            gw.stop()
+        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 2000$')
+        self.assertIn('no answer on MOST (05/00 0cd0 to 5000)', r.stderr)
+        self.assertTrue(gw.requests)
 
     def test_revs_from_the_dme_in_sport_only(self):
         gw = Gateway()
