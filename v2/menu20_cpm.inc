@@ -118,6 +118,50 @@ template <int K>
 bool onWvMov(void *, const bmw::Parcel &) {
   return wvMovSet(K);
 }
+// 0.2.0-beta.29: "변속 표시 회전수 (스포츠)" off / 5000..6500 rpm (hud_shift "0".."4", no file = "3")
+struct WvSft {
+  int code;
+  unsigned action, model;
+};
+const WvSft kWvSfts[] = {
+@SFTS@
+};
+const int kWvSftN = sizeof kWvSfts / sizeof kWvSfts[0];
+int wvSftLevel() {
+  char p[160], w[4] = { 0 };
+  snprintf(p, sizeof p, "%s/hud_shift", kCfgDir);
+  int fd = open(p, 0);
+  if (fd >= 0) {
+    long n = read(fd, w, 3);
+    (void)n;
+    close(fd);
+  }
+  for (int j = 0; j < kWvSftN; j++)
+    if (w[0] == '0' + kWvSfts[j].code)
+      return j;
+  return 3;  // 6000 rpm
+}
+bool wvSftSet(int k) {
+  char p[160];
+  snprintf(p, sizeof p, "%s/hud_shift", kCfgDir);
+  int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd >= 0) {
+    char c = (char)('0' + kWvSfts[k].code);
+    long w = write(fd, &c, 1);
+    (void)w;
+    close(fd);
+  }
+  for (int j = 0; j < kWvSftN; j++)
+    g_app->updateModel(kWvSfts[j].model, j == k);
+  char b[96];
+  snprintf(b, sizeof b, "CarPlayMenu: Wide View: shift light -> %d", kWvSfts[k].code);
+  logLine(b);
+  return true;
+}
+template <int K>
+bool onWvSft(void *, const bmw::Parcel &) {
+  return wvSftSet(K);
+}
 template <int K>
 bool onWvRow(void *, const bmw::Parcel &) {
   return wvRowSet(K);
@@ -338,6 +382,13 @@ void wvRegister(bmw::PluginApp *self) {
     d.stub = movs[k];
     self->addHandler(kWvMovs[k].action, d);
   }
+  static const Stub sfts[5] = { onWvSft<0>, onWvSft<1>, onWvSft<2>, onWvSft<3>, onWvSft<4> };  // beta.29
+  for (int k = 0; k < kWvSftN && k < 5; k++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = sfts[k];
+    self->addHandler(kWvSfts[k].action, d);
+  }
 }
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
@@ -351,5 +402,8 @@ void wvTicks(bmw::PluginApp *self) {
   int mv = wvMovLevel();  // beta.26
   for (int j = 0; j < kWvMovN; j++)
     self->updateModel(kWvMovs[j].model, j == mv);
+  int sv = wvSftLevel();  // beta.29
+  for (int j = 0; j < kWvSftN; j++)
+    self->updateModel(kWvSfts[j].model, j == sv);
 }
 
