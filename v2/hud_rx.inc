@@ -309,27 +309,57 @@ int wvLease() {  // the gauges' lock: a UDP port on 127.0.0.1; held = another on
 }
 // the gateway by HSFZ identification: 00 00 00 00 00 11 to 169.254.255.255:6811, the one sender on 169.254/16 whose answer
 // (control 0011) carries "DIAGADR10" (head units answer with other tags); two different ones: none (as the gauges' discover_gateway)
+// beta.22 (car 12/16, MINI digital cluster: nobody answered on 169.254/16): the identification goes to every network of the unit's
+// own (ifconfig of that car: dwc0 169.254/16, vlan73 160.48.199.0/25, vlan77 .224/28, vlan80 .184/29, veom0 .252/30) and to
+// 255.255.255.255; every answer of the first three searches is logged (where it came from, its tags), so the app's log shows where
+// the gateway sits even when it is not one we use.
+static const u32 kWvBcast[] = { 0xa9feffffu, 0xffffffffu, 0xa030c77fu, 0xa030c7efu, 0xa030c7bfu, 0xa030c7ffu };
+u32 g_wvDiscN;
 u32 wvDiscover() {
   int fd = g_wvNet.sock(2, 2, 0);
   if (fd < 0)
     return 0;
   int on = 1;
   u8 a[16];
-  wvAddr(a, 0xa9feffffu, 6811);
   static const u8 q[6] = { 0, 0, 0, 0, 0, 0x11 };
-  u32 found = 0;
-  bool two = false;
-  if (g_wvNet.sso(fd, WV_SOL_SOCKET, WV_SO_BROADCAST, &on, sizeof on) == 0 && g_wvNet.fcntl(fd, WV_F_SETFL, WV_O_NONBLOCK) == 0 &&
-      g_wvNet.sendto(fd, q, sizeof q, 0, a, 16) == (long)sizeof q) {
-    u32 until = nowMs() + 600u;
-    while (nowMs() < until && wvReady(fd, 1 /* POLLIN */, 100)) {
+  u32 found = 0, answers = 0;
+  bool two = false, logIt = ++g_wvDiscN <= 3 && g_log;
+  if (g_wvNet.sso(fd, WV_SOL_SOCKET, WV_SO_BROADCAST, &on, sizeof on) == 0 && g_wvNet.fcntl(fd, WV_F_SETFL, WV_O_NONBLOCK) == 0) {
+    u32 sent = 0;
+    for (u32 b = 0; b < sizeof kWvBcast / sizeof kWvBcast[0]; b++) {
+      wvAddr(a, kWvBcast[b], 6811);
+      if (g_wvNet.sendto(fd, q, sizeof q, 0, a, 16) == (long)sizeof q)
+        sent |= 1u << b;
+    }
+    if (logIt) {
+      char m[140];
+      u32 nSent = 0;
+      for (u32 b = sent; b; b >>= 1)
+        nSent += b & 1u;
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: gateway search %u: identification sent to %u of %u networks (mask %02x)",
+               g_wvDiscN, nSent, (u32)(sizeof kWvBcast / sizeof kWvBcast[0]), sent);
+      g_log(m);
+    }
+    u32 until = nowMs() + 800u;
+    while (sent && nowMs() < until && wvReady(fd, 1 /* POLLIN */, 100)) {
       u8 r[512], from[16];
       unsigned fl = 16;
       long k = g_wvNet.recvfrom(fd, r, sizeof r, 0, from, &fl);
-      if (k < 6 || r[4] != 0 || r[5] != 0x11)
+      if (k < 6)
         continue;
       u32 ip = (u32)from[4] << 24 | (u32)from[5] << 16 | (u32)from[6] << 8 | from[7];
-      if ((ip & 0xffff0000u) != 0xa9fe0000u || (ip & 0xff00u) == 0 || (ip & 0xff00u) == 0xff00u)
+      answers++;
+      if (logIt) {  // who answered and what it said (the printable part: DIAGADR.., BMWMAC.., BMWVIN..)
+        char m[200], t[96];
+        u32 j = 0;
+        for (long i = 6; i < k && j + 1 < sizeof t; i++)
+          t[j++] = r[i] >= 32 && r[i] < 127 ? (char)r[i] : '.';
+        t[j] = 0;
+        snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: answer from %u.%u.%u.%u (%ld bytes, type %02x%02x): %s", ip >> 24,
+                 ip >> 16 & 255, ip >> 8 & 255, ip & 255, k, r[4], r[5], t);
+        g_log(m);
+      }
+      if (r[4] != 0 || r[5] != 0x11 || (ip & 0xffu) == 0 || (ip & 0xffu) == 0xffu || ip == 0xffffffffu)
         continue;
       for (long i = 6; i + 9 <= k; i++)
         if (r[i] == 'D' && r[i + 1] == 'I' && r[i + 2] == 'A' && r[i + 3] == 'G' && r[i + 4] == 'A' && r[i + 5] == 'D' && r[i + 6] == 'R' &&
@@ -342,6 +372,12 @@ u32 wvDiscover() {
     }
   }
   close(fd);
+  if (logIt) {
+    char m[140];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the revs: gateway search %u: %u answers, gateway %u.%u.%u.%u%s", g_wvDiscN, answers,
+             found >> 24, found >> 16 & 255, found >> 8 & 255, found & 255, two ? " (two gateways answered: none taken)" : "");
+    g_log(m);
+  }
   return two ? 0 : found;
 }
 int wvConnectTo(u32 ip) {  // non-blocking connect, 1 s at most, then blocking with 300 ms timeouts
@@ -528,10 +564,13 @@ void wvStatusTick() {
 // MOST capture (switch most_capture, menu "MOST 기록"): every message that changed, to /dev/shmem/carplaymenu-most.log, to find
 // where the climate (temperatures, A/C, fan, seat and steering wheel heating) comes from. A line: "<ms> <fb>.<inst> <fkt> <op> <len>:
 // <hex of the first 32 bytes>"; a repeat with the same bytes is left out (a 1024-entry table of the last bytes' FNV per message);
-// the HUD's own FBlock (82) left out; 1 MB at most. The switch is read when the HMI starts (restart to apply).
+// the HUD's own FBlock (82) left out; 2 MB at most. The switch is read when the HMI starts (restart to apply).
+// beta.22 (car 12/16: 1 MB was full in 5 minutes, 16,000 of 27,000 lines the vehicle FBlock 05's 100 ms counters, the climate presses
+// 10 minutes later lost): a message that has changed 40 times is written at most every 10 s after that; a button's few changes
+// (the climate, A/C, seat and steering wheel heating) still go in at once.
 const char *const kWvMostFile = "/dev/shmem/carplaymenu-most.log";
 int g_wvCapFd = -2;  // -2 not decided yet, -1 off
-u32 g_wvCapBytes, g_wvCapKey[1024], g_wvCapSum[1024];
+u32 g_wvCapBytes, g_wvCapKey[1024], g_wvCapSum[1024], g_wvCapN[1024], g_wvCapMs[1024], g_wvCapSkip;
 void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
   if (g_wvCapFd == -2) {
     int f = open("/var/opt/hmi/data/rw/carplaymenu/most_capture", 0);
@@ -546,10 +585,10 @@ void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
     g_wvCapFd = open(kWvMostFile, 0x241, 0666);
 #endif
     if (g_log)
-      g_log(g_wvCapFd >= 0 ? "CarPlayMenu: HUD: MOST capture on: /dev/shmem/carplaymenu-most.log (changed messages, 1 MB at most)"
+      g_log(g_wvCapFd >= 0 ? "CarPlayMenu: HUD: MOST capture on: /dev/shmem/carplaymenu-most.log (changed messages, busy ones every 10 s, 2 MB at most)"
                            : "CarPlayMenu: HUD: MOST capture: the file could not be opened");
   }
-  if (g_wvCapFd < 0 || fb == kFBlock || g_wvCapBytes > (1u << 20))
+  if (g_wvCapFd < 0 || fb == kFBlock || g_wvCapBytes > (2u << 20))
     return;
   u32 key = (fb << 24) | (inst << 16) | (fkt << 4) | (op & 0xf), sum = 2166136261u ^ n;
   for (u32 i = 0; i < n; i++)
@@ -564,7 +603,14 @@ void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
     if (!g_wvCapKey[h])
       break;
   }
-  g_wvCapKey[h] = key + 1, g_wvCapSum[h] = sum;
+  u32 now = nowMs();
+  if (g_wvCapKey[h] == key + 1 && g_wvCapN[h] >= 40 && now - g_wvCapMs[h] < 10000u) {
+    g_wvCapSkip++;  // a busy message (a counter, an acceleration): the new bytes not kept, so the next write is a real change
+    return;
+  }
+  if (g_wvCapKey[h] != key + 1)
+    g_wvCapN[h] = 0;
+  g_wvCapKey[h] = key + 1, g_wvCapSum[h] = sum, g_wvCapN[h]++, g_wvCapMs[h] = now;
   char b[180];
   int k = snprintf(b, sizeof b, "%u %02x.%02x %03x %x %u:", nowMs(), fb, inst, fkt, op, n);
   static const char hx[] = "0123456789abcdef";

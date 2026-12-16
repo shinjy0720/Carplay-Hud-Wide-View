@@ -74,6 +74,7 @@ jobs:
             WideView.test_climate_change_shows_its_row WideView.test_sport_mode_rev_counter WideView.test_clean_session_end_is_not_a_crash WideView.test_mini_digital_cluster_picture_on_display_0
           UPSTREAM=$W/nbtevo-carplay-advanced python3 v2/test_guard.py
           python3 v2/test_hmi_rx.py   # 0.2.0-beta.17: the climate and the driving mode from the captured MOST bytes
+          python3 v2/test_capture.py  # 0.2.0-beta.22: busy MOST messages thinned in the capture
           python3 v2/test_rpm.py      # 0.2.0-beta.17: the revs from the DME over the diagnostic gateway (a fake one), Sport only
           sh v2/test_usb20.sh         # 0.2.0-beta.18: USB update and USB logs (mksh, a fake stick and installer)
           python3 v2/test_restart.py  # 0.2.0-beta.16: Restart to apply = app reset, never a hard reboot
