@@ -724,6 +724,23 @@ extern "C" void rgw_event(const struct chs_event *ev) {
     g_h.key = 0, g_h.free_ok = true;
 }
 
+extern "C" int rgw_reopen(struct chs **c, unsigned now) {
+  static u32 tries, lastMs;
+  if (tries >= 6 || (lastMs && now - lastMs < 15000u))
+    return 0;
+  tries++;
+  lastMs = now ? now : 1;
+  chs_close(*c);
+  *c = chs_open("carplay", CHS_ABI);
+  g_h.claimed = g_h.owns = g_h.sent = false;
+  g_h.key = 0, g_h.free_ok = true, g_h.claim_ms = 0;
+  char b[140];
+  snprintf(b, sizeof b, "wide view: the clusterhud service stopped answering: the session opened again (%u of 6)%s", tries,
+           *c ? "" : ", failed");
+  say(b);
+  return *c != 0;
+}
+
 extern "C" void rgw_remove(struct chs *c) {
   if (!g_crashOff)  // the session ended as sessions do (no crash): not a start in a crash loop (beta.15: a few failed connections in
     crashWrite(0, g_aNow);  // a row counted as one and turned Wide View off for the whole boot)
