@@ -657,6 +657,16 @@ void wvKselTick() {
   int on = f >= 0;
   if (f >= 0)
     close(f);
+  if (!g_wvKselSrc) {  // beta.33 (car 12/17: the cluster sends its selection only on a change, so none came and nothing was set):
+    // ask it, the cluster's terminal 0101 (the service's KombiSelection goes there too), every 5 s, 6 times
+    static u32 getMs, gets;
+    if (gets < 6 && (!getMs || now - getMs >= 5000u)) {
+      getMs = now | 1u;
+      bool ok = wvMostGet(0x0101, 0xe0, 0, 0x702);
+      if (g_log && !gets++)
+        g_log(ok ? "CarPlayMenu: HUD: cluster selection: asked (E0/00 702 Get to 0101)" : "CarPlayMenu: HUD: cluster selection: Get not sent");
+    }
+  }
   if (last < 0 || !g_wvKselSrc) {  // the state at the start is not a press; nothing to change before the cluster has answered
     if (last < 0)
       last = on;
