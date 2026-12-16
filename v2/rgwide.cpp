@@ -909,6 +909,11 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   if (g_h.sent && !g_h.free_ok && now - g_h.sent_ms < 1500u)
     return;  // the unit still takes the last picture (an older service sends no BITMAP_FREE: 1.5 s then)
   wv::draw(g_v);
+  // 0.2.0-beta.23: the MINI digital cluster's junction view is opaque (FAMILIES.md: "opaque (no colour key)"), and its left edge
+  // falls just after the "k" of the cluster's own "km/h" under the speed: the picture's black covered "m/h" (car photo 12/16). The
+  // row under the divider starts at kRowX, so x 0..29 is free there: the rest of the unit is written in it, in the HUD's text colour.
+  if (g_disp == CHS_DISPLAY_CLUSTER)
+    wv::text(wv::font(false, 12), 1, 111, "m/h", wv::cWhite());
   for (u32 i = 0; i < (u32)(wv::W * wv::H); i++) {  // ARGB1555 -> ARGB8888 (the service converts back: exact)
     u32 p = wv::g_px[i], r = (p >> 10) & 31, gg = (p >> 5) & 31, b = p & 31;
     g_argb[i] = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((gg << 3 | gg >> 2) << 8) | (b << 3 | b >> 2);
