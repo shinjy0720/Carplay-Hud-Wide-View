@@ -468,6 +468,7 @@ struct View {
   bool tacho;
   u32 rpm;  // in 100s (the picture changes per 100 rpm at most)
   bool rpmNone;  // beta.18: Sport, the revs not known (the DME has not answered): the bar unlit, "--" for the number
+  bool shift, shiftOn;  // beta.29: at or over the menu's shift revs the lit segments flash white (shiftOn), their colours between
   bool eco;  // Green mode (0.2.0-beta.12): the divider green
   bool sport;  // Sport mode without the revs (0.2.0-beta.17: they are not on MOST): the divider red, the row as it is
   // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
@@ -788,7 +789,7 @@ void tachoRow(const View &v) {
     int a = X0 + (int)((u32)i * (X1 - X0) / N), b = X0 + (int)((u32)(i + 1) * (X1 - X0) / N) - 2;
     for (int y = 0; y < H; y++) {  // a parallelogram leaning right: the top row SK px to the right of the bottom one
       int dx = SK - (y * SK + H / 2) / H;
-      rect(a + dx, Y0 + y, b + dx, Y0 + y, (u32)i < lit ? on : off);
+      rect(a + dx, Y0 + y, b + dx, Y0 + y, (u32)i < lit ? (v.shift && v.shiftOn ? cWhite() : on) : off);
     }
   }
   const WvFont *t9 = font(false, 9);

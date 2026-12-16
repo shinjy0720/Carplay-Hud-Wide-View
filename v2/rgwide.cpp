@@ -111,7 +111,8 @@ void crashStable(u32 now, u32 t0) {
 
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho;
-  u8 car, paint, mid, moveMin;  // moveMin (beta.26): the car's crossing time without a route, 1..5 minutes (hud_car_move_min)  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+  u8 car, paint, mid, moveMin, shift;  // shift (beta.29): hud_shift "0" off, "1".."4" 5000/5500/6000/6500 rpm (no file: 3, 6000)
+   // moveMin (beta.26): the car's crossing time without a route, 1..5 minutes (hud_car_move_min)  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
 Opts g_o;
@@ -129,6 +130,10 @@ const Opts &opts(u32 now) {
     {  // beta.26: hud_car_move_min "1".."5" (no file: 5, as before)
       char mm[4] = { 0 };
       g_o.moveMin = cfgRead("hud_car_move_min", mm, 1) == 1 && mm[0] >= '1' && mm[0] <= '5' ? (u8)(mm[0] - '0') : 5;
+    }
+    {  // beta.29 (the user, 12/16): the rev counter flashes from the shift revs
+      char sh[4] = { 0 };
+      g_o.shift = cfgRead("hud_shift", sh, 1) == 1 && sh[0] >= '0' && sh[0] <= '4' ? (u8)(sh[0] - '0') : 3;
     }
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
@@ -946,6 +951,10 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_v.rpm = (g_drRpm + 50u) / 100u;
     if (g_v.rpm > 99)
       g_v.rpm = 99;
+    if (o.shift && g_drRpm >= 4500u + 500u * o.shift) {  // beta.29: flashing, 2 phases a second (the HUD takes a picture in 200-400 ms; a picture waits for its BITMAP_FREE)
+      g_v.shift = true;
+      g_v.shiftOn = !(udiv(now, 500u) & 1u);
+    }
   }
   if (climNow(now) && o.clim) {  // the climate changed: its row for 4 s (over the song's)
     g_v.clim = true;
@@ -1000,7 +1009,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     char b[160];
     snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
              g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
-             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : g_v.tacho ? ", rpm" : "");
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : g_v.tacho ? (g_v.shift ? (g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark") : ", rpm") : "");
     say(b);
   }
 }
