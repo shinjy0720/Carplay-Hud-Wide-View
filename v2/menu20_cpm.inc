@@ -36,11 +36,30 @@ int wvMidLevel() {
       return j;
   return 0;
 }
+// 0.2.0-beta.31: the clusterhud service's switch kombi_nav (its prefs folder, read when it starts): "0" = never set the MINI
+// digital cluster's selection (E0/0 702 Set 0400, which wiped the 계기판 ticks every 30 s, 12/17) unless our row kombi_nav_auto is ticked
+const char kChsKombiNav[] = "/var/opt/hmi/data/rw/clusterhud/prefs/kombi_nav";
+void wvKombiSync() {
+  char p[160];
+  snprintf(p, sizeof p, "%s/kombi_nav_auto", kCfgDir);
+  bool autoSel = flagGet(p);
+  if (autoSel) {
+    unlink(kChsKombiNav);
+  } else if (!flagGet(kChsKombiNav)) {
+    int fd = open(kChsKombiNav, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) {
+      long w = write(fd, "0\n", 2);
+      (void)w;
+      close(fd);
+    }
+  }
+}
 bool wvRowSet(int k) {
   char p[160];
   snprintf(p, sizeof p, "%s/%s", kCfgDir, kWvRows[k].file);
   bool on = !wvRowOn(k);
   flagSet(p, on == kWvRows[k].present);
+  wvKombiSync();
   if (k == 0 && on) {  // Wide View on again: the bootloop guard's mark goes (boot.sh wrote it with wideview_off)
     snprintf(p, sizeof p, "%s/wv_guard_off", kCfgDir);
     if (flagGet(p)) {
@@ -309,6 +328,7 @@ bool onWvCol(void *, const bmw::Parcel &) {
   return wvColSet(K);
 }
 void wvRegister(bmw::PluginApp *self) {
+  wvKombiSync();  // before CarPlay starts the clusterhud service (it reads kombi_nav when it starts)
   {  // beta.19: the paints
     typedef bool (*Stub)(void *, const bmw::Parcel &);
     static const Stub cols[] = { @STUBS@ };
