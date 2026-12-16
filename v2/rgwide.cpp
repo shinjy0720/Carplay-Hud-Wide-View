@@ -842,7 +842,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (g_h.gave_up)
     return;
-  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again 2.5 s
+  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again 4 s
     // after its last instance, so the service shows frame 3 and the picture again (before: gone until a reboot, car 12/16)
     static u32 readMs, seen, pendMs;
     static bool init;
@@ -858,9 +858,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
       if (!init)
         init = true, seen = seq;
       else if (seq != seen)
-        seen = seq, pendMs = now ? now : 1;
+        seen = seq, pendMs = now ? now : 1;  // beta.27: each message of the burst moves it on: one claim, 4 s after the last
     }
-    if (pendMs && now - pendMs >= 2500u) {
+    if (pendMs && now - pendMs >= 4000u) {
       pendMs = 0;
       if (g_h.claimed) {
         chs_release(c, g_disp, CHS_AREA_MAP);
