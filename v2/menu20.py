@@ -313,17 +313,22 @@ def cpm(s):
                       for k, (f, en, kr) in enumerate(ROWS))
     mids = ',\n'.join('  { %s, %du, %du }' % ('"%s"' % w if w else '0', mid_ids(j)[0], mid_ids(j)[2]) for j, (w, en, kr) in enumerate(MIDS))
     labels = ', '.join('"%s"' % en for f, en, kr in ROWS)
-    movs = ',\n'.join('  { %d, %du, %du }' % (mn, mov_ids(j)[0], mov_ids(j)[2]) for j, (mn, en, kr) in enumerate(MOVES))
-    sfts = ',\n'.join('  { %d, %du, %du }' % (k, sft_ids(j)[0], sft_ids(j)[2]) for j, (k, en, kr) in enumerate(SHIFTS))
+    picks = [('hud_car_move_min', str(mn), mn == 5, mov_ids(j), en) for j, (mn, en, kr) in enumerate(MOVES)]
+    picks += [('hud_shift', str(k), k == 3, sft_ids(j), en) for j, (k, en, kr) in enumerate(SHIFTS)]
+    pick_rows = ',\n'.join('  { "%s", \'%s\', %s, %du, %du, "%s" }' % (f, c, 'true' if d else 'false', ids[0], ids[2], en)
+                          for f, c, d, ids, en in picks)
     # the C++ (v2/menu20_cpm.inc): plain C++ with @NAME@ slots, filled here (no Python % escapes in it)
     code = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'menu20_cpm.inc'), encoding='utf-8').read()
-    code = code.replace('@ROWS@', rows).replace('@LABELS@', labels).replace('@MIDS@', mids).replace('@MOVS@', movs).replace('@SFTS@', sfts)
+    code = code.replace('@ROWS@', rows).replace('@LABELS@', labels).replace('@MIDS@', mids).replace('@PICKS@', pick_rows)
     cr = col_rows()
     code = code.replace('@COLS@', ',\n'.join('  { "%s", %du, %du, %du }' % (car, j, col_ids(m, j)[0], col_ids(m, j)[2]) for m, car, j, lab in cr))
     code = code.replace('@STUBS@', ', '.join('onWvCol<%d>' % i for i in range(len(cr))))
     code = code.replace('@UA@', '%d' % USB_ROWS[0][0]).replace('@UM@', '%d' % USB_ROWS[0][2])
     code = code.replace('@LA@', '%d' % USB_ROWS[1][0]).replace('@LM@', '%d' % USB_ROWS[1][2])
-    assert len(ROWS) <= 12 and len(MIDS) <= 8  # 12 handler stubs
+    code = code.replace('@ROWSTUBS@', ', '.join('onWvRow<%d>' % k for k in range(len(ROWS))))
+    code = code.replace('@MIDSTUBS@', ', '.join('onWvMid<%d>' % k for k in range(len(MIDS))))
+    code = code.replace('@PICKSTUBS@', ', '.join('onWvPick<%d>' % k for k in range(len(picks))))
+    assert '@' not in re.sub(r'"[^"\n]*"', '', code), 'an @SLOT@ left in menu20_cpm.inc'
     s = once(s, '\nbool appOnInit(bmw::PluginApp *self) {\n', code + 'bool appOnInit(bmw::PluginApp *self) {\n', 'appOnInit')
     s = once(s, '  bool ok = self->onInit();  // non-virtual call = the base implementation\n',
              '  wvRegister(self);  // Wide View 0.2\n  bool ok = self->onInit();  // non-virtual call = the base implementation\n  wvTicks(self);\n',

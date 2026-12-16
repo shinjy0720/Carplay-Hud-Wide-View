@@ -85,7 +85,9 @@ const char *const kWvHudSetupFile = "/dev/shmem/carplaymenu-hudsetup";
 u32 g_wvHsSeq, g_wvHsN;
 // beta.27 (car 12/16, the second log: the picture blinked, then went): the BMW navigation's set-up is a burst (0x10 .. 0x15 created and
 // put in frame 3), and the bar 0x15 went into frame 3 half a minute later; each message counts now (CreateInstance of 0x10..0x16, and
-// FrameAddItem into frame 3), and Wide View claims once, after the burst (rgwide.cpp: 4 s without one)
+// FrameAddItem into frame 3), and Wide View claims once, after the burst (rgwide.cpp setupReclaim: 4 s without one). 12/16 (third log):
+// the BMW navigation's own speed-camera warning makes the same messages (a new instance with "400 m" .. "100 m" every 50 m, its bar in
+// 0x16 fkt 227), so it counts too; the user turns that warning off in iDrive (Wide View warns of the cameras itself).
 void wvHudSetupSeen(u32 fkt, const u8 *d, u32 n) {  // 200: [0-1] the client's handle, [2-3] the instance; 22b: [0-1] the frame
   if (n < 4)
     return;

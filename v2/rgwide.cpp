@@ -109,10 +109,18 @@ void crashStable(u32 now, u32 t0) {
   crashWrite(0, now);
 }
 
+// a menu choice kept as one digit in a switch file (menu20_cpm.inc WvPick): lo..hi, else dflt
+u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
+  char d[4] = { 0 };
+  return cfgRead(name, d, 1) == 1 && d[0] >= '0' + lo && d[0] <= '0' + hi ? (u8)(d[0] - '0') : dflt;
+}
+
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho;
-  u8 car, paint, mid, moveMin, shift;  // shift (beta.29): hud_shift "0" off, "1".."4" 5000/5500/6000/6500 rpm (no file: 3, 6000)
-   // moveMin (beta.26): the car's crossing time without a route, 1..5 minutes (hud_car_move_min)  // paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>); car 1..5 f56 f55 f57 f54 f60; mid (no car): 0 the song always, 1 on a change, 2 nothing
+  u8 car, paint;  // car 1..5 f56 f55 f57 f54 f60; paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>)
+  u8 mid;          // no car: 0 the song always, 1 on a change, 2 nothing
+  u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
+  u8 shift;        // beta.29: the shift light, 0 off, 1..4 = 5000/5500/6000/6500 rpm (hud_shift, no file 3)
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
 Opts g_o;
@@ -127,14 +135,8 @@ const Opts &opts(u32 now) {
     g_o.addr = !has("hud_offnavi_off");
     g_o.blink = !has("hud_blink_off");
     g_o.move = !has("hud_car_move_off");
-    {  // beta.26: hud_car_move_min "1".."5" (no file: 5, as before)
-      char mm[4] = { 0 };
-      g_o.moveMin = cfgRead("hud_car_move_min", mm, 1) == 1 && mm[0] >= '1' && mm[0] <= '5' ? (u8)(mm[0] - '0') : 5;
-    }
-    {  // beta.29 (the user, 12/16): the rev counter flashes from the shift revs
-      char sh[4] = { 0 };
-      g_o.shift = cfgRead("hud_shift", sh, 1) == 1 && sh[0] >= '0' && sh[0] <= '4' ? (u8)(sh[0] - '0') : 3;
-    }
+    g_o.moveMin = cfgDigit("hud_car_move_min", 1, 5, 5);
+    g_o.shift = cfgDigit("hud_shift", 0, 4, 3);
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
     char z[12] = { 0 };
@@ -729,12 +731,15 @@ extern "C" void rgw_event(const struct chs_event *ev) {
     g_h.key = 0, g_h.free_ok = true;
 }
 
+// beta.28: the service stopped answering: the session again, at most 6 times 15 s apart; the count starts over once a picture has gone
+// out a minute after the last reopen (a hiccup an hour later is not the sixth of a row)
+static u32 g_reopenTries, g_reopenMs;
 extern "C" int rgw_reopen(struct chs **c, unsigned now) {
-  static u32 tries, lastMs;
-  if (tries >= 6 || (lastMs && now - lastMs < 15000u))
+  u32 &tries = g_reopenTries;
+  if (tries >= 6 || (g_reopenMs && now - g_reopenMs < 15000u))
     return 0;
   tries++;
-  lastMs = now ? now : 1;
+  g_reopenMs = now ? now : 1;
   chs_close(*c);
   *c = chs_open("carplay", CHS_ABI);
   g_h.claimed = g_h.owns = g_h.sent = false;
@@ -744,6 +749,38 @@ extern "C" int rgw_reopen(struct chs **c, unsigned now) {
            *c ? "" : ", failed");
   say(b);
   return *c != 0;
+}
+
+// beta.26/27: the BMW navigation set up its HUD frames (the HMI counts its CreateInstance of 0x10..0x16 and FrameAddItem into frame 3
+// in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>"): that leaves our instance empty and frame 3 hidden, and the service does not know.
+// Claimed again 4 s after the last of a burst. The factory speed-camera warning (12/16) is such a burst too: a new instance every
+// 50 m; 4 s waits until it is over, a shorter wait would take turns with it (blinking).
+void setupReclaim(struct chs *c, u32 now) {
+  static u32 readMs, seen, pendMs;
+  static bool init;
+  if (!readMs || now - readMs >= 500u) {
+    readMs = now ? now : 1;
+    char b[24];
+    int n = rg_file_read("/dev/shmem/carplaymenu-hudsetup", b, sizeof b);
+    u32 seq = 0;
+    if (n > 4 && b[0] == 'h' && b[1] == 's' && b[2] == '1') {
+      const char *q = b + 3;
+      seq = (u32)sNum(q);
+    }
+    if (!init)
+      init = true, seen = seq;
+    else if (seq != seen)
+      seen = seq, pendMs = now ? now : 1;
+  }
+  if (!pendMs || now - pendMs < 4000u)
+    return;
+  pendMs = 0;
+  if (!g_h.claimed)
+    return;
+  chs_release(c, g_disp, CHS_AREA_MAP);
+  g_h.claimed = g_h.owns = false;
+  g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
+  say("wide view: the BMW navigation set the HUD up again: the HUD claimed again");
 }
 
 extern "C" void rgw_remove(struct chs *c) {
@@ -864,34 +901,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (g_h.gave_up)
     return;
-  {  // beta.26: the BMW navigation set the HUD up again (the HMI counts it in /dev/shmem/carplaymenu-hudsetup): claimed again 4 s
-    // after its last instance, so the service shows frame 3 and the picture again (before: gone until a reboot, car 12/16)
-    static u32 readMs, seen, pendMs;
-    static bool init;
-    if (!readMs || now - readMs >= 500u) {
-      readMs = now ? now : 1;
-      char b[24];
-      int n = rg_file_read("/dev/shmem/carplaymenu-hudsetup", b, sizeof b);
-      u32 seq = 0;
-      if (n > 4 && b[0] == 'h' && b[1] == 's' && b[2] == '1') {
-        const char *q = b + 3;
-        seq = (u32)sNum(q);
-      }
-      if (!init)
-        init = true, seen = seq;
-      else if (seq != seen)
-        seen = seq, pendMs = now ? now : 1;  // beta.27: each message of the burst moves it on: one claim, 4 s after the last
-    }
-    if (pendMs && now - pendMs >= 4000u) {
-      pendMs = 0;
-      if (g_h.claimed) {
-        chs_release(c, g_disp, CHS_AREA_MAP);
-        g_h.claimed = g_h.owns = false;
-        g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
-        say("wide view: the BMW navigation set the HUD up again: the HUD claimed again");
-      }
-    }
-  }
+  setupReclaim(c, now);
   if (!g_h.claimed) {
     if (g_h.claim_ms && now - g_h.claim_ms < (g_h.fails ? 2000u : 1000u))
       return;
@@ -951,7 +961,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_v.rpm = (g_drRpm + 50u) / 100u;
     if (g_v.rpm > 99)
       g_v.rpm = 99;
-    if (o.shift && g_drRpm >= 4500u + 500u * o.shift) {  // beta.29: flashing, 2 phases a second (the HUD takes a picture in 200-400 ms; a picture waits for its BITMAP_FREE)
+    // beta.29: from the shift revs the lit segments flash white, 2 phases a second (a picture waits for the HUD's BITMAP_FREE, 200-400 ms)
+    if (o.shift && g_drRpm >= 4500u + 500u * o.shift) {
       g_v.shift = true;
       g_v.shiftOn = !(udiv(now, 500u) & 1u);
     }
@@ -1005,11 +1016,14 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   g_h.sent = true;
   g_h.sent_ms = now ? now : 1;
   g_h.free_ok = false;
+  if (g_reopenTries && now - g_reopenMs >= 60000u)
+    g_reopenTries = 0;  // beta.28: answering again for a minute since the last reopen: the count starts over
   if (g_h.count++ < 3 || rg_debug_log()) {
+    const char *row = g_v.clim ? ", climate" : !g_v.tacho ? "" : !g_v.shift ? ", rpm" : g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark";
     char b[160];
     snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
              g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
-             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", g_v.clim ? ", climate" : g_v.tacho ? (g_v.shift ? (g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark") : ", rpm") : "");
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", row);
     say(b);
   }
 }
