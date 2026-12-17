@@ -256,9 +256,10 @@ bool sportNow(u32 now) {
 // 05/00 228's raw byte. beta.46 (car 12/17, MINI, driving in D with the live view and a mark at every gear the cluster showed: 4 = 08,
 // 2 = 06, 1 = 05, 3 = 07, 5 = 09): 1 N, 2 R, 3 P, 4 + n = the forward gear n engaged (Sq00ky/NBT-AAD's readme "4..14 forward"; 5 was
 // read as D, but it is the first gear). D and S are not told apart by it (the parked "sequential = 6" was the second gear held). So
-// (the user, 12/17: "D is shown for a moment anyway: tie it to 5; the other gears go with S and M"): P / R / N for 4 s after a change;
-// D for 4 s whenever 5 (the first gear) comes, from anything; the other gears show nothing in D (until 0.2.0-beta.45 grey numbers,
-// "numbers while driving in D", 12/17), their number is kept for S n / M n once S and M are found. The gear itself in the log.
+// (the user, 12/17): P / R / N for 4 s after a change; D for 4 s only when a forward gear comes after P / R / N (or nothing known),
+// never again while driving: beta.47 (the user 12/17: "D came again every time the car stopped": beta.46 tied D to the first gear,
+// which comes back at every stop). The gears themselves show nothing in D (until 0.2.0-beta.45 grey numbers), their number is kept for
+// S n / M n once S and M are found. The gear itself in the log.
 u32 g_gearLast, g_gearMs;
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
@@ -275,10 +276,9 @@ void gearView(wv::View &v, u32 now) {
                  g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : " (not known yet: shown as its number)");
       say(m);
     }
-    if (!fwd || g == 5)  // D tied to the first gear; 2nd and up: no popup
+    bool wasFwd = g_gearLast >= 4 && g_gearLast <= 14;
+    if (!(fwd && wasFwd))  // beta.47: a gear change while driving (stops included) is no change of the lever
       g_gearMs = now ? now : 1;
-    else
-      g_gearMs = 0;
     g_gearLast = g;
   }
   if (!g)
@@ -291,7 +291,7 @@ void gearView(wv::View &v, u32 now) {
   }
 #endif
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
-  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : fwd ? 0 : wv::kGearRaw;
+  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : fwd ? wv::kGearD : wv::kGearRaw;
   if (!fresh)
     return;
   v.gear = k;

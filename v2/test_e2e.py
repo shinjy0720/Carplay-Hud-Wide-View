@@ -183,10 +183,10 @@ class WideView(T.EndToEnd):
         self.wait_rglog(lambda r: re.search(r', gear R\)', r), timeout=8)
         gear[0] = 15
         self.wait_rglog(lambda r: 'wide view: gear 15 (not known yet' in r, timeout=8)  # (pictures past the third are not logged)
-        gear[0] = 5  # beta.46 (car 12/17): 4 + n = the forward gear n; D tied to 5 (the first gear)
-        self.wait_rglog(lambda r: 'wide view: gear 5: forward, gear 1 engaged' in r, timeout=8)
-        gear[0] = 7  # the third gear: no popup, the gear in the log
+        gear[0] = 7  # beta.46 (car 12/17): 4 + n = the forward gear n; beta.47: D once, from the lever
         self.wait_rglog(lambda r: 'wide view: gear 7: forward, gear 3 engaged' in r, timeout=8)
+        gear[0] = 5  # stopping: the first gear again, no D again (the gear in the log)
+        self.wait_rglog(lambda r: 'wide view: gear 5: forward, gear 1 engaged' in r, timeout=8)
 
     def test_shift_light_threshold_from_the_menu(self):
         # the user (12/17): the menu's 5000 rpm did not flash at 5200 rpm. hud_shift "1" = 5000 rpm: 5200 rpm flashes
