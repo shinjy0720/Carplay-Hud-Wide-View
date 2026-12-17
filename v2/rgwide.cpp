@@ -255,14 +255,15 @@ bool sportNow(u32 now) {
 // ---------------------------------------------------------------- the gear (0.2.0-beta.35)
 // 05/00 228's raw byte. beta.46 (car 12/17, MINI, driving in D with the live view and a mark at every gear the cluster showed: 4 = 08,
 // 2 = 06, 1 = 05, 3 = 07, 5 = 09): 1 N, 2 R, 3 P, 4 + n = the forward gear n engaged (Sq00ky/NBT-AAD's readme "4..14 forward"; 5 was
-// read as D, but it is the first gear). D and S are not told apart by it (the parked "sequential = 6" was the second gear held). So:
-// P / R / N for 4 s after a change; D for 4 s when a forward gear comes after anything else, and not again on the gear changes while
-// driving (until 0.2.0-beta.45 those showed as grey numbers, "numbers while driving in D", 12/17). The gear itself in the log.
+// read as D, but it is the first gear). D and S are not told apart by it (the parked "sequential = 6" was the second gear held). So
+// (the user, 12/17: "D is shown for a moment anyway: tie it to 5; the other gears go with S and M"): P / R / N for 4 s after a change;
+// D for 4 s whenever 5 (the first gear) comes, from anything; the other gears show nothing in D (until 0.2.0-beta.45 grey numbers,
+// "numbers while driving in D", 12/17), their number is kept for S n / M n once S and M are found. The gear itself in the log.
 u32 g_gearLast, g_gearMs;
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
-  bool fwd = g >= 4 && g <= 14, wasFwd = g_gearLast >= 4 && g_gearLast <= 14;
+  bool fwd = g >= 4 && g <= 14;
   if (g != g_gearLast) {
     static u32 n;
     if (n++ < 60) {
@@ -274,8 +275,10 @@ void gearView(wv::View &v, u32 now) {
                  g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : " (not known yet: shown as its number)");
       say(m);
     }
-    if (!(fwd && wasFwd))  // a gear change while driving is no change of the lever
+    if (!fwd || g == 5)  // D tied to the first gear; 2nd and up: no popup
       g_gearMs = now ? now : 1;
+    else
+      g_gearMs = 0;
     g_gearLast = g;
   }
   if (!g)
@@ -288,7 +291,7 @@ void gearView(wv::View &v, u32 now) {
   }
 #endif
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
-  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : fwd ? wv::kGearD : wv::kGearRaw;
+  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : fwd ? 0 : wv::kGearRaw;
   if (!fresh)
     return;
   v.gear = k;
