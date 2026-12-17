@@ -712,6 +712,13 @@ static const WvDid kWvDids[] = {
   { 0x18, 0x401D, 0x401D, "EGS lever in the manual gate" },
   { 0x18, 0x403B, 0x403B, "EGS gear display" },
   { 0x18, 0x4052, 0x4052, "EGS target gear" },
+  // beta.51: the EGS identifiers that inotbarnacle's iDriveDeck (NBTApps, xdrive_control.h) reads on real F-series cars: DA2E the
+  // gear position (01 P running, 0a R/N/D, 06 P engine off), DA27 the selector position (tells P/R/N/D apart on EGS 0F14B8), DA12
+  // the transmission temperature; and the DA range around them (answers only)
+  { 0x18, 0xDA2E, 0xDA2E, "EGS gear position (iDriveDeck)" },
+  { 0x18, 0xDA27, 0xDA27, "EGS selector position (iDriveDeck)" },
+  { 0x18, 0xDA12, 0xDA12, "EGS transmission temperature (iDriveDeck, the way works)" },
+  { 0x18, 0xF150, 0xF150, "EGS software (which EGS)" },
   { 0x12, 0xF40C, 0xF40C, "DME engine speed (the way works)" },
   // the ranges (answers only)
   { 0x40, 0xD700, 0xD7FF, 0 },
@@ -720,6 +727,7 @@ static const WvDid kWvDids[] = {
   { 0x78, 0xD900, 0xD9FF, 0 },
   { 0x02, 0xD000, 0xD0FF, 0 },
   { 0x18, 0x4000, 0x40FF, 0 },
+  { 0x18, 0xDA00, 0xDAFF, 0 },
 };
 const char *const kWvDiagFile = "/dev/shmem/carplaymenu-diag.log";
 const char *const kWvDiagSwitch = "/var/opt/hmi/data/rw/carplaymenu/diag_probe";
