@@ -693,7 +693,8 @@ void wvKselSeen(u32 src, const u8 *d, u32 n) {
   g_wvKsel = v, g_wvKselSrc = src;
 }
 // beta.35 (car 12/17: hidden items on, Set 0400 -> 0743, the cluster kept 0543, without 0200, and the factory SLI came back): its
-// own row, 0002 only (SLI by the bit table the user found), ticked by default (the file kombi_sli_off absent): while ticked the bit is
+// own row, ticked by default. beta.36 (car video 12/17: 0002 alone brought nothing, and clearing 0002 with the hidden items on left
+// the SLI up, so it is 0001, 0040 or 0100): 0040, driver assistance by the user's bit table (the file kombi_sli_off absent): while ticked the bit is
 // put back whenever the cluster's selection comes without it (3 tries a value: a cluster that will not keep it is left alone).
 // The hidden items' row (the test): ticked sets its bits, unticked clears them; the state at the start is not a press.
 struct WvKselRow {
@@ -703,7 +704,7 @@ struct WvKselRow {
   int last;
 };
 WvKselRow g_wvKselRows[2] = { { "/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", "hidden items", 0x0343, false, -1 },
-                              { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0002, true, -1 } };
+                              { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0040, true, -1 } };
 void wvKselTick() {
   static u32 ms;
   u32 now = nowMs();
