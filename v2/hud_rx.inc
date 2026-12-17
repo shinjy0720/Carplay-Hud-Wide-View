@@ -719,6 +719,12 @@ static const WvDid kWvDids[] = {
   { 0x18, 0xDA27, 0xDA27, "EGS selector position (iDriveDeck)" },
   { 0x18, 0xDA12, 0xDA12, "EGS transmission temperature (iDriveDeck, the way works)" },
   { 0x18, 0xF150, 0xF150, "EGS software (which EGS)" },
+  // beta.52: the gear selector GWS (5E, F-series SGBD gws_01 / gws_f15): D5AD the lever's position (1 automatic gate, 2 M/S gate,
+  // 7 M+, 8 M-, 3..6 taps forward / back), D5B0 the manual gate's lock; and the cluster's telltale state (60 2520, KOMB_G11)
+  { 0x5E, 0xD5AD, 0xD5AD, "GWS lever position (1 auto gate, 2 M/S gate, 7 M+, 8 M-)" },
+  { 0x5E, 0xD5B0, 0xD5B0, "GWS manual gate lock" },
+  { 0x5E, 0x4510, 0x4510, "GWS lever diagnosis" },
+  { 0x60, 0x2520, 0x2520, "KOMBI telltales" },
   { 0x12, 0xF40C, 0xF40C, "DME engine speed (the way works)" },
   // the ranges (answers only)
   { 0x40, 0xD700, 0xD7FF, 0 },
@@ -728,6 +734,7 @@ static const WvDid kWvDids[] = {
   { 0x02, 0xD000, 0xD0FF, 0 },
   { 0x18, 0x4000, 0x40FF, 0 },
   { 0x18, 0xDA00, 0xDAFF, 0 },
+  { 0x5E, 0xD500, 0xD5FF, 0 },
 };
 const char *const kWvDiagFile = "/dev/shmem/carplaymenu-diag.log";
 const char *const kWvDiagSwitch = "/var/opt/hmi/data/rw/carplaymenu/diag_probe";
