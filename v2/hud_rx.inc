@@ -902,30 +902,77 @@ void wvStatusTick() {
 // MOST capture (switch most_capture, menu "MOST 기록"): every message that changed, to /dev/shmem/carplaymenu-most.log, to find
 // where the climate (temperatures, A/C, fan, seat and steering wheel heating) comes from. A line: "<ms> <fb>.<inst> <fkt> <op> <len>:
 // <hex of the first 32 bytes>"; a repeat with the same bytes is left out (a 1024-entry table of the last bytes' FNV per message);
-// the HUD's own FBlock (82) left out; 2 MB at most. The switch is read when the HMI starts (restart to apply).
+// the HUD's own FBlock (82) left out; 2 MB at most. beta.44: the switch is looked at every 2 s (no restart), see wvCapDecide.
 // beta.22 (car 12/16: 1 MB was full in 5 minutes, 16,000 of 27,000 lines the vehicle FBlock 05's 100 ms counters, the climate presses
 // 10 minutes later lost): a message that has changed 40 times is written at most every 10 s after that; a button's few changes
 // (the climate, A/C, seat and steering wheel heating) still go in at once.
 const char *const kWvMostFile = "/dev/shmem/carplaymenu-most.log";
-int g_wvCapFd = -2;  // -2 not decided yet, -1 off
+int g_wvCapFd = -1;  // -1 off
 u32 g_wvCapBytes, g_wvCapKey[1024], g_wvCapSum[1024], g_wvCapN[1024], g_wvCapMs[1024], g_wvCapSkip;
-void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
-  if (g_wvCapFd == -2) {
-    int f = open("/var/opt/hmi/data/rw/carplaymenu/most_capture", 0);
-    if (f < 0) {
-      g_wvCapFd = -1;
-      return;
-    }
-    close(f);
+// beta.44 (the user 12/17: the app's 'MOST 실시간 보기', without the menu): decided every 2 s, no restart: the menu's switch
+// most_capture, or the app's live file /dev/shmem/carplaymenu-most-live (the app writes a new word in it every 2 s while it watches;
+// unchanged for 10 s = the app has gone). Live: at 2 MB the file starts again (the app has read it); the menu alone: it stops at 2 MB.
+const char *const kWvMostLive = "/dev/shmem/carplaymenu-most-live";
+u32 g_wvCapChkMs, g_wvLiveMs;
+char g_wvLiveWord[24];
+bool g_wvCapLive;
+void wvCapOpen(bool trunc) {
 #if defined(__arm__)
-    g_wvCapFd = open(kWvMostFile, 0x301, 0666);
+  g_wvCapFd = open(kWvMostFile, trunc ? 0x301 : 0x109, 0666);  // QNX: O_WRONLY | O_CREAT | (O_TRUNC 0x200 or O_APPEND 0x8)
 #else
-    g_wvCapFd = open(kWvMostFile, 0x241, 0666);
+  g_wvCapFd = open(kWvMostFile, trunc ? 0x241 : 0x441, 0666);
 #endif
+  g_wvCapBytes = 0;  // (appending: counts from here; hud.h has no lseek. A live view starts the file again at 2 MB of its own)
+  for (u32 i = 0; i < 1024; i++)  // every message's present value goes in again (a live view starts from the whole picture)
+    g_wvCapKey[i] = 0;
+}
+void wvCapDecide(u32 now) {
+  if (g_wvCapChkMs && now - g_wvCapChkMs < 1900u)  // (about every 2 s; the stamp has bit 0 set)
+    return;
+  g_wvCapChkMs = now | 1u;
+  int f = open("/var/opt/hmi/data/rw/carplaymenu/most_capture", 0);
+  bool menu = f >= 0;
+  if (f >= 0)
+    close(f);
+  char w[24] = { 0 };
+  f = open(kWvMostLive, 0);
+  bool live = false;
+  if (f >= 0) {
+    long n = read(f, w, sizeof w - 1);
+    close(f);
+    w[n > 0 ? n : 0] = 0;
+    bool same = true;
+    for (u32 i = 0; i < sizeof w; i++)
+      same = same && w[i] == g_wvLiveWord[i];
+    if (!same || !g_wvLiveMs) {
+      for (u32 i = 0; i < sizeof w; i++)
+        g_wvLiveWord[i] = w[i];
+      g_wvLiveMs = now | 1u;
+    }
+    live = (int)(now - g_wvLiveMs) < 10000;  // (signed: the stamp has bit 0 set, it may be 1 ms ahead)
+  } else
+    g_wvLiveMs = 0;
+  bool want = menu || live;
+  if (want && g_wvCapFd < 0) {
+    wvCapOpen(live && !menu ? false : g_wvCapBytes == 0);
     if (g_log)
-      g_log(g_wvCapFd >= 0 ? "CarPlayMenu: HUD: MOST capture on: /dev/shmem/carplaymenu-most.log (changed messages, busy ones every 10 s, 2 MB at most)"
-                           : "CarPlayMenu: HUD: MOST capture: the file could not be opened");
+      g_log(g_wvCapFd < 0 ? "CarPlayMenu: HUD: MOST capture: the file could not be opened"
+            : live ? "CarPlayMenu: HUD: MOST capture on for the app's live view (/dev/shmem/carplaymenu-most.log)"
+                   : "CarPlayMenu: HUD: MOST capture on: /dev/shmem/carplaymenu-most.log (changed messages, busy ones every 10 s, 2 MB at most)");
+  } else if (!want && g_wvCapFd >= 0) {
+    close(g_wvCapFd);
+    g_wvCapFd = -1;
+    if (g_log)
+      g_log("CarPlayMenu: HUD: MOST capture off (the menu's switch off, no live view)");
   }
+  g_wvCapLive = live;
+  if (g_wvCapFd >= 0 && live && g_wvCapBytes > (2u << 20)) {  // live: start the file again
+    close(g_wvCapFd);
+    wvCapOpen(true);
+  }
+}
+void wvCapture(u32 fb, u32 inst, u32 fkt, u32 op, const u8 *d, u32 n) {
+  wvCapDecide(nowMs());
   if (g_wvCapFd < 0 || fb == kFBlock || g_wvCapBytes > (2u << 20))
     return;
   u32 key = (fb << 24) | (inst << 16) | (fkt << 4) | (op & 0xf), sum = 2166136261u ^ n;
