@@ -36,7 +36,7 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     ('+kombi_nav_auto', 'Pick the cluster navigation view (restart)', '계기판 내비게이션 자동 선택 (재시작 후)'),
     # 0.2.0-beta.32: the cluster selection's bits the 계기판 menu does not show (hud_rx.inc wvKselTick), to bring the factory SLI back
     # 0.2.0-beta.37: the climate scan (hud_rx.inc wvScanTick), read only, to find the A/C and the seat heating
-    ('+climate_scan', 'Climate scan (A/C, seat heating test)', '공조 번호 찾기 (A/C·열선 시험)'),
+    ('+climate_scan', 'Scan climate and vehicle (A/C, heating test)', '공조·차량 번호 찾기 (A/C·열선 시험)'),
     ('+kombi_hidden', 'Cluster: hidden items on (SLI test)', '계기판 숨은 항목 켜기 (SLI 시험)'),
     # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002), ticked by default
     # (hud_rx.inc wvKselTick puts the bit back while ticked)
