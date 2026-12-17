@@ -444,6 +444,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
 
   // 전방 최근접 카메라(공공데이터 DB + 위치)
   adas_qhit_t h; h.found = 0; h.limit = 0; h.type = 0; h.dist_m = 0;
+  const char *hideWhy = 0;  // Wide View beta.41: why a camera that was up went (logged below)
   if (g_adasDbLen > 0 && ng >= 3) {
     // 실차(12/10): 2 km 앞까지 찾으니 서울 시내에선 경고가 거의 끊이지 않았다 → 시속 80 미만 700 m, 이상 1200 m(순정 내비와 비슷)
     u32 now = g_aNow;
@@ -464,8 +465,17 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
       bool remFresh = g_remM && now - g_remMs < 3000;  // 아이폰 남은 거리(길안내 중, 3초 안에 읽은 것)
       if (same && (u32)h.dist_m < g_camMin)
         g_camMin = (u32)h.dist_m;
-      if (same && (u32)h.dist_m > g_camMin + 30) {
-        why = "moving away";
+      // beta.41 (the user 12/17: a merge lane, then the merge, then a right turn: the camera went and never came back): a ramp bends,
+      // so the straight distance to a camera on the main road grows for a while; that put it on the skip list for 2 minutes. Passed
+      // only once it had come within 80 m (the user: tight, no mistakes; driving past one, the closest reading is a few tens of metres);
+      // moving away (50 m further than its closest, the user) from further off hides it for now and it shows again on the way closer
+      bool away = false;
+      if (same && (u32)h.dist_m > g_camMin + 50 && g_camMin > 80) {
+        h.found = 0;  // for now (no log: every tick); not skipped, and still followed (closest kept), so it comes back closer
+        away = true;
+        hideWhy = "moving away while still far (hidden for now)";
+      } else if (same && (u32)h.dist_m > g_camMin + 50) {
+        why = "passed";
         if (g_adasSkipN == ADAS_SKIP_MAX) {  // 꽉 참: 가장 오래된 것(0)을 버리고 당김
           for (int j = 0; j + 1 < ADAS_SKIP_MAX; j++) {
             g_adasSkip[j][0] = g_adasSkip[j + 1][0];
@@ -485,6 +495,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
       else if (remFresh && (u32)h.dist_m > g_remM + 30)
         why = "beyond the destination";
       if (why) {
+        hideWhy = why;
         if (g_log && !(g_camWhyLat == h.lat_e5 && g_camWhyLon == h.lon_e5)) {  // 같은 카메라는 한 번만 로그
           char m[160];
           snprintf(m, sizeof m, "CarPlayMenu: HUD: camera %u m (limit %u) not shown: %s (closest %u m, to go %u m)", (u32)h.dist_m,
@@ -500,7 +511,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
         g_camLon = h.lon_e5;
         g_camMin = (u32)h.dist_m;
       }
-      if (!h.found && same)
+      if (!h.found && same && !away)
         g_camLat = g_camLon = 0;
     } else
       g_camLat = g_camLon = 0;
@@ -514,6 +525,32 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
   v.camFound = (h.found && h.type != 0);
   v.camLimit = (int)h.limit;
   v.camDist = v.camFound ? adasRoundDist((u32)h.dist_m) : 0;
+  {  // Wide View beta.41 (the user 12/17: the camera warning goes when the turn changes or the picture changes): when the camera that
+    // was up goes, one line with why and where (40 at most): no longer in the forward cone (a turn, the heading), a reason above, or
+    // the GPS gone
+    static int s_upLat, s_upLon, s_upN;
+    static u32 s_upDist, s_upLimit;
+    bool up = v.camFound != 0;
+    if (up && (h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
+      s_upN++;
+      char m[160];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: camera up: %u m, limit %u (at %d,%d heading %d %d km/h)", (u32)h.dist_m, (u32)h.limit,
+               (int)gp[0], (int)gp[1], (int)gp[2], curSpeed);
+      g_log(m);
+    }
+    if (s_upLat && (!up || h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
+      s_upN++;
+      char m[220];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: camera gone (was %u m, limit %u): %s; at %d,%d heading %d %d km/h, to go %u m%s",
+               s_upDist, s_upLimit,
+               up ? "another camera now" : hideWhy ? hideWhy : ng < 3 ? "no GPS" : h.found ? "not a camera type" : "not ahead any more",
+               ng >= 3 ? (int)gp[0] : 0, ng >= 3 ? (int)gp[1] : 0, ng >= 3 ? (int)gp[2] : -1, curSpeed, g_remM,
+               g_adasDbLen > 0 ? "" : ", no camera list");
+      g_log(m);
+    }
+    s_upLat = up ? h.lat_e5 : 0, s_upLon = up ? h.lon_e5 : 0;
+    s_upDist = up ? (u32)h.dist_m : 0, s_upLimit = up ? (u32)h.limit : 0;
+  }
 
   // v3: 구간단속 상태(외부 피드가 평균/남은거리 계산해 써 줌)
   u32 sc[4];

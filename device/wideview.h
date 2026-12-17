@@ -474,6 +474,7 @@ struct View {
   // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
   // nameOver / nNameOver below); 0 = its start
   int nameScroll, nNameScroll;
+  int songScroll;  // beta.41: the song row's name, as the next turn's (18 / 16 px, then scrolling at 16)
   // the gear (0.2.0-beta.35, the user's design 12/17): a box in the arrival column (with a route) or at the top right (without).
   // S and M stay while selected, the others for 4 s after a change (rgwide.cpp decides). gear: 0 none, then kGear* below;
   // gearNum the gear's number beside S / M (0 none), gearRaw the car's value for kGearRaw (not known yet: shown as its number, grey)
@@ -699,6 +700,22 @@ void gearBox(const View &v, int x0, int y0) {
   }
 }
 
+// the song row's "가수 - 제목" (0.2.0-beta.41, the user: too small, and it can scroll as the next turn's name): always 18 px, a long
+// line scrolling (songOver: how much wider than its box; rgwide.cpp keeps the row up until it has gone by)
+const int kSongX = kRowX + 26;
+u32 songSize(const char *s, int *over) {  // the user (12/17): one size for every song, 18 px; a longer one scrolls at 18
+  const int maxw = 246 - kSongX;
+  int w = textW(font(false, 18), s);
+  *over = w > maxw ? w - maxw : 0;
+  return 18;
+}
+int songOver(const View &v) {
+  if (!v.song[0])
+    return 0;
+  int over;
+  songSize(v.song, &over);
+  return over;
+}
 // the song row under the divider: album art (else the note) and "가수 - 제목"
 void songRow(const View &v) {
   const u16 white = cWhite();
@@ -710,9 +727,16 @@ void songRow(const View &v) {
       }
   else
     mask(kWv_PLAYER, kRowX + 2, 91, white);  // the music player (the user's drawing), in place of the note (0.2.0-beta.13)
-  char t[220];
-  u32 s = fitSong(v.song, 246 - (kRowX + 26), t, sizeof t);
-  text(font(false, s), kRowX + 26, 111, t, white);
+  int over;
+  u32 sz = songSize(v.song, &over);
+  if (over <= 0) {
+    text(font(false, sz), kSongX, 111, v.song, white);
+    return;
+  }
+  int sc = v.songScroll < 0 ? 0 : v.songScroll > over ? over : v.songScroll;
+  g_clipL = kSongX, g_clipR = 246;
+  text(font(false, sz), kSongX - sc, 111, v.song, white);
+  g_clipL = 0, g_clipR = W;
 }
 
 // the climate row under the divider (y 89..116), as the head unit's own climate pop-up has it: the driver's temperature left, the

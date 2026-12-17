@@ -88,7 +88,7 @@ jobs:
             WideView.test_route_picture_is_one_bitmap_in_the_junction_view WideView.test_guidance_drawing_left_alone_while_wide_view_holds_the_hud \
             WideView.test_no_route_picture_and_the_song WideView.test_switched_off_leaves_the_plain_drawing \
             WideView.test_no_route_camera_and_road_from_the_hmi_files WideView.test_crash_loop_turns_wide_view_off \
-            WideView.test_climate_change_shows_its_row WideView.test_sport_mode_rev_counter WideView.test_clean_session_end_is_not_a_crash WideView.test_mini_digital_cluster_picture_on_display_0 WideView.test_service_lost_session_opened_again WideView.test_sport_shift_light_flashes WideView.test_gear_pops_up_for_4_seconds
+            WideView.test_climate_change_shows_its_row WideView.test_sport_mode_rev_counter WideView.test_clean_session_end_is_not_a_crash WideView.test_mini_digital_cluster_picture_on_display_0 WideView.test_service_lost_session_opened_again WideView.test_sport_shift_light_flashes WideView.test_gear_pops_up_for_4_seconds WideView.test_camera_back_after_a_bending_ramp
           UPSTREAM=$W/nbtevo-carplay-advanced python3 v2/test_guard.py
           python3 v2/test_hmi_rx.py   # 0.2.0-beta.17: the climate and the driving mode from the captured MOST bytes
           python3 v2/test_capture.py  # 0.2.0-beta.22: busy MOST messages thinned in the capture
