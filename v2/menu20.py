@@ -138,14 +138,14 @@ KO = {
     171: '10 fps', 172: '15 fps', 173: '20 fps', 176: '25 fps', 177: '30 fps', 178: '40 fps', 179: '길안내 중에만 지도',
     180: '아이폰이 경로 안내 중일 때만 지도를 보여 줌. Waze는 안내 정보를 안 보낼 수 있음: 그때는 지도 없음. 바로 적용.',
     55: '모든 호출을 MOST High로', 25: 'HUD 디버그 로그', 56: 'clusterhud 상세 로그', 59: '다이얼 줌 예전 핀치 방식',
-    26: '차량 및 HUD 종류', 28: 'BMW 6WA 클러스터', 29: 'BMW 6WB 클러스터', 30: 'MINI 6WB 전자식 계기판 + HUD', 33: 'BMW 6WB, HUD만',
+    26: '차량 및 HUD 종류', 27: '자동 (계기판 보고 고름)', 28: 'BMW 6WA 클러스터', 29: 'BMW 6WB 클러스터', 30: 'MINI 6WB 전자식 계기판 + HUD', 33: 'BMW 6WB, HUD만',
     31: 'MINI 6WA 아날로그 계기판 + HUD', 9: 'iDrive 컨트롤러', 3: 'CarPlay에서 다이얼 기울이기', 16: '다이얼 돌려 지도 줌', 57: '줌 방향 반대로',
     10: '터치패드', 4: '터치패드 사용', 11: '탭하여 선택', 7: '두 손가락 탭으로 뒤로', 12: '터치패드 감도', 13: '낮음',
     14: '중간', 15: '높음', 32: 'CarPlay 다시 연결', 6: '재시작하여 적용',
     64: 'CarPlay를 창 대신 화면 전체로. 재시작 후 적용.',
     107: '아이폰의 다음 턴을 클러스터와 HUD에 화살표로 보여 주고 모양을 정함.',
     69: 'CarPlay 지도나 아이폰 턴 카드를 HUD 또는 클러스터에 표시.',
-    70: '차의 계기판 종류. 재시작 후 적용.',
+    70: '차의 계기판 종류. 자동이면 계기판의 답을 보고 6WA(아날로그)·6WB(전자식)를 고름. 재시작 후 적용.',
     71: 'CarPlay에서 다이얼 기울이기, 다이얼 줌, 터치패드.',
     72: 'CarPlay 연결을 끊고 다시 연결. 몇 초 걸리며 헤드유닛은 계속 동작.',
     73: '바꾼 설정이 모두 적용되도록 헤드유닛 재시작. 약 1분, 정차 중에 하세요.',
@@ -262,8 +262,8 @@ def xml(s):
     # mini) and MINI 6WB (digital) + HUD (action 127, hud_car mini_6wb; cpm.cpp kCars and hud.h readCar in patch20.py)
     m = re.search(r'(<hmiState id="121" [^>]*>\s*<components>)(.*?)(\s*</components>)', s, re.S)
     rb = dict((a, l) for l, a in re.findall(r'(\n[ \t]*<radiobutton action="(\d+)"[^>]*/>)', m.group(2)))
-    assert '128' in rb and '127' in rb, 'car type radios: %r' % list(rb)
-    s = s[:m.start(2)] + rb['128'] + rb['127'] + s[m.end(2):]
+    assert '124' in rb and '128' in rb and '127' in rb, 'car type radios: %r' % list(rb)
+    s = s[:m.start(2)] + rb['124'] + rb['128'] + rb['127'] + s[m.end(2):]  # beta.43: Automatic first (the default)
     # beta.18: the entry row in ConnectedDrive (MINI Connected), after "Vehicle Apps" (state 50, focus 7514: MINI Custom App's
     # patch/menu_location.py, car-tested) instead of the Media list
     s, n = re.subn(r'(<pluginApp [^>]*)insertStateID="\d+" insertAfterFocusID="\d+"', r'\1insertStateID="50" insertAfterFocusID="7514"', s)
