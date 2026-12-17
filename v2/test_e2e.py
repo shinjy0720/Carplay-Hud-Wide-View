@@ -68,7 +68,8 @@ class WideView(T.EndToEnd):
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
-            'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp')
+            'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp',
+            'test_shift_light_threshold_from_the_menu')
 
     def setUp(self):
         super().setUp()
@@ -182,6 +183,34 @@ class WideView(T.EndToEnd):
         self.wait_rglog(lambda r: re.search(r', gear R\)', r), timeout=8)
         gear[0] = 7
         self.wait_rglog(lambda r: 'wide view: gear 7 (not known yet' in r, timeout=8)  # (pictures past the third are not logged)
+
+    def test_shift_light_threshold_from_the_menu(self):
+        # the user (12/17): the menu's 5000 rpm did not flash at 5200 rpm. hud_shift "1" = 5000 rpm: 5200 rpm flashes
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        (self.dir / 'hud_shift').write_text('1')
+        f = shm / 'carplaymenu-drive'
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        import threading
+        import time
+        stop = [False]
+
+        def feed():
+            seq = 1
+            while not stop[0]:
+                f.write_text('drv1 %u 1 5200\n' % seq)
+                seq += 1
+                time.sleep(0.2)
+        threading.Thread(target=feed, daemon=True).start()
+        self.addCleanup(lambda: stop.__setitem__(0, True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*, rpm, shift', r), timeout=12)
 
     def test_mini_digital_cluster_picture_on_display_0(self):
         # 0.2.0-beta.21: the MINI digital cluster (family mini-digital) has no HUD display in the service; its one HUD terminal (82/00,

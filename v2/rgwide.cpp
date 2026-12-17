@@ -111,8 +111,10 @@ void crashStable(u32 now, u32 t0) {
 
 // a menu choice kept as one digit in a switch file (menu20_cpm.inc WvPick): lo..hi, else dflt
 u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
+  // beta.42 (the user 12/17: the menu's 5000 rpm did not flash at 5200): rg_file_read keeps a byte for the NUL, so cap 1 read nothing
+  // and every pick fell back to its default (hud_shift always 6000 rpm since beta.29, hud_car_move_min always 5 minutes since beta.26)
   char d[4] = { 0 };
-  return cfgRead(name, d, 1) == 1 && d[0] >= '0' + lo && d[0] <= '0' + hi ? (u8)(d[0] - '0') : dflt;
+  return cfgRead(name, d, sizeof d) >= 1 && d[0] >= '0' + lo && d[0] <= '0' + hi ? (u8)(d[0] - '0') : dflt;
 }
 
 struct Opts {
