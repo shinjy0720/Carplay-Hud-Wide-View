@@ -340,7 +340,7 @@ void tidy(const char *in, char *o, u32 cap) {  // brackets out, featuring kept a
 }
 struct Song {
   bool init;
-  u32 seen, until;
+  u32 seen, until, start;  // start (beta.41): when the line came up (a long one stays until it has scrolled by)
   char line[200];
 };
 Song g_song;
@@ -363,6 +363,7 @@ const char *songLine(const rg_wide &w, bool on, u32 now) {
       wv::scat(s.line, sizeof s.line, " - ");
     wv::scat(s.line, sizeof s.line, tt);
     s.until = now + 5000u;
+    s.start = now;
     if (!s.until)
       s.until = 1;
   }
@@ -675,7 +676,7 @@ u32 fnv(const void *p, u32 n, u32 h) {
 struct Scroll {
   u32 key, t0;
 };
-Scroll g_scTop, g_scNext;
+Scroll g_scTop, g_scNext, g_scSong;
 int scrollAt(Scroll &s, const char *name, int over, u32 now) {
   if (over <= 0) {
     s.key = 0;
@@ -1007,6 +1008,15 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   g_v.nameScroll = scrollAt(g_scTop, g_v.name, wv::nameOver(g_v), now);
   g_v.nNameScroll = scrollAt(g_scNext, g_v.nName, wv::nNameOver(g_v), now);
+  if (int so = wv::songOver(g_v)) {  // beta.41: a long song line scrolls; its row stays until the end has been shown 1.5 s (12 s at most)
+    g_v.songScroll = scrollAt(g_scSong, g_v.song, so, now);
+    u32 need = g_song.start + 2000u + udiv((u32)so + 5u, 6u) * 400u + 1500u;
+    if (need - g_song.start > 12000u)
+      need = g_song.start + 12000u;
+    if (g_song.until && (int)(need - g_song.until) > 0)
+      g_song.until = need;
+  } else
+    g_scSong.key = 0;
   u32 key = fnv(&g_v, sizeof g_v, 2166136261u) | 1u;
   if (key == g_h.key)
     return;
