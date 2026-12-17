@@ -667,7 +667,7 @@ void gearBox(const View &v, int x0, int y0) {
     return;
   const int x1 = x0 + 49, y1 = y0 + 70;
   const u16 c = cGear(v.gear), white = cWhite();
-  rect(x0, y0, x1, y1, kBlack);  // over the car (no route)
+  // beta.42 (the user 12/17): no black fill: the car driving under the box (no route) stays visible through it
   rect(x0 + 2, y0, x1 - 2, y0 + 1, c);  // the frame, 2 px, its corners cut
   rect(x0 + 2, y1 - 1, x1 - 2, y1, c);
   rect(x0, y0 + 2, x0 + 1, y1 - 2, c);
