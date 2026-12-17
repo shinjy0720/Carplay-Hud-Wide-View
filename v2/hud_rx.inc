@@ -870,7 +870,9 @@ void wvScanTick() {
   }
   if (!g_wvScanN)
     return;
-  u32 i = g_wvScanRound++ % g_wvScanN;
+  if (g_wvScanRound >= g_wvScanN)  // (no %: the unit's libc has no __aeabi_uidivmod, beta.37 left it undefined)
+    g_wvScanRound = 0;
+  u32 i = g_wvScanRound++;
   u32 src = g_wvScanFb[i] == 0x71 ? g_wvClSrc : g_wvVehSrc;
   if (src)
     wvMostGet((u16)src, g_wvScanFb[i], 0, g_wvScanFkt[i]);
