@@ -498,7 +498,8 @@ void ringNumber(const View &v, int cx, int cy) {
 }
 // The cluster's own speed ("0 km/h") sits over the picture's left edge in the row under the divider: the next turn's arrow was under
 // "km/h" (car 12/16), so that row starts at kRowX. Above the divider everything keeps its place (the user, 0.2.0-beta.15).
-enum { kTopX = 4, kRowX = 30, kEtaCx = 222 };  // kEtaCx: the arrival column at the divider's right end (the user)
+enum { kTopX = 4, kRowX = 30, kEtaCx = 219 };  // beta.40: 219 (was 222), room for the larger texts at the right edge
+//   // kEtaCx: the arrival column at the divider's right end (the user)
 struct Box {
   int x, y, w;
 };
@@ -627,11 +628,12 @@ void draw(const View &v) {
     gearBox(v, kEtaCx - 25, 8);
   } else if (v.eta[0] || v.remNum[0]) {
     const int cx = kEtaCx;
+    // beta.40 (the user 12/17: hard to read): the labels 13 px (were 12), the time and the distance 17 px (were 14, the unit 12, was 10)
     mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
-    text(font(true, 14), cx, 34, v.eta, white, 1);
-    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 52, white);
-    int w = distW(v.remNum, v.remUnit, 14, 10);
-    dist(cx - (w >> 1), 68, v.remNum, v.remUnit, 14, 10, white);
+    text(font(true, 17), cx, 37, v.eta, white, 1);
+    mask(kWv_L_REM, cx - (maskW(kWv_L_REM) >> 1), 55, white);
+    int w = distW(v.remNum, v.remUnit, 17, 12);
+    dist(cx - (w >> 1), 74, v.remNum, v.remUnit, 17, 12, white);
   }
   rect(0, 87, W - 1, 88, v.tacho || v.sport ? cRed() : v.eco ? cGreen() : white);  // Sport red, Green green
   if (v.clim) {  // the order under the divider: a climate change (4 s), a song change (5 s), Sport's rev counter, the next turn

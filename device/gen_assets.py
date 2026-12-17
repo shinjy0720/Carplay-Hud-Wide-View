@@ -32,7 +32,8 @@ UNIT_SIZES = (15, 14, 12, 10, 9)       # units and small Latin only
 NUM_SIZES = (26, 24, 17, 15, 14, 11)   # digits (ExtraBold)
 GEAR_SIZES = (52, 44)                  # the gear's letter alone, and the gear's number beside S / M (beta.35)
 LABELS = [  # fixed texts drawn whole: (id, text, size)
-    ('ETA', '도착시간', 12), ('REM', '남은거리', 12), ('SECAVG', '구간 평균', 9), ('SECREM', '남은', 10),
+    ('ETA', '도착시간', 13), ('REM', '남은거리', 13),  # 13 (beta.40, the user: easier to read; were 12)
+    ('SECAVG', '구간 평균', 9), ('SECREM', '남은', 10),
     ('ARRIVED', '목적지에 도착합니다', 16), ('KMH', 'km/h', 9),
 ]
 
