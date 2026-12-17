@@ -38,6 +38,8 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002), ticked by default
     # (hud_rx.inc wvKselTick puts the bit back while ticked)
     ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시'),
+    # 0.2.0-beta.50: the diagnostic probe (hud_rx.inc wvDiagThread), read only, a test: the A/C, the heating and the gear's S/M
+    ('+diag_probe', 'Diagnostic probe (A/C, heating, gear; read only)', '진단 연결 시험 (공조·열선·기어 찾기, 읽기만)'),
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),

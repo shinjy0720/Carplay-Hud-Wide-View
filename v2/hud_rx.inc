@@ -675,6 +675,342 @@ void wvRpmStart() {
   if (pthread_create(&t, 0, wvRpmThread, 0) != 0 && g_log)
     g_log("CarPlayMenu: HUD: wide view: the revs: thread failed");
 }
+// beta.50: the diagnostic probe (menu row diag_probe, a test, read only). The A/C, the seat and steering wheel heating and the gear
+// lever's S/M are not on this car's MOST (12/18: the HMI's own notification sign-ups for 71/00 c05 c10 c12 210 are refused), so they
+// are asked of the control units over the diagnostic gateway, as the revs are (HSFZ 6801, tester f4): UDS 22 ReadDataByIdentifier
+// only, nothing written. The identifiers are BMW's F-series SGBD ones (emdzej/ediabasx-docs-sgbd: bdc, szl_01, ihka_f15, GSAW02FP),
+// not known to be the same in a MINI F5x, hence the probe: the list once, then the ranges around them (answers only), then the
+// answered ones again in turn with every change logged, so a press of a button shows which one it is. Its own file
+// /dev/shmem/carplaymenu-diag.log (the app's log and the USB logs take it), 512 KB at most; a summary in the plugin log.
+struct WvDid {
+  u8 ecu;
+  u16 from, to;
+  const char *what;
+};
+static const WvDid kWvDids[] = {
+  { 0x40, 0xF190, 0xF190, "BDC VIN (the way works)" },
+  { 0x40, 0xD731, 0xD731, "BDC seat heating driver, level on the bus" },
+  { 0x40, 0xD72D, 0xD72D, "BDC seat heating passenger, level on the bus" },
+  { 0x40, 0xD737, 0xD737, "BDC seat heating driver, stage" },
+  { 0x40, 0xD72A, 0xD72A, "BDC seat heating passenger, stage" },
+  { 0x40, 0xD771, 0xD771, "BDC seat heating driver, state" },
+  { 0x40, 0xD730, 0xD730, "BDC seat heating passenger, state" },
+  { 0x40, 0xD074, 0xD074, "BDC steering wheel heating" },
+  { 0x40, 0xD073, 0xD073, "BDC steering wheel heating button" },
+  { 0x40, 0xD906, 0xD906, "BDC A/C compressor" },
+  { 0x40, 0xDA24, 0xDA24, "BDC gearshift paddles" },
+  { 0x02, 0xD074, 0xD074, "SZL steering wheel heating" },
+  { 0x02, 0xD073, 0xD073, "SZL steering wheel heating button" },
+  { 0x02, 0xD080, 0xD080, "SZL gearshift paddles" },
+  { 0x78, 0xD160, 0xD160, "IHKA seat heating LEDs left" },
+  { 0x78, 0xD15F, 0xD15F, "IHKA seat heating LEDs right" },
+  { 0x78, 0xD15D, 0xD15D, "IHKA seat heating button left" },
+  { 0x78, 0xD15E, 0xD15E, "IHKA seat heating button right" },
+  { 0x78, 0xD934, 0xD934, "IHKA A/C programme" },
+  { 0x78, 0xD910, 0xD910, "IHKA A/C button" },
+  { 0x18, 0x4024, 0x4024, "EGS gear engaged" },
+  { 0x18, 0x401D, 0x401D, "EGS lever in the manual gate" },
+  { 0x18, 0x403B, 0x403B, "EGS gear display" },
+  { 0x18, 0x4052, 0x4052, "EGS target gear" },
+  { 0x12, 0xF40C, 0xF40C, "DME engine speed (the way works)" },
+  // the ranges (answers only)
+  { 0x40, 0xD700, 0xD7FF, 0 },
+  { 0x40, 0xD000, 0xD0FF, 0 },
+  { 0x78, 0xD100, 0xD1FF, 0 },
+  { 0x78, 0xD900, 0xD9FF, 0 },
+  { 0x02, 0xD000, 0xD0FF, 0 },
+  { 0x18, 0x4000, 0x40FF, 0 },
+};
+const char *const kWvDiagFile = "/dev/shmem/carplaymenu-diag.log";
+const char *const kWvDiagSwitch = "/var/opt/hmi/data/rw/carplaymenu/diag_probe";
+volatile bool g_wvDiagOn, g_wvDiagThread;
+u32 g_wvDiagBytes, g_wvDiagChkMs;
+void wvDiagWrite(const char *m) {
+  if (g_wvDiagBytes > (512u << 10))
+    return;
+#if defined(__arm__)
+  int f = open(kWvDiagFile, 0x109, 0666);  // QNX: O_WRONLY | O_CREAT | O_APPEND
+#else
+  int f = open(kWvDiagFile, 0x441, 0666);
+#endif
+  if (f < 0)
+    return;
+  char b[400];
+  int k = snprintf(b, sizeof b, "%u %s\n", nowMs(), m);
+  if (k > 0) {
+    if ((u32)k >= sizeof b)
+      k = sizeof b - 1;
+    write(f, b, (u32)k);
+    g_wvDiagBytes += (u32)k;
+  }
+  close(f);
+}
+// the raw traffic (the user 12/18: "see the communication"): every frame sent and received while g_wvDiagRaw (the list's own
+// identifiers, and every answer that is not a refusal), 1500 lines at most: "tx" / "rx <control>: <hex>"
+volatile bool g_wvDiagRaw;
+u32 g_wvDiagRawN;
+void wvDiagRawLine(const char *dir, u32 ctrl, const u8 *b, u32 n) {
+  if (!g_wvDiagRaw || g_wvDiagRawN >= 1500)
+    return;
+  g_wvDiagRawN++;
+  char m[300], hx[260];
+  u32 j = 0;
+  hx[0] = 0;
+  for (u32 i = 0; i < n && j + 4 < sizeof hx; i++)
+    j += (u32)snprintf(hx + j, sizeof hx - j, "%02x ", b[i]);
+  snprintf(m, sizeof m, "  %s %04x (%u bytes): %s%s", dir, ctrl, n, hx, n * 3 > j ? ".." : "");
+  wvDiagWrite(m);
+}
+// one 22 of an identifier: the data's length (into d, 0..n), -1 the connection is gone, -2 refused (its code in *nrc), -3 no answer
+int wvAsk22(int fd, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {
+  u8 rq[11] = { 0, 0, 0, 5, 0, 1, 0xf4, ecu, 0x22, (u8)(did >> 8), (u8)did };
+  wvDiagRawLine("tx", 1, rq + 6, 5);
+  if (g_wvNet.send(fd, rq, sizeof rq, 0) != (long)sizeof rq)
+    return -1;
+  u32 until = nowMs() + 400u;
+  while ((int)(until - nowMs()) > 0) {
+    u8 h[6], b[300];
+    if (!wvRecvAll(fd, h, 6)) {
+      wvDiagRawLine("rx", 0xffff, h, 0);  // (nothing in time)
+      return -3;
+    }
+    u32 len = (u32)h[0] << 24 | (u32)h[1] << 16 | (u32)h[2] << 8 | h[3], ctrl = (u32)(h[4] << 8 | h[5]);
+    if (len > sizeof b || !wvRecvAll(fd, b, len))
+      return -1;
+    if (g_wvDiagRaw || !(ctrl == 1 && len >= 3 && b[2] == 0x7f && (len < 5 || b[4] != 0x78)) ) {
+      bool was = g_wvDiagRaw;
+      g_wvDiagRaw = g_wvDiagRaw || (ctrl == 1 && len >= 3 && b[2] == 0x62);  // an answer: always shown
+      wvDiagRawLine("rx", ctrl, b, len);
+      g_wvDiagRaw = was;
+    }
+    if (ctrl == 0x12) {
+      static const u8 alive[8] = { 0, 0, 0, 2, 0, 0x13, 0, 0xf4 };
+      g_wvNet.send(fd, alive, sizeof alive, 0);
+      continue;
+    }
+    if (ctrl != 1 || len < 3 || b[0] != ecu || b[1] != 0xf4)
+      continue;
+    if (b[2] == 0x7f) {
+      if (len >= 5 && b[4] == 0x78) {
+        until = nowMs() + 2000u;  // pending
+        continue;
+      }
+      *nrc = len >= 5 ? b[4] : 0;
+      return -2;
+    }
+    if (len >= 5 && b[2] == 0x62 && b[3] == (u8)(did >> 8) && b[4] == (u8)did) {
+      u32 k = len - 5 < n ? len - 5 : n;
+      for (u32 i = 0; i < k; i++)
+        d[i] = b[5 + i];
+      return (int)k;
+    }
+  }
+  return -3;
+}
+void wvHex(char *o, u32 on, const u8 *d, u32 n) {
+  u32 j = 0;
+  o[0] = 0;
+  for (u32 i = 0; i < n && j + 4 < on; i++)
+    j += (u32)snprintf(o + j, on - j, "%02x ", d[i]);
+  if (n * 3 > j && j + 3 < on)
+    snprintf(o + j, on - j, "..");
+}
+enum { kWvDiagMax = 160 };
+u8 g_wvDgEcu[kWvDiagMax], g_wvDgVal[kWvDiagMax][24], g_wvDgLen[kWvDiagMax];
+u16 g_wvDgDid[kWvDiagMax];
+u32 g_wvDgN;
+void *wvDiagThread(void *) {
+  for (;;) {
+    while (!g_wvDiagOn)
+      usleep(500000);
+    g_wvDiagBytes = 0, g_wvDiagRawN = 0;
+    wvDiagWrite("diag probe: on (UDS 22 only, read only)");
+    if (g_log)
+      g_log("CarPlayMenu: HUD: diag probe: on (" "/dev/shmem/carplaymenu-diag.log" ")");
+    if (!wvNetLoad()) {
+      wvDiagWrite("diag probe: no socket calls in the HMI: nothing asked");
+      while (g_wvDiagOn)
+        usleep(500000);
+      continue;
+    }
+    g_wvDgN = 0;
+    u32 asked = 0, answered = 0, refused = 0, silent = 0, list = sizeof kWvDids / sizeof kWvDids[0];
+    u8 dead[256] = { 0 }, miss[256] = { 0 }, seen[256] = { 0 };
+    int lease = -1, fd = -1;
+    u32 heldMs = 0;
+    bool firstConn = true;
+    // the first round: the list, then the ranges
+    for (u32 e = 0; e < list && g_wvDiagOn; e++) {
+      const WvDid &w = kWvDids[e];
+      for (u32 did = w.from; did <= w.to && g_wvDiagOn; did++) {
+        if (dead[w.ecu])
+          break;
+        bool named = false;  // a range: the list's own ones not again
+        for (u32 x = 0; !w.what && x < list && !named; x++)
+          named = kWvDids[x].what && kWvDids[x].ecu == w.ecu && kWvDids[x].from == did;
+        if (named)
+          continue;
+        if (fd < 0) {
+          lease = wvLease();
+          if (lease < 0) {
+            usleep(200000);
+            did--;
+            continue;
+          }
+          fd = wvConnect();
+          if (fd < 0) {
+            close(lease), lease = -1;
+            wvDiagWrite("diag probe: the diagnostic gateway does not answer (6801): stopped");
+            if (g_log)
+              g_log("CarPlayMenu: HUD: diag probe: the diagnostic gateway does not answer (6801)");
+            while (g_wvDiagOn)
+              usleep(500000);
+            break;
+          }
+          if (firstConn) {
+            firstConn = false;
+            u32 ip = g_wvGwIp ? g_wvGwIp : wvIp(g_wvGateway);
+            char m[100];
+            snprintf(m, sizeof m, "diag probe: gateway %u.%u.%u.%u:6801 connected", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+            wvDiagWrite(m);
+          }
+          heldMs = nowMs();
+        }
+        u8 d[64], nrc = 0;
+        g_wvDiagRaw = w.what != 0;  // the list's own: every frame; the ranges: answers only
+        int r = wvAsk22(fd, w.ecu, (u16)did, d, sizeof d, &nrc);
+        g_wvDiagRaw = false;
+        asked++;
+        char m[300], hx[200];
+        if (r >= 0) {
+          answered++, miss[w.ecu] = 0, seen[w.ecu] = 1;
+          wvHex(hx, sizeof hx, d, (u32)r);
+          snprintf(m, sizeof m, "ecu %02x %04x: %s%s%s", w.ecu, did, hx, w.what ? " | " : "", w.what ? w.what : "");
+          wvDiagWrite(m);
+          if (g_wvDgN < kWvDiagMax && !(w.ecu == 0x12 && did == 0xF40C)) {
+            u32 i = g_wvDgN++;
+            g_wvDgEcu[i] = w.ecu, g_wvDgDid[i] = (u16)did, g_wvDgLen[i] = (u8)(r < 24 ? r : 24);
+            for (u32 j = 0; j < g_wvDgLen[i]; j++)
+              g_wvDgVal[i][j] = d[j];
+          }
+        } else if (r == -2) {
+          refused++, miss[w.ecu] = 0, seen[w.ecu] = 1;
+          if (w.what) {
+            snprintf(m, sizeof m, "ecu %02x %04x: refused %02x | %s", w.ecu, did, nrc, w.what);
+            wvDiagWrite(m);
+          }
+        } else {
+          silent++;
+          if (w.what) {
+            snprintf(m, sizeof m, "ecu %02x %04x: no answer | %s", w.ecu, did, w.what);
+            wvDiagWrite(m);
+          }
+          if (!seen[w.ecu] && ++miss[w.ecu] >= 3) {  // a unit that never answers: the rest of it left out
+            dead[w.ecu] = 1;
+            snprintf(m, sizeof m, "ecu %02x: no answer three times: left out", w.ecu);
+            wvDiagWrite(m);
+          }
+          close(fd), fd = -1;
+          close(lease), lease = -1;
+          usleep(100000);
+          continue;
+        }
+        if (nowMs() - heldMs > 2000u) {  // the gateway's turn for others now and then (the lease)
+          close(fd), fd = -1;
+          close(lease), lease = -1;
+          usleep(100000);
+        } else
+          usleep(5000);
+      }
+    }
+    {
+      char m[200];
+      snprintf(m, sizeof m, "diag probe: first round done: %u asked, %u answered, %u refused, %u silent; %u to watch (changes logged)", asked,
+               answered, refused, silent, g_wvDgN);
+      wvDiagWrite(m);
+      if (g_log) {
+        char l[220];
+        snprintf(l, sizeof l, "CarPlayMenu: HUD: %s", m);
+        g_log(l);
+      }
+    }
+    // then the answered ones again in turn: every change logged (15 min at most)
+    u32 start = nowMs(), changes = 0, i = 0;
+    while (g_wvDiagOn && g_wvDgN && nowMs() - start < 900000u && changes < 3000) {
+      if (fd < 0) {
+        lease = wvLease();
+        if (lease < 0) {
+          usleep(200000);
+          continue;
+        }
+        fd = wvConnect();
+        if (fd < 0) {
+          close(lease), lease = -1;
+          usleep(1000000);
+          continue;
+        }
+        heldMs = nowMs();
+      }
+      if (i >= g_wvDgN)
+        i = 0;
+      u8 d[64], nrc = 0;
+      int r = wvAsk22(fd, g_wvDgEcu[i], g_wvDgDid[i], d, sizeof d, &nrc);
+      if (r >= 0) {
+        u32 k = (u32)(r < 24 ? r : 24);
+        bool same = k == g_wvDgLen[i];
+        for (u32 j = 0; same && j < k; j++)
+          same = d[j] == g_wvDgVal[i][j];
+        if (!same) {
+          char m[300], a[100], b[100];
+          wvHex(a, sizeof a, g_wvDgVal[i], g_wvDgLen[i]);
+          wvHex(b, sizeof b, d, k);
+          snprintf(m, sizeof m, "change ecu %02x %04x: %s-> %s", g_wvDgEcu[i], g_wvDgDid[i], a, b);
+          wvDiagWrite(m);
+          changes++;
+          g_wvDgLen[i] = (u8)k;
+          for (u32 j = 0; j < k; j++)
+            g_wvDgVal[i][j] = d[j];
+        }
+      } else if (r != -2) {
+        close(fd), fd = -1;
+        close(lease), lease = -1;
+        usleep(100000);
+      }
+      i++;
+      if (fd >= 0 && nowMs() - heldMs > 2000u) {
+        close(fd), fd = -1;
+        close(lease), lease = -1;
+        usleep(60000);
+      } else
+        usleep(40000);
+    }
+    if (fd >= 0)
+      close(fd);
+    if (lease >= 0)
+      close(lease);
+    wvDiagWrite(g_wvDiagOn ? "diag probe: watching done (15 min or 3000 changes): untick the row and tick it again for more" : "diag probe: off");
+    while (g_wvDiagOn)
+      usleep(500000);
+  }
+  return 0;
+}
+void wvDiagTick() {  // the menu's switch, every 2 s (the MOST thread)
+  u32 now = nowMs();
+  if (g_wvDiagChkMs && now - g_wvDiagChkMs < 2000u)
+    return;
+  g_wvDiagChkMs = now | 1u;
+  int f = open(kWvDiagSwitch, 0);
+  bool on = f >= 0;
+  if (f >= 0)
+    close(f);
+  g_wvDiagOn = on;
+  if (on && !g_wvDiagThread) {
+    g_wvDiagThread = true;
+    int t;
+    if (pthread_create(&t, 0, wvDiagThread, 0) != 0 && g_log)
+      g_log("CarPlayMenu: HUD: diag probe: thread failed");
+  }
+}
 // beta.32: the MINI digital cluster's KombiSelection (E0/00 702, u16 big-endian), the iDrive 계기판 ticks as bits (car 12/17, ticking
 // them off and on: 0800 0010 0020 0004 0008 0080 the six items, 0400 내비게이션). The service's old Set 0400 (beta.30 and before)
 // left every other bit off, also ones the menu does not show; the factory SLI went from the cluster. Menu row kombi_hidden: those

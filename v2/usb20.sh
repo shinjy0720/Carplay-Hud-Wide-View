@@ -41,6 +41,7 @@ SH=${USB_SH:-/bin/sh}
 # 2.0 의 파일 집합(carplay-advanced.sh FILES, 앱 InstallEngine.FILES_20 과 같음): 1.6 의 payload 는 받지 않음(설치 스크립트가 다름)
 FILES_HUD="CarPlayMenu.manifest CarPlayMenu.xml CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip libCarPlayMenu.so librghook.so librghook-kombi.so librghook-chs.so libcppinch.so libcppip.so libcpreboot.so libcpprobe.so boot.sh restart.sh wifi_ssh.sh libclusterhud-svc.so clusterhud.version"
 MOSTLOG=${USB_MOSTLOG:-/dev/shmem/carplaymenu-most.log}
+DIAGLOG=${USB_DIAGLOG:-/dev/shmem/carplaymenu-diag.log}  # beta.50: the menu's 진단 연결 시험
 CHSLOG=${USB_CHSLOG:-/dev/shmem/clusterhud.log}
 CPA=${USB_CPA:-/dev/shmem/carplaymenu-cpa.sh}   # beta.48: the menu's copy of the release's carplay-advanced.sh (uninstall)
 RESTART_CMD=${USB_RESTART:-}                    # PC 시험용: 재시작 대신 실행할 명령  # beta.42: the clusterhud service's own log (as the app's '로그 받기')
@@ -258,6 +259,7 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
     v=; read -r v < "$SW/installed_version" 2>/dev/null; echo "설치 버전: ${v:-모름}"
     for f in "$HLOG:HUD 그리기 로그 (carplaymenu.log)" "$RGLOG:카플레이 데이터 로그 (rghook.log)" \
              "$MOSTLOG:MOST 기록 (carplaymenu-most.log, 메뉴 'MOST 기록')" \
+             "$DIAGLOG:진단 연결 시험 (carplaymenu-diag.log, 메뉴 '진단 연결 시험')" \
              "$CHSLOG:clusterhud 서비스 로그 (clusterhud.log)" \
              "$ULOG:USB 업데이트 설치 로그 (carplaymenu-update.log)"; do
       p=${f%%:*}; title=${f#*:}
