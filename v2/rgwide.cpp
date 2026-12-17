@@ -253,25 +253,30 @@ bool sportNow(u32 now) {
   return g_drSport == 1 && g_drSeenMs && now - g_drSeenMs < 2000u;
 }
 // ---------------------------------------------------------------- the gear (0.2.0-beta.35)
-// 05/00 228's raw byte (Sq00ky/NBT-AAD's readme: 1 N, 2 R, 3 P, 4..14 forward, 5 D; not checked on the MINI yet). S and M (the user's
-// design: shown while selected, before everything else in that column) are drawn by wideview.h. A value not in the table shows as its
-// number for 4 s, so a photo tells. P / R / N / D for 4 s after a change. Not known / the file older than 2 s: nothing.
-// beta.46 (car 12/17, MINI: live view): 6 = the lever in the sequential gate, which the user calls S: S stays on while selected. The
-// paddles' gear is not on MOST (parked test: nothing followed the presses), so S has no number yet (a driving log next).
+// 05/00 228's raw byte. beta.46 (car 12/17, MINI, driving in D with the live view and a mark at every gear the cluster showed: 4 = 08,
+// 2 = 06, 1 = 05, 3 = 07, 5 = 09): 1 N, 2 R, 3 P, 4 + n = the forward gear n engaged (Sq00ky/NBT-AAD's readme "4..14 forward"; 5 was
+// read as D, but it is the first gear). D and S are not told apart by it (the parked "sequential = 6" was the second gear held). So:
+// P / R / N for 4 s after a change; D for 4 s when a forward gear comes after anything else, and not again on the gear changes while
+// driving (until 0.2.0-beta.45 those showed as grey numbers, "numbers while driving in D", 12/17). The gear itself in the log.
 u32 g_gearLast, g_gearMs;
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
+  bool fwd = g >= 4 && g <= 14, wasFwd = g_gearLast >= 4 && g_gearLast <= 14;
   if (g != g_gearLast) {
-    g_gearLast = g;
-    g_gearMs = now ? now : 1;
     static u32 n;
     if (n++ < 60) {
       char m[100];
-      snprintf(m, sizeof m, "wide view: gear %u%s", g,
-               g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : g == 5 ? " D" : g == 6 ? " S (sequential)" : " (not known yet: shown as its number)");
+      if (fwd)
+        snprintf(m, sizeof m, "wide view: gear %u: forward, gear %u engaged", g, g - 4);
+      else
+        snprintf(m, sizeof m, "wide view: gear %u%s", g,
+                 g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : " (not known yet: shown as its number)");
       say(m);
     }
+    if (!(fwd && wasFwd))  // a gear change while driving is no change of the lever
+      g_gearMs = now ? now : 1;
+    g_gearLast = g;
   }
   if (!g)
     return;
@@ -282,12 +287,8 @@ void gearView(wv::View &v, u32 now) {
     return;
   }
 #endif
-  if (g == 6) {  // beta.46: S while selected
-    v.gear = wv::kGearS;
-    return;
-  }
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
-  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : wv::kGearRaw;
+  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : fwd ? wv::kGearD : wv::kGearRaw;
   if (!fresh)
     return;
   v.gear = k;
