@@ -479,6 +479,7 @@ struct View {
   // S and M stay while selected, the others for 4 s after a change (rgwide.cpp decides). gear: 0 none, then kGear* below;
   // gearNum the gear's number beside S / M (0 none), gearRaw the car's value for kGearRaw (not known yet: shown as its number, grey)
   u8 gear, gearNum, gearRaw;
+  u8 mode;  // beta.42: the driving mode's word at the divider's right end (modeWord): 0 none, 1 mid, 2 green, 3 sports
   bool gearUp, gearDown;  // M: just shifted up / down (the triangle at the right lit)
 };
 enum { kGearP = 1, kGearR, kGearN, kGearD, kGearS, kGearM, kGearRaw };
@@ -553,11 +554,30 @@ void nameIn(const char *name, const Box &b, const u32 *sizes, u32 ns, int scroll
   g_clipL = 0, g_clipR = W;
 }
 
-void draw(const View &v) {
-  if (v.free) {
-    drawFree(v);
+// beta.42 (the user 12/17): the driving mode's word in script at the divider's right end, the line running into it, in the line's
+// colour; drawn last, over anything it meets (no background: only its strokes)
+void modeWord(const View &v) {
+  if (v.mode < 1 || v.mode > 3)
     return;
-  }
+  const int id = kWv_MODE_MID + v.mode - 1;
+  const WvMask &m = kWvMasks[id];
+  const int x = 246 - (m.bx + (int)m.w), lead = x + kWvModeLead[v.mode - 1];
+  const u16 c = v.mode == 3 ? cRed() : v.mode == 2 ? cGreen() : cWhite();
+  for (int y = 87; y <= 88; y++)  // the line ends where the word begins
+    for (int i = lead + 1; i < W; i++)
+      if (i >= 0)
+        g_px[y * W + i] = kBlack;
+  mask(id, x, 88, c);
+}
+void drawRoute(const View &v);
+void draw(const View &v) {
+  if (v.free)
+    drawFree(v);
+  else
+    drawRoute(v);
+  modeWord(v);
+}
+void drawRoute(const View &v) {
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;

@@ -118,7 +118,7 @@ u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
 }
 
 struct Opts {
-  bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear;
+  bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear, modeWord;
   u8 car, paint;  // car 1..5 f56 f55 f57 f54 f60; paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>)
   u8 mid;          // no car: 0 the song always, 1 on a change, 2 nothing
   u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
@@ -142,6 +142,7 @@ const Opts &opts(u32 now) {
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
     g_o.gear = !has("hud_gear_off");  // beta.35
+    g_o.modeWord = !has("hud_mode_word_off");  // beta.42
     char z[12] = { 0 };
     int zn = cfgRead("hud_tz", z, sizeof z - 1);
     g_o.tz = 540;
@@ -1010,6 +1011,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   }
   if (o.gear)
     gearView(g_v, now);
+  if (o.modeWord && g_drSeenMs && now - g_drSeenMs < 2000u)  // beta.42: the mode's word on the divider (known modes only)
+    g_v.mode = g_drSport == 1 ? 3 : g_drSport == 2 ? 2 : g_drSport == 0 ? 1 : 0;
   if (climNow(now) && o.clim) {  // the climate changed: its row for 4 s (over the song's)
     g_v.clim = true;
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];

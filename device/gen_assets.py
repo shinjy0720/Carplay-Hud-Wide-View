@@ -216,6 +216,32 @@ def label_mask(text, size):
     return dict(w=w, h=h, bx=x0, by=y0, lv=[q2(sharp(v, False)) for v in m.getdata()])
 
 
+# 0.2.0-beta.42 (the user 12/17): the driving mode's word at the divider's right end, in a script that joins the line (Yellowtail
+# 17 px, lower case so the letters join); 'lead' = the first lit column at the baseline, where the line runs into the word
+MODE_WORDS = [('MID', 'mid'), ('GREEN', 'green'), ('SPORT', 'sports')]
+SCRIPT = os.path.join(ROOT, 'fonts', 'Yellowtail-Regular.woff')
+
+
+def script_mask(text, size=17, k=4):
+    f = ImageFont.truetype(SCRIPT, size * k)
+    x0, y0, x1, y1 = f.getbbox(text, anchor='ls')
+    pad = 2 * k
+    big = Image.new('L', (x1 - x0 + 2 * pad, y1 - y0 + 2 * pad))
+    ImageDraw.Draw(big).text((pad - x0, pad - y0), text, font=f, fill=255, anchor='ls')
+    w, h = big.width // k, big.height // k
+    m = big.resize((w, h), Image.LANCZOS)
+    bx, by = (x0 - pad) // k, (y0 - pad) // k  # the mask's corner from the left end of the baseline
+    lv = [q2(sharp(v, False)) for v in m.getdata()]
+    xs = [x for x in range(w) for y in range(h) if lv[y * w + x] and y + by <= 1]  # lit at or above the baseline
+    # trim empty columns / rows
+    cols = [x for x in range(w) if any(lv[y * w + x] for y in range(h))]
+    rows = [y for y in range(h) if any(lv[y * w + x] for x in range(w))]
+    cx0, cx1, cy0, cy1 = cols[0], cols[-1] + 1, rows[0], rows[-1] + 1
+    lv = [lv[y * w + x] for y in range(cy0, cy1) for x in range(cx0, cx1)]
+    base = [x - cx0 for x in range(cx0, cx1) for y in range(cy0, cy1) if lv[(y - cy0) * (cx1 - cx0) + (x - cx0)] and -3 <= y + by <= 0]
+    return dict(w=cx1 - cx0, h=cy1 - cy0, bx=bx + cx0, by=by + cy0, lv=lv, lead=min(base) if base else 0)
+
+
 KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive'] + ['rb%d' % a for a in R.RB_EXITS] + \
     ['exitarrow_left', 'exitarrow_right', 'exitroad_left', 'exitroad_right']  # an exit: white arrow + grey road, two masks
 
@@ -322,6 +348,12 @@ def main():
     for lid, text, size in LABELS:
         lm = label_mask(text, size)
         mask('L_' + lid, lm['lv'], lm['w'], lm['h'], lm['bx'], lm['by'])
+    leads = []
+    for mid, text in MODE_WORDS:
+        sm = script_mask(text)
+        mask('MODE_' + mid, sm['lv'], sm['w'], sm['h'], sm['bx'], sm['by'])
+        leads.append(sm['lead'] + sm['bx'])
+    lines.append('static const signed char kWvModeLead[3] = {%s};  // MID GREEN SPORT: where the line meets the word (from x)' % ', '.join(map(str, leads)))
     # the ring's centre of each roundabout arrow (hudrender.ring_centre), for the exit number written in the ring
     for sid, (w, h) in (('BIG', (46, 72)), ('CAM', (44, 52))):
         c = [R.ring_centre(a, 0, 0, w, h, False) for a in R.RB_EXITS]
