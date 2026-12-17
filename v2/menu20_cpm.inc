@@ -367,7 +367,124 @@ template <int K>
 bool onWvCol(void *, const bmw::Parcel &) {
   return wvColSet(K);
 }
+// 0.2.0-beta.54: iDrive's own car data (CDS), the way an iDrive app reads it (ronpyvn/nbtevo-hud-sport, NBT-AAD: the framework's
+// PluginApp::cdsAddPropertyChangedEventHandler, found at run time; the facts only, our own code). The HMI fills CDS from its own
+// MOST proxies, which our MOST client may not see, so the gear (driving.gear: 1 N 2 R 3 P 4+n as 05/00 228), the gear display for
+// manual mode (driving.shiftIndicator), the drive mode, the A/C and the seat heating are watched here, read only: every change
+// in the plugin log (the first 300) and, while the diagnostic probe runs, in its record ("cds <name>: <text>", the current values
+// again when a run starts), so one drive shows both ways.
+namespace wvcds {
+typedef bmw::Delegate<bool, const bmw::BasicString<unsigned short> &, void, void, void> CdsDelegate;
+typedef void (*PostFn)(bmw::PluginApp *, void *runnable, unsigned delayMs);
+typedef void (*CdsFn)(bmw::PluginApp *, bmw::BasicString<char> &, unsigned, const CdsDelegate &);
+const char *const kProps[] = { "driving.gear", "driving.shiftIndicator", "driving.mode", "climate.ACCompressor", "climate.ACMode",
+                               "climate.airConditionerCompressor", "climate.seatHeatDriver", "climate.seatHeatPassenger",
+                               "climate.driverSettings", "climate.passengerSettings" };
+enum { kN = sizeof kProps / sizeof kProps[0], kText = 160 };
+char g_val[kN][kText];
+unsigned g_logged, g_dumpedRun;
+bmw::PluginApp *g_self;
+PostFn g_post;
+void *frameworkSym(const char *name) {
+  static const char *const libs[2] = { "libAppFramework.A.so", "libCoreFramework.A.so" };
+  for (int i = 0; i < 2; i++) {
+    void *h = dlopen(libs[i], 2);  // already loaded by the HMI: the same one
+    void *s = h ? dlsym(h, name) : 0;
+    if (s)
+      return s;
+  }
+  return 0;
+}
+void say(int i, const char *t, const char *why) {
+  char b[260];
+  snprintf(b, sizeof b, "cds %s: %s%s", kProps[i], t, why);
+  if (hud::g_wvDiagOn)
+    hud::wvDiagWrite(b);
+  if (g_logged < 300) {
+    g_logged++;
+    char l[300];
+    snprintf(l, sizeof l, "CarPlayMenu: HUD: %s", b);
+    logLine(l);
+  }
+}
+bool seen(int i, const bmw::BasicString<unsigned short> &v) {
+  char t[kText];
+  int n = 0;
+  for (const unsigned short *p = v.m_data; p && p[n] && n < kText - 1; n++)
+    t[n] = p[n] >= 0x20 && p[n] < 0x7f ? (char)p[n] : '?';
+  t[n] = 0;
+  bool same = true;
+  for (int k = 0; same && k <= n; k++)
+    same = g_val[i][k] == t[k];
+  if (same)
+    return true;
+  for (int k = 0; k <= n; k++)
+    g_val[i][k] = t[k];
+  say(i, t, "");
+  return true;
+}
+#define WV_CDS_STUB(k) bool on##k(void *, const bmw::BasicString<unsigned short> &v) { return seen(k, v); }
+WV_CDS_STUB(0) WV_CDS_STUB(1) WV_CDS_STUB(2) WV_CDS_STUB(3) WV_CDS_STUB(4) WV_CDS_STUB(5) WV_CDS_STUB(6) WV_CDS_STUB(7)
+WV_CDS_STUB(8) WV_CDS_STUB(9)
+#undef WV_CDS_STUB
+// bmw::Runnable: a vtable pointer only (its destructors and run() ours; the object is ours, never freed). Posted once, as the
+// iDrive apps do: run() signs up for the properties on the app thread. A small thread of ours (file writes only, no framework
+// calls) puts the current values into the probe's record whenever it starts a new run.
+struct Runnable {
+  void **vptr;
+};
+void *g_vtbl[5];
+Runnable g_run;
+void noop(void *) {}
+void run(void *) {
+  CdsFn cds = reinterpret_cast<CdsFn>(
+      frameworkSym("_ZN3bmw9PluginApp33cdsAddPropertyChangedEventHandlerERNS_11BasicStringIcEEjRKNS_8DelegateIbRKNS1_ItEEvvvEE"));
+  typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
+  static const Stub stubs[kN] = { on0, on1, on2, on3, on4, on5, on6, on7, on8, on9 };
+  if (cds)
+    for (int i = 0; i < kN; i++) {
+      bmw::BasicString<char> name(kProps[i]);
+      CdsDelegate d;
+      d.object = g_self;
+      d.stub = stubs[i];
+      cds(g_self, name, 0, d);
+    }
+  logLine(cds ? "CarPlayMenu: HUD: cds: driving.gear, .shiftIndicator, .mode, climate (A/C, seat heating) watched (read only)"
+              : "CarPlayMenu: HUD: cds: no cdsAddPropertyChangedEventHandler in the framework: not watched");
+}
+void *dumper(void *) {
+  for (;;) {
+    usleep(2000000);
+    if (hud::g_wvDiagOn && hud::g_wvDiagRuns != g_dumpedRun) {
+      g_dumpedRun = hud::g_wvDiagRuns;
+      for (int i = 0; i < kN; i++)
+        say(i, g_val[i][0] ? g_val[i] : "(nothing yet)", " (now)");
+    }
+  }
+  return 0;
+}
+void start(bmw::PluginApp *self) {
+  g_self = self;
+  g_post = reinterpret_cast<PostFn>(frameworkSym("_ZN3bmw9PluginApp4postEPNS_8RunnableEj"));
+  if (!g_post) {
+    logLine("CarPlayMenu: HUD: cds: no PluginApp::post in the framework: not watched");
+    return;
+  }
+  void **base = reinterpret_cast<void **>(frameworkSym("_ZTVN3bmw8RunnableE"));
+  for (int i = 0; i < 2; i++)
+    g_vtbl[i] = base ? base[i] : 0;  // offset-to-top and typeinfo
+  g_vtbl[2] = reinterpret_cast<void *>(&noop);  // the destructors (the object is ours, never freed)
+  g_vtbl[3] = reinterpret_cast<void *>(&noop);
+  g_vtbl[4] = reinterpret_cast<void *>(&run);
+  g_run.vptr = g_vtbl + 2;
+  g_post(self, &g_run, 3000);  // once the menu is up
+  int t;
+  if (pthread_create(&t, 0, dumper, 0) != 0)
+    logLine("CarPlayMenu: HUD: cds: thread failed (the probe's record gets the changes only)");
+}
+}  // namespace wvcds
 void wvRegister(bmw::PluginApp *self) {
+  wvcds::start(self);  // beta.54
   wvKombiSync();  // before CarPlay starts the clusterhud service (it reads kombi_nav when it starts)
   {  // beta.19: the paints
     typedef bool (*Stub)(void *, const bmw::Parcel &);

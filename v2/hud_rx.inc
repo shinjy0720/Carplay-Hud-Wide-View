@@ -740,6 +740,7 @@ const char *const kWvDiagFile = "/dev/shmem/carplaymenu-diag.log";
 const char *const kWvDiagSwitch = "/var/opt/hmi/data/rw/carplaymenu/diag_probe";
 const u32 kWvDiagFileMax = 512u << 10, kWvDiagRawMax = 1500, kWvDiagWatchMs = 900000, kWvDiagChangesMax = 3000, kWvDiagHoldMs = 2000;
 volatile bool g_wvDiagOn, g_wvDiagThread;
+volatile u32 g_wvDiagRuns;  // beta.54: counted at every run (the menu's CDS watch writes its current values into a new run)
 u32 g_wvDiagBytes, g_wvDiagChkMs;
 // the record: "<ms> <text>" a line; started again (emptied) with every run, 512 KB at most (beta.53: it lived on across runs in RAM)
 void wvDiagWrite(const char *m, bool fresh = false) {
@@ -1009,6 +1010,7 @@ void *wvDiagThread(void *) {
       usleep(500000);
     g_wvDiagRawN = 0, g_wvDgN = 0;
     wvDiagWrite("diag probe: on (UDS 22 only, read only)", true);
+    g_wvDiagRuns++;
     if (g_log)
       g_log("CarPlayMenu: HUD: diag probe: on (/dev/shmem/carplaymenu-diag.log)");
     if (!wvNetLoad())
