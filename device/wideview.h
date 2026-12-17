@@ -513,7 +513,7 @@ Box topNameBox(const View &v) {
     int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
     b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
   } else {
-    b.x = kTopX + 56, b.y = lanes ? 78 : 72;
+    b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
   return b;
