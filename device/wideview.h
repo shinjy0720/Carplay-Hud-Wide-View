@@ -653,11 +653,11 @@ void draw(const View &v) {
 }
 
 // the gear's box, 50 x 71 from (x0, y0), in MINI paints (beta.39, the user 12/17; device/art/cars_color/colors.json, the F56's):
-// P Island Blue, R Zesty Yellow, N Pepper White, D British Racing Green, S and M Chili Red; the letter alone in 52 px, or with the
+// P Island Blue, R Zesty Yellow, N Pepper White, D British Racing Green, S Volcanic Orange, M Chili Red; the letter alone in 52 px, or with the
 // gear's number: the letter small at the top left, the number in 44 px; M's triangles at the right
 inline u16 cGear(u32 g) {
   return g == kGearP ? rgb(29, 122, 172) : g == kGearR ? rgb(255, 255, 92) : g == kGearD ? rgb(36, 103, 63) : g == kGearN ? rgb(255, 255, 250)
-       : g == kGearS || g == kGearM ? rgb(226, 23, 31) : rgb(150, 155, 160);
+       : g == kGearS ? rgb(255, 186, 26) : g == kGearM ? rgb(226, 23, 31) : rgb(150, 155, 160);
 }
 void gearBox(const View &v, int x0, int y0) {
   if (!v.gear)
