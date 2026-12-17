@@ -760,6 +760,99 @@ void wvKselTick() {
       g_wvKsel = v;  // the next row's change starts from this (the cluster's answer corrects it)
   }
 }
+// beta.37: the climate scan (menu row climate_scan, a test). The car shows the climate's fan, temperatures and AUTO on MOST by itself
+// (71/00 222/223), but not the A/C or the seat heating (vehicle probe 12/17: nothing while they were pressed); another MINI shows them
+// on its HUD, so the head unit can have them: MOST sends a function only to who asked. Read only: one Get each of 71/00 fkt 200..2ff
+// and c00..cff to the climate's sender (20 a second), every answer logged once; then the answered ones asked again every second and
+// each change logged ("climate scan: 71/00 2xx: .. -> .."). No Set, no notification sign-up.
+volatile u32 g_wvClSrc;  // the node that sends 71/00's status (222)
+u16 g_wvScanFkt[48];
+u8 g_wvScanVal[48][12], g_wvScanLen[48];
+u32 g_wvScanN, g_wvScanNext, g_wvScanMs, g_wvScanRound, g_wvScanErr, g_wvScanLog;
+bool g_wvScanDone, g_wvScanOn;
+void wvScanSeen(u32 fkt, u32 op, const u8 *d, u32 n) {
+  if (!g_wvScanOn)
+    return;
+  if (op == 0xF) {
+    g_wvScanErr++;
+    return;
+  }
+  if (op != 0xC)
+    return;
+  u32 i = 0;
+  while (i < g_wvScanN && g_wvScanFkt[i] != fkt)
+    i++;
+  bool fresh = i == g_wvScanN;
+  if (fresh) {
+    if (g_wvScanN >= 48)
+      return;
+    g_wvScanFkt[i] = (u16)fkt, g_wvScanN++;
+  }
+  u32 k = n < 12 ? n : 12;
+  bool same = !fresh && g_wvScanLen[i] == k;
+  for (u32 j = 0; same && j < k; j++)
+    same = g_wvScanVal[i][j] == d[j];
+  if (same)
+    return;
+  if (g_log && g_wvScanLog++ < 400) {
+    char m[200], a[40], b[40];
+    int o = 0;
+    for (u32 j = 0; j < k && o < 37; j++)
+      o += snprintf(a + o, sizeof a - o, "%02x ", d[j]);
+    a[o] = 0;
+    o = 0;
+    for (u32 j = 0; !fresh && j < g_wvScanLen[i] && o < 37; j++)
+      o += snprintf(b + o, sizeof b - o, "%02x ", g_wvScanVal[i][j]);
+    b[o] = 0;
+    if (fresh)
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: climate scan: 71/00 %03x answers (%u bytes): %s", fkt, n, a);
+    else
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: climate scan: 71/00 %03x: %s-> %s", fkt, b, a);
+    g_log(m);
+  }
+  g_wvScanLen[i] = (u8)k;
+  for (u32 j = 0; j < k; j++)
+    g_wvScanVal[i][j] = d[j];
+}
+void wvScanTick() {
+  static u32 chk;
+  u32 now = nowMs();
+  if (!chk || now - chk >= 2000u) {
+    chk = now | 1u;
+    int f = open("/var/opt/hmi/data/rw/carplaymenu/climate_scan", 0);
+    bool on = f >= 0;
+    if (f >= 0)
+      close(f);
+    if (on && !g_wvScanOn && g_log)
+      g_log("CarPlayMenu: HUD: climate scan: on (71/00 Get 200..2ff, c00..cff, then the answered ones every second)");
+    g_wvScanOn = on;
+  }
+  if (!g_wvScanOn || !g_wvClSrc)
+    return;
+  if (!g_wvScanDone) {  // the first round: one Get every 50 ms
+    if (g_wvScanMs && now - g_wvScanMs < 50u)
+      return;
+    g_wvScanMs = now | 1u;
+    u32 fkt = g_wvScanNext < 256 ? 0x200 + g_wvScanNext : 0xC00 + (g_wvScanNext - 256);
+    wvMostGet((u16)g_wvClSrc, 0x71, 0, (u16)fkt);
+    if (++g_wvScanNext >= 512) {
+      g_wvScanDone = true;
+      if (g_log) {
+        char m[140];
+        snprintf(m, sizeof m, "CarPlayMenu: HUD: climate scan: first round done: %u answered, %u errors (from %04x)", g_wvScanN, g_wvScanErr,
+                 (u32)g_wvClSrc);
+        g_log(m);
+      }
+    }
+    return;
+  }
+  if (g_wvScanMs && now - g_wvScanMs < 1000u / (g_wvScanN ? g_wvScanN : 1))
+    return;  // the answered ones in turn, each about once a second
+  g_wvScanMs = now | 1u;
+  if (!g_wvScanN)
+    return;
+  wvMostGet((u16)g_wvClSrc, 0x71, 0, g_wvScanFkt[g_wvScanRound++ % g_wvScanN]);
+}
 // beta.18 (car 12/16: the debug lines had pushed the start-up lines out of the 32 KB log, so nothing said whether the position, GPS,
 // climate, mode and revs came): one line every 30 s with all of it
 u32 g_wvStatMs;
