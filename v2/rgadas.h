@@ -459,6 +459,14 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
     g_adasLatMax = 1;  // MINI: hud_eta_fix/hud_cam_tight — 옆으로 먼 카메라(다른 길) 빼기(20 m + 18%)
     h = adas_query_buf(g_adasDb, (int32_t)gp[0], (int32_t)gp[1], (int)gp[2], curSpeed >= 80 ? 1200 : 700, 60, 90);
     g_adasLatMax = 0;
+    // Wide View beta.45 (the user 12/17: the camera warning went before the camera, on a bend): the tight side filter and the
+    // 60-degree cone are for finding a new camera; one already up stays while it is still ahead in a wider cone (75 degrees, no
+    // side filter, up to 1200 m), until it is passed or moves away (below). Another camera found by the tight query comes first.
+    if (!h.found && g_camLat) {
+      adas_qhit_t k = adas_query_buf(g_adasDb, (int32_t)gp[0], (int32_t)gp[1], (int)gp[2], 1200, 75, 90);
+      if (k.found && k.lat_e5 == g_camLat && k.lon_e5 == g_camLon)
+        h = k;
+    }
     if (h.found) {
       const char *why = 0;
       bool same = h.lat_e5 == g_camLat && h.lon_e5 == g_camLon;
