@@ -700,18 +700,14 @@ void gearBox(const View &v, int x0, int y0) {
   }
 }
 
-// the song row's "가수 - 제목" (0.2.0-beta.41, the user: too small, and it can scroll as the next turn's name): 18 px, else 16 px, else
-// the whole line at 16 px scrolling (songOver: how much wider than its box; rgwide.cpp keeps the row up until it has gone by)
+// the song row's "가수 - 제목" (0.2.0-beta.41, the user: too small, and it can scroll as the next turn's name): always 18 px, a long
+// line scrolling (songOver: how much wider than its box; rgwide.cpp keeps the row up until it has gone by)
 const int kSongX = kRowX + 26;
-u32 songSize(const char *s, int *over) {
+u32 songSize(const char *s, int *over) {  // the user (12/17): one size for every song, 18 px; a longer one scrolls at 18
   const int maxw = 246 - kSongX;
-  *over = 0;
-  if (textW(font(false, 18), s) <= maxw)
-    return 18;
-  int w = textW(font(false, 16), s);
-  if (w > maxw)
-    *over = w - maxw;
-  return 16;
+  int w = textW(font(false, 18), s);
+  *over = w > maxw ? w - maxw : 0;
+  return 18;
 }
 int songOver(const View &v) {
   if (!v.song[0])
