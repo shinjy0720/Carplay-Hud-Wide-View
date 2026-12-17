@@ -183,6 +183,8 @@ class WideView(T.EndToEnd):
         self.wait_rglog(lambda r: re.search(r', gear R\)', r), timeout=8)
         gear[0] = 7
         self.wait_rglog(lambda r: 'wide view: gear 7 (not known yet' in r, timeout=8)  # (pictures past the third are not logged)
+        gear[0] = 6  # beta.46 (car 12/17): 6 = the sequential gate = S, kept on
+        self.wait_rglog(lambda r: 'wide view: gear 6 S (sequential)' in r, timeout=8)
 
     def test_shift_light_threshold_from_the_menu(self):
         # the user (12/17): the menu's 5000 rpm did not flash at 5200 rpm. hud_shift "1" = 5000 rpm: 5200 rpm flashes
