@@ -204,11 +204,14 @@ HUD = [
     ("  else if (wordIs(w, \"mini\"))\n    g_car = kCarMini;\n",
      "  else if (wordIs(w, \"mini_6wb\") || wordIs(w, \"mini6wb\"))\n    g_car = kCarMini, g_mini6wb = true;  // Wide View beta.18\n"
      "  else if (wordIs(w, \"mini\"))\n    g_car = kCarMini;\n"
-     "  if (g_car == kCarAuto)\n    g_car = kCarMini;  // Wide View beta.18: a MINI release\n"),
-    ("void readCar() {\n", "bool g_mini6wb;  // Wide View beta.18: car type MINI 6WB + HUD\nvoid readCar() {\n"),
+     "  if (g_car == kCarAuto)  // Wide View beta.18: a MINI release; beta.43: automatic, the cluster's answers decide 6WA / 6WB\n"
+     "    g_car = kCarMini, g_miniAuto = true;\n"),
+    ("void readCar() {\n", "bool g_mini6wb;  // Wide View beta.18: car type MINI 6WB + HUD\n"
+     "bool g_miniAuto;  // Wide View beta.43: car type automatic (no hud_car, or \"auto\"): detectLayout's ImageGetSize probe decides\n"
+     "void readCar() {\n"),
     ("  if (fd < 0 && (g_car == kCar6wa || g_car == kCarMini)) {",
      "  if (fd < 0 && g_mini6wb) {  // Wide View beta.18\n    use6wb(\"car type MINI 6WB + HUD\");\n    return;\n  }\n"
-     "  if (fd < 0 && (g_car == kCar6wa || g_car == kCarMini)) {"),
+     "  if (fd < 0 && (g_car == kCar6wa || (g_car == kCarMini && !g_miniAuto))) {  // beta.43: automatic goes on to the probe"),
     # beta.18: the debug log's "HUD seen ... fkt c05 op d" lines (the HUD's answers to clusterhud's picture parts, 20+ per picture)
     # filled the 32 KB log in minutes (car 12/16): left out
     ("    dbgMsg(src == g_self ? \"echo\" : dst == g_self ? \"in  \" : \"seen\", src, dst, fkt, op, p, len);\n",
@@ -268,9 +271,9 @@ CPM = [
     ('                               { 128, 133, "mini", "MINI" } };',
      '                               { 128, 133, "mini", "MINI 6WA + HUD" } };  // Wide View beta.18'),
     ('  int fd = open(kHudCar, 0);\n  if (fd < 0)\n    return 0;',
-     '  int fd = open(kHudCar, 0);\n  if (fd < 0)\n    return 5;  // Wide View beta.18: MINI 6WA + HUD'),
+     '  int fd = open(kHudCar, 0);\n  if (fd < 0)\n    return 0;  // Wide View beta.43: automatic (the cluster decides 6WA / 6WB)'),
     ('    if (!*b && !*a)\n      return k;\n  }\n  return 0;\n}',
-     '    if (!*b && !*a)\n      return k;\n  }\n  return 5;  // Wide View beta.18: "auto" or another word = MINI 6WA + HUD\n}'),
+     '    if (!*b && !*a)\n      return k;\n  }\n  return 0;  // Wide View beta.43: another word = automatic\n}'),
     ("void applyAtStart() {",
      "// Wide View 0.2: the HMI's MOST client is the one that hears the BMW navigation's position and GPS (hud.h wvPosSeen), so it\n"
      "// listens whenever Wide View is on, not only for the volume gestures\n"
