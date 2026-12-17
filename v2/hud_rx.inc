@@ -693,15 +693,17 @@ void wvKselSeen(u32 src, const u8 *d, u32 n) {
   g_wvKsel = v, g_wvKselSrc = src;
 }
 // beta.35 (car 12/17: hidden items on, Set 0400 -> 0743, the cluster kept 0543, without 0200, and the factory SLI came back): its
-// own row kombi_sli, 0002 only (SLI by the bit table the user found; 0001 0040 0100 were kept too, so the row says which it is).
-// Each row: ticked sets its bits on the cluster's current selection, unticked clears them; the state at the start is not a press.
+// own row, 0002 only (SLI by the bit table the user found), ticked by default (the file kombi_sli_off absent): while ticked the bit is
+// put back whenever the cluster's selection comes without it (3 tries a value: a cluster that will not keep it is left alone).
+// The hidden items' row (the test): ticked sets its bits, unticked clears them; the state at the start is not a press.
 struct WvKselRow {
   const char *file, *what;
   u32 bits;
+  bool inverted;  // the file means unticked
   int last;
 };
-WvKselRow g_wvKselRows[2] = { { "/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", "hidden items", 0x0343, -1 },
-                              { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli", "speed limit (SLI)", 0x0002, -1 } };
+WvKselRow g_wvKselRows[2] = { { "/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", "hidden items", 0x0343, false, -1 },
+                              { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0002, true, -1 } };
 void wvKselTick() {
   static u32 ms;
   u32 now = nowMs();
@@ -721,18 +723,30 @@ void wvKselTick() {
   for (u32 r = 0; r < 2; r++) {
     WvKselRow &k = g_wvKselRows[r];
     int f = open(k.file, 0);
-    int on = f >= 0;
+    int on = (f >= 0) != k.inverted;
     if (f >= 0)
       close(f);
-    if (k.last < 0 || !g_wvKselSrc) {  // nothing to change before the cluster has answered
+    if (!g_wvKselSrc) {  // nothing to change before the cluster has answered
       if (k.last < 0)
         k.last = on;
       continue;
     }
-    if (on == k.last)
+    bool press = k.last >= 0 && on != k.last;
+    bool keep = false;
+    if (k.inverted && on && (g_wvKsel & k.bits) != k.bits) {  // ticked, the cluster without the bit: put it back
+      static u32 tries, triedFor = 0xffffffffu;
+      if (triedFor != g_wvKsel)
+        triedFor = g_wvKsel, tries = 0;
+      keep = tries++ < 3;
+    }
+    if (k.last < 0)
+      k.last = on;
+    if (!press && !keep)
       continue;
     k.last = on;
     u32 v = on ? (g_wvKsel | k.bits) : (g_wvKsel & ~k.bits);
+    if (v == g_wvKsel)
+      continue;
     u8 d[2] = { (u8)(v >> 8), (u8)v };
     bool ok = wvMostSet((u16)g_wvKselSrc, 0xe0, 0, 0x702, d, 2);
     if (g_log) {

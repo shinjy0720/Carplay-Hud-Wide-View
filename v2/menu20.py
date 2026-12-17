@@ -36,8 +36,9 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     ('+kombi_nav_auto', 'Pick the cluster navigation view (restart)', '계기판 내비게이션 자동 선택 (재시작 후)'),
     # 0.2.0-beta.32: the cluster selection's bits the 계기판 menu does not show (hud_rx.inc wvKselTick), to bring the factory SLI back
     ('+kombi_hidden', 'Cluster: hidden items on (SLI test)', '계기판 숨은 항목 켜기 (SLI 시험)'),
-    # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (0002)
-    ('+kombi_sli', 'Cluster: speed limit (SLI)', '계기판 제한속도 표시 (SLI)'),
+    # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (0002), ticked by default
+    # (hud_rx.inc wvKselTick puts the bit back while ticked)
+    ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시'),
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
