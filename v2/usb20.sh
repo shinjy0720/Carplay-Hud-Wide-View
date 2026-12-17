@@ -39,6 +39,7 @@ SH=${USB_SH:-/bin/sh}
 # 2.0 의 파일 집합(carplay-advanced.sh FILES, 앱 InstallEngine.FILES_20 과 같음): 1.6 의 payload 는 받지 않음(설치 스크립트가 다름)
 FILES_HUD="CarPlayMenu.manifest CarPlayMenu.xml CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip libCarPlayMenu.so librghook.so librghook-kombi.so librghook-chs.so libcppinch.so libcppip.so libcpreboot.so libcpprobe.so boot.sh restart.sh wifi_ssh.sh libclusterhud-svc.so clusterhud.version"
 MOSTLOG=${USB_MOSTLOG:-/dev/shmem/carplaymenu-most.log}
+CHSLOG=${USB_CHSLOG:-/dev/shmem/clusterhud.log}  # beta.42: the clusterhud service's own log (as the app's '로그 받기')
 # 앱(InstallEngine.FLAG_SWITCHES)과 같은 목록: "파일이 있으면 켬" 스위치는 기본값 0 이면 파일을 지운다
 FLAGS=" hud_canvas hud_zoned hud_lanes_yield hud_lanes_free hud_lanes_large hud_lane_pref_off hud_oem_dist_off hud_glyph_lite hud_eta_off hud_next hud_street_ruler hud_comma hud_convex hud_blink hud_adas hud_adas_cam_follow hud_adas_over_fill hud_font_stroke hud_lanes_strip hud_bar hud_adas_oem hud_strip_info_off hud_strip_info hud_gps_log hud_calib "
 
@@ -208,6 +209,7 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
     v=; read -r v < "$SW/installed_version" 2>/dev/null; echo "설치 버전: ${v:-모름}"
     for f in "$HLOG:HUD 그리기 로그 (carplaymenu.log)" "$RGLOG:카플레이 데이터 로그 (rghook.log)" \
              "$MOSTLOG:MOST 기록 (carplaymenu-most.log, 메뉴 'MOST 기록')" \
+             "$CHSLOG:clusterhud 서비스 로그 (clusterhud.log)" \
              "$ULOG:USB 업데이트 설치 로그 (carplaymenu-update.log)"; do
       p=${f%%:*}; title=${f#*:}
       [ -s "$p" ] || continue
@@ -217,6 +219,13 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
       echo ""
       n=$((n + 1))
     done
+    # beta.42: as the app's '로그 받기': whether the service runs, and the system log's lines about it and about crashes (read only)
+    echo ""
+    echo "==================== clusterhud 서비스: 살아 있는지 (pidin) ===================="
+    pidin -f anA 2>/dev/null | grep -i -E 'clusterhud|bin/cat' 2>/dev/null | grep -v grep 2>/dev/null
+    echo ""
+    echo "==================== 시스템 로그: clusterhud·비정상 종료 (sloginfo, 끝 200줄) ===================="
+    sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
     # beta.18: where the car's other data (RPM, seat and steering-wheel heating) may reach the head unit: CAN devices and the
     # vehicle-data processes on both nodes (read only)
     echo ""

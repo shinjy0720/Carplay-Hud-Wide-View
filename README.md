@@ -129,7 +129,7 @@ MINI-Custom-App-Installer의 **CarPlay HUD 탭에서 릴리스 소스로 "Wide V
 ## 사용법 (PC)
 
 ```sh
-tools/fetch_fonts.sh                 # Pretendard Bold / ExtraBold를 fonts/에 받음 (npm 필요)
+tools/fetch_fonts.sh                 # Pretendard Bold / ExtraBold, Yellowtail을 fonts/에 받음 (npm 필요)
 pip install pillow
 python3 renderer/scenarios.py        # out/sc01.png ... 과 out/scenarios.png
 python3 -m unittest discover -s tests
@@ -150,7 +150,7 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 
 ## 글꼴과 그리기 방식
 
-- 글꼴은 **Pretendard**(SIL OFL 1.1). 글자는 Bold, 숫자는 ExtraBold입니다. 레포에는 넣지 않고 `tools/fetch_fonts.sh`로 받습니다.
+- 글꼴은 **Pretendard**(SIL OFL 1.1). 글자는 Bold, 숫자는 ExtraBold입니다. 구분선 끝 주행 모드 글씨(mid·green·sports)는 **Yellowtail**(SIL OFL 1.1, Astigmatic). 레포에는 넣지 않고 `tools/fetch_fonts.sh`로 받습니다.
 - 글자는 **실제 크기로 힌팅해서 그린 뒤 가장자리를 다듬고**, 도형(화살표·차로·표지)은 4배로 그려 줄입니다.
 - 화살표는 경로 외곽선 하나로 그린 **한 덩어리 도형**입니다.
 - 비교 자료: [글꼴](docs/images/font_candidates.png) · [선명도](docs/images/sharp_compare.png) · [숫자 굵기](docs/images/digits_compare.png)

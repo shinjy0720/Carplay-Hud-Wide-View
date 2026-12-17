@@ -58,7 +58,7 @@ rm -f "$T/lock"
 # v1.6.47 logs
 runl() {
   rm -f "$T/res"
-  USB_RES=$T/res USB_LOG=$T/log USB_ULOG=$T/ulog USB_LOCK=$T/lock USB_SW=$T/sw USB_MNT=$T/mnt USB_HLOG=$T/hlog USB_RGLOG=$T/rglog USB_MOSTLOG=$T/mostlog \
+  USB_RES=$T/res USB_LOG=$T/log USB_ULOG=$T/ulog USB_LOCK=$T/lock USB_SW=$T/sw USB_MNT=$T/mnt USB_HLOG=$T/hlog USB_RGLOG=$T/rglog USB_MOSTLOG=$T/mostlog USB_CHSLOG=$T/chslog \
     $K "$HERE/usb20.sh" logs test || true
   cat "$T/res"
 }
@@ -71,6 +71,10 @@ r=$(runl); case "$r" in "ok 2 logs copied to mini_hud_logs/carplay-hud-"*) ;; *)
 L=$(ls "$T/mnt/umass0/mini_hud_logs"/carplay-hud-*.log.txt | head -1)
 grep -q "HUD 그리기 로그" "$L" && grep -q "RG 0x5201" "$L" && grep -q "^hud_lanes_strip 1" "$L" || fail "log content"
 [ "$(tr -d -c '\000' < "$L" | wc -c)" -eq 0 ] || fail "NUL left"
+echo "chs: service up" > "$T/chslog"  # beta.42: the service's log too
+r=$(runl); case "$r" in "ok 3 logs copied"*) ;; *) fail "logs with the service log: $r" ;; esac
+L=$(ls -t "$T/mnt/umass0/mini_hud_logs"/carplay-hud-*.log.txt | head -1)
+grep -q "clusterhud 서비스 로그" "$L" && grep -q "chs: service up" "$L" && grep -q "clusterhud 서비스: 살아 있는지" "$L" || fail "service log content"
 mv "$T/mnt/umass0" "$T/mnt/x"
 r=$(runl); case "$r" in "fail no USB stick"*) ;; *) fail "logs no stick: $r" ;; esac
 echo "usb20.sh: ALL OK"

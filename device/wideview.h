@@ -479,6 +479,7 @@ struct View {
   // S and M stay while selected, the others for 4 s after a change (rgwide.cpp decides). gear: 0 none, then kGear* below;
   // gearNum the gear's number beside S / M (0 none), gearRaw the car's value for kGearRaw (not known yet: shown as its number, grey)
   u8 gear, gearNum, gearRaw;
+  u8 mode;  // beta.42: the driving mode's word at the divider's right end (modeWord): 0 none, 1 mid, 2 green, 3 sports
   bool gearUp, gearDown;  // M: just shifted up / down (the triangle at the right lit)
 };
 enum { kGearP = 1, kGearR, kGearN, kGearD, kGearS, kGearM, kGearRaw };
@@ -513,7 +514,7 @@ Box topNameBox(const View &v) {
     int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
     b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
   } else {
-    b.x = kTopX + 56, b.y = lanes ? 78 : 72;
+    b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
   return b;
@@ -553,11 +554,30 @@ void nameIn(const char *name, const Box &b, const u32 *sizes, u32 ns, int scroll
   g_clipL = 0, g_clipR = W;
 }
 
-void draw(const View &v) {
-  if (v.free) {
-    drawFree(v);
+// beta.42 (the user 12/17): the driving mode's word in script at the divider's right end, the line running into it, in the line's
+// colour; drawn last, over anything it meets (no background: only its strokes)
+void modeWord(const View &v) {
+  if (v.mode < 1 || v.mode > 3)
     return;
-  }
+  const int id = kWv_MODE_MID + v.mode - 1;
+  const WvMask &m = kWvMasks[id];
+  const int x = 246 - (m.bx + (int)m.w), lead = x + kWvModeLead[v.mode - 1];
+  const u16 c = v.mode == 3 ? cRed() : v.mode == 2 ? cGreen() : cWhite();
+  for (int y = 87; y <= 88; y++)  // the line ends where the word begins
+    for (int i = lead + 1; i < W; i++)
+      if (i >= 0)
+        g_px[y * W + i] = kBlack;
+  mask(id, x, 88, c);
+}
+void drawRoute(const View &v);
+void draw(const View &v) {
+  if (v.free)
+    drawFree(v);
+  else
+    drawRoute(v);
+  modeWord(v);
+}
+void drawRoute(const View &v) {
   clear();
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
@@ -667,7 +687,7 @@ void gearBox(const View &v, int x0, int y0) {
     return;
   const int x1 = x0 + 49, y1 = y0 + 70;
   const u16 c = cGear(v.gear), white = cWhite();
-  rect(x0, y0, x1, y1, kBlack);  // over the car (no route)
+  // beta.42 (the user 12/17): no black fill: the car driving under the box (no route) stays visible through it
   rect(x0 + 2, y0, x1 - 2, y0 + 1, c);  // the frame, 2 px, its corners cut
   rect(x0 + 2, y1 - 1, x1 - 2, y1, c);
   rect(x0, y0 + 2, x0 + 1, y1 - 2, c);
