@@ -467,14 +467,14 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
         g_camMin = (u32)h.dist_m;
       // beta.41 (the user 12/17: a merge lane, then the merge, then a right turn: the camera went and never came back): a ramp bends,
       // so the straight distance to a camera on the main road grows for a while; that put it on the skip list for 2 minutes. Passed
-      // only once it had come within 80 m and then got 40 m further than its closest (the user: tight, no mistakes; driving past one,
-      // the closest reading is a few tens of metres); moving away otherwise hides it for now and it shows again on the way closer
+      // only once it had come within 80 m (the user: tight, no mistakes; driving past one, the closest reading is a few tens of metres);
+      // moving away (50 m further than its closest, the user) from further off hides it for now and it shows again on the way closer
       bool away = false;
-      if (same && (u32)h.dist_m > g_camMin + 30 && !(g_camMin <= 80 && (u32)h.dist_m > g_camMin + 40)) {
+      if (same && (u32)h.dist_m > g_camMin + 50 && g_camMin > 80) {
         h.found = 0;  // for now (no log: every tick); not skipped, and still followed (closest kept), so it comes back closer
         away = true;
         hideWhy = "moving away while still far (hidden for now)";
-      } else if (same && (u32)h.dist_m > g_camMin + 30) {
+      } else if (same && (u32)h.dist_m > g_camMin + 50) {
         why = "passed";
         if (g_adasSkipN == ADAS_SKIP_MAX) {  // 꽉 참: 가장 오래된 것(0)을 버리고 당김
           for (int j = 0; j + 1 < ADAS_SKIP_MAX; j++) {
