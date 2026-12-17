@@ -254,10 +254,7 @@ HUD = [
      "      wvKselSeen(src, p + 32, an);\n"
      "    if (fb == 0x71 && inst == 0 && op == 0xC && fkt == 0x222 && src != g_self)  // Wide View beta.37: the climate's sender\n"
      "      g_wvClSrc = src;\n"
-     "    if ((fb == 0x71 || fb == 0x05) && inst == 0 && src != g_self)  // Wide View beta.37: the scan (its answers and the rest)\n"
-     "      wvScanSeen(fb, fkt, op, p + 32, an);\n"
      "    wvKselTick();\n"
-     "    wvScanTick();\n"
      "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
 ]
