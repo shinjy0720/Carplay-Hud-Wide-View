@@ -420,6 +420,15 @@ def main():
     with open(os.path.join(src, 'hudusb20.h'), 'w', encoding='utf-8') as f:
         f.write('// v2/usb20.sh as a string (v2/patch20.py writes it; change usb20.sh)\n#pragma once\nstatic const char kUsbSh[] =\n' +
                 '\n'.join(lines) + ';\n')
+    # 0.2.0-beta.48: the release's carplay-advanced.sh as a string for the menu's "플러그인 삭제" (usb20.sh uninstall runs it)
+    cpa = open(os.path.join(root, 'carplay-advanced.sh'), encoding='utf-8').read()
+    lines = []
+    for ln in cpa.splitlines(True):
+        e = ln.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
+        lines.append('"%s"' % e)
+    with open(os.path.join(src, 'hudcpa20.h'), 'w', encoding='utf-8') as f:
+        f.write('// carplay-advanced.sh as a string (v2/patch20.py writes it): the menu\'s "플러그인 삭제"\n#pragma once\n'
+                'static const char kCpaSh[] =\n' + '\n'.join(lines) + ';\n')
     sys.path.insert(0, HERE)
     import menu20
     menu20.apply(root)  # the car menu: Wide View's rows, everything in Korean
