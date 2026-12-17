@@ -259,8 +259,26 @@ bool sportNow(u32 now) {
 // (the user, 12/17): P / R / N for 4 s after a change; D for 4 s only when a forward gear comes after P / R / N (or nothing known),
 // never again while driving: beta.47 (the user 12/17: "D came again every time the car stopped": beta.46 tied D to the first gear,
 // which comes back at every stop). The gears themselves show nothing in D (until 0.2.0-beta.45 grey numbers), their number is kept for
-// S n / M n once S and M are found. The gear itself in the log.
+// S n / M n (beta.49: S found, below). The gear itself in the log.
+// beta.49 (car 12/18, three times: P -> D -> sequential at a stop, the value 5 -> 6; back to D at a stop 6 -> 5): sequential is told
+// by the 6 that comes AT A STOP (the GPS speed 3 km/h or less), from 5 or from P / R / N; driving, 5 -> 6 is only the second gear
+// (D upshifts above 3 km/h). From then on S with the gear's number (4 + n, as in D: S1 S2 S3 ...), shown while selected, until P / R /
+// N or a 5 at a stop (back to D). M is not told apart yet (the paddles give no other value).
 u32 g_gearLast, g_gearMs;
+bool g_gearSeq;
+void gearSeqSee(u32 g, bool fwd) {
+  const HmiGps &hg = hmiGps();
+  bool still = hg.live && hg.kmh <= 3u;
+  bool was = g_gearSeq;
+  if (g >= 1 && g <= 3)
+    g_gearSeq = false;
+  else if (fwd && still && g == 6 && (g_gearLast == 5 || g_gearLast <= 3))
+    g_gearSeq = true;
+  else if (fwd && still && g == 5 && g_gearLast == 6)
+    g_gearSeq = false;
+  if (was != g_gearSeq)
+    say(g_gearSeq ? "wide view: gear S: sequential (6 at a stop)" : "wide view: gear S off (P / R / N, or 5 at a stop: D)");
+}
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
@@ -276,6 +294,7 @@ void gearView(wv::View &v, u32 now) {
                  g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : " (not known yet: shown as its number)");
       say(m);
     }
+    gearSeqSee(g, fwd);  // beta.49
     bool wasFwd = g_gearLast >= 4 && g_gearLast <= 14;
     if (!(fwd && wasFwd))  // beta.47: a gear change while driving (stops included) is no change of the lever
       g_gearMs = now ? now : 1;
@@ -290,6 +309,11 @@ void gearView(wv::View &v, u32 now) {
     return;
   }
 #endif
+  if (g_gearSeq && fwd) {  // beta.49: S and the gear, while selected
+    v.gear = wv::kGearS;
+    v.gearNum = (u8)(g - 4);
+    return;
+  }
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
   u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : fwd ? wv::kGearD : wv::kGearRaw;
   if (!fresh)
