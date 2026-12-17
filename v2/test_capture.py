@@ -47,5 +47,37 @@ class Capture(unittest.TestCase):
         self.assertGreaterEqual(len(busy), 40 + 300 // 10 - 6)
 
 
+    def test_live_view_without_the_menu(self):
+        # beta.44: no menu switch; the app's live file with a new word every 2 s turns the capture on (no restart), unchanged for 10 s off
+        d = tempfile.mkdtemp(prefix='wv-live-')
+        code = P.HUD_RX
+        code = code[:code.index('void onData(')]
+        code = code.replace('"/dev/shmem/carplaymenu-most.log"', '"%s/most.log"' % d)
+        code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/most_capture"', '"%s/sw"' % d)
+        code = code.replace('"/dev/shmem/carplaymenu-most-live"', '"%s/live"' % d)
+        for f in ('climate', 'drive', 'pos', 'gps'):
+            code = code.replace('"/dev/shmem/carplaymenu-%s"' % f, '"%s/%s"' % (d, f))
+        main = r'''
+static void live(const char *w) { FILE *f = fopen(LIVE, "w"); fputs(w, f); fclose(f); }
+int main() {
+  u8 c[3] = {1, 2, 3};
+  wvCapture(0x71, 0, 0x222, 0xc, c, 3);                    // nothing yet: off
+  live("1"); g_now += 2000; c[2] = 4; wvCapture(0x71, 0, 0x222, 0xc, c, 3);   // the app watches: on
+  for (int i = 2; i < 6; i++) { char w[4]; sprintf(w, "%d", i); live(w); g_now += 2000; c[2] = (u8)(10 + i); wvCapture(0x71, 0, 0x222, 0xc, c, 3); }
+  g_now += 12000; c[2] = 99; wvCapture(0x71, 0, 0x222, 0xc, c, 3);       // the app gone 12 s: off, not written
+  g_now += 2000; c[2] = 98; wvCapture(0x71, 0, 0x222, 0xc, c, 3);
+  return 0;
+}
+'''.replace('LIVE', '"%s/live"' % d)
+        open(os.path.join(d, "t.cpp"), "w").write(STUBS + "static const unsigned kFBlock = 0x82;\n" + code + main)
+        subprocess.run(['c++', '-w', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp')], check=True)
+        r = subprocess.run([os.path.join(d, 't')], check=True, capture_output=True, text=True)
+        lines = open(os.path.join(d, 'most.log')).read().splitlines()
+        vals = [l.split()[-1] for l in lines if ' 71.00 222 ' in l]
+        self.assertEqual(vals, ['04', '0c', '0d', '0e', '0f'], lines)
+        self.assertIn('live view', r.stderr)
+        self.assertIn('MOST capture off', r.stderr)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
