@@ -738,15 +738,19 @@ static const WvDid kWvDids[] = {
 };
 const char *const kWvDiagFile = "/dev/shmem/carplaymenu-diag.log";
 const char *const kWvDiagSwitch = "/var/opt/hmi/data/rw/carplaymenu/diag_probe";
+const u32 kWvDiagFileMax = 512u << 10, kWvDiagRawMax = 1500, kWvDiagWatchMs = 900000, kWvDiagChangesMax = 3000, kWvDiagHoldMs = 2000;
 volatile bool g_wvDiagOn, g_wvDiagThread;
 u32 g_wvDiagBytes, g_wvDiagChkMs;
-void wvDiagWrite(const char *m) {
-  if (g_wvDiagBytes > (512u << 10))
+// the record: "<ms> <text>" a line; started again (emptied) with every run, 512 KB at most (beta.53: it lived on across runs in RAM)
+void wvDiagWrite(const char *m, bool fresh = false) {
+  if (fresh)
+    g_wvDiagBytes = 0;
+  if (g_wvDiagBytes > kWvDiagFileMax)
     return;
 #if defined(__arm__)
-  int f = open(kWvDiagFile, 0x109, 0666);  // QNX: O_WRONLY | O_CREAT | O_APPEND
+  int f = open(kWvDiagFile, fresh ? 0x301 : 0x109, 0666);  // QNX: O_WRONLY | O_CREAT | (O_TRUNC 0x200 or O_APPEND 0x8)
 #else
-  int f = open(kWvDiagFile, 0x441, 0666);
+  int f = open(kWvDiagFile, fresh ? 0x241 : 0x441, 0666);
 #endif
   if (f < 0)
     return;
@@ -760,69 +764,15 @@ void wvDiagWrite(const char *m) {
   }
   close(f);
 }
-// the raw traffic (the user 12/18: "see the communication"): every frame sent and received while g_wvDiagRaw (the list's own
-// identifiers, and every answer that is not a refusal), 1500 lines at most: "tx" / "rx <control>: <hex>"
-volatile bool g_wvDiagRaw;
-u32 g_wvDiagRawN;
-void wvDiagRawLine(const char *dir, u32 ctrl, const u8 *b, u32 n) {
-  if (!g_wvDiagRaw || g_wvDiagRawN >= 1500)
-    return;
-  g_wvDiagRawN++;
-  char m[300], hx[260];
-  u32 j = 0;
-  hx[0] = 0;
-  for (u32 i = 0; i < n && j + 4 < sizeof hx; i++)
-    j += (u32)snprintf(hx + j, sizeof hx - j, "%02x ", b[i]);
-  snprintf(m, sizeof m, "  %s %04x (%u bytes): %s%s", dir, ctrl, n, hx, n * 3 > j ? ".." : "");
+void wvDiagSay(const char *m) {  // the record and the plugin's log
   wvDiagWrite(m);
-}
-// one 22 of an identifier: the data's length (into d, 0..n), -1 the connection is gone, -2 refused (its code in *nrc), -3 no answer
-int wvAsk22(int fd, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {
-  u8 rq[11] = { 0, 0, 0, 5, 0, 1, 0xf4, ecu, 0x22, (u8)(did >> 8), (u8)did };
-  wvDiagRawLine("tx", 1, rq + 6, 5);
-  if (g_wvNet.send(fd, rq, sizeof rq, 0) != (long)sizeof rq)
-    return -1;
-  u32 until = nowMs() + 400u;
-  while ((int)(until - nowMs()) > 0) {
-    u8 h[6], b[300];
-    if (!wvRecvAll(fd, h, 6)) {
-      wvDiagRawLine("rx", 0xffff, h, 0);  // (nothing in time)
-      return -3;
-    }
-    u32 len = (u32)h[0] << 24 | (u32)h[1] << 16 | (u32)h[2] << 8 | h[3], ctrl = (u32)(h[4] << 8 | h[5]);
-    if (len > sizeof b || !wvRecvAll(fd, b, len))
-      return -1;
-    if (g_wvDiagRaw || !(ctrl == 1 && len >= 3 && b[2] == 0x7f && (len < 5 || b[4] != 0x78)) ) {
-      bool was = g_wvDiagRaw;
-      g_wvDiagRaw = g_wvDiagRaw || (ctrl == 1 && len >= 3 && b[2] == 0x62);  // an answer: always shown
-      wvDiagRawLine("rx", ctrl, b, len);
-      g_wvDiagRaw = was;
-    }
-    if (ctrl == 0x12) {
-      static const u8 alive[8] = { 0, 0, 0, 2, 0, 0x13, 0, 0xf4 };
-      g_wvNet.send(fd, alive, sizeof alive, 0);
-      continue;
-    }
-    if (ctrl != 1 || len < 3 || b[0] != ecu || b[1] != 0xf4)
-      continue;
-    if (b[2] == 0x7f) {
-      if (len >= 5 && b[4] == 0x78) {
-        until = nowMs() + 2000u;  // pending
-        continue;
-      }
-      *nrc = len >= 5 ? b[4] : 0;
-      return -2;
-    }
-    if (len >= 5 && b[2] == 0x62 && b[3] == (u8)(did >> 8) && b[4] == (u8)did) {
-      u32 k = len - 5 < n ? len - 5 : n;
-      for (u32 i = 0; i < k; i++)
-        d[i] = b[5 + i];
-      return (int)k;
-    }
+  if (g_log) {
+    char l[260];
+    snprintf(l, sizeof l, "CarPlayMenu: HUD: %s", m);
+    g_log(l);
   }
-  return -3;
 }
-void wvHex(char *o, u32 on, const u8 *d, u32 n) {
+void wvHex(char *o, u32 on, const u8 *d, u32 n) {  // "01 02 03 " (".." when it does not fit)
   u32 j = 0;
   o[0] = 0;
   for (u32 i = 0; i < n && j + 4 < on; i++)
@@ -830,190 +780,264 @@ void wvHex(char *o, u32 on, const u8 *d, u32 n) {
   if (n * 3 > j && j + 3 < on)
     snprintf(o + j, on - j, "..");
 }
-enum { kWvDiagMax = 160 };
-u8 g_wvDgEcu[kWvDiagMax], g_wvDgVal[kWvDiagMax][24], g_wvDgLen[kWvDiagMax];
-u16 g_wvDgDid[kWvDiagMax];
+// the raw traffic (the user 12/18: "see the communication"): with g_wvDiagRaw (the list's own identifiers) every frame sent and
+// received; in the ranges only the answers; while watching none (the change lines say it). 1500 lines at most:
+// "  tx|rx <control> (<n> bytes): <hex>"
+bool g_wvDiagRaw, g_wvDiagWatching;
+u32 g_wvDiagRawN;
+void wvDiagRawLine(const char *dir, u32 ctrl, const u8 *b, u32 n, bool always) {
+  if (!(g_wvDiagRaw || (always && !g_wvDiagWatching)) || g_wvDiagRawN >= kWvDiagRawMax)
+    return;
+  g_wvDiagRawN++;
+  char m[300], hx[260];
+  wvHex(hx, sizeof hx, b, n);
+  snprintf(m, sizeof m, "  %s %04x (%u bytes): %s", dir, ctrl, n, hx);
+  wvDiagWrite(m);
+}
+enum { WV_UDS_GONE = -1, WV_UDS_REFUSED = -2, WV_UDS_SILENT = -3 };
+// one 22 of an identifier: the data's length (into d, at most n), or WV_UDS_GONE (the connection), WV_UDS_REFUSED (its code in
+// *nrc), WV_UDS_SILENT (no answer in 400 ms; 2 s after a 'pending')
+int wvAsk22(int fd, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {
+  u8 rq[11] = { 0, 0, 0, 5, 0, 1, 0xf4, ecu, 0x22, (u8)(did >> 8), (u8)did };
+  wvDiagRawLine("tx", 1, rq + 6, 5, false);
+  if (g_wvNet.send(fd, rq, sizeof rq, 0) != (long)sizeof rq)
+    return WV_UDS_GONE;
+  u32 until = nowMs() + 400u;
+  while ((int)(until - nowMs()) > 0) {
+    u8 h[6], b[300];
+    if (!wvRecvAll(fd, h, 6)) {
+      wvDiagRawLine("rx", 0xffff, h, 0, false);  // (nothing in time)
+      return WV_UDS_SILENT;
+    }
+    u32 len = (u32)h[0] << 24 | (u32)h[1] << 16 | (u32)h[2] << 8 | h[3], ctrl = (u32)(h[4] << 8 | h[5]);
+    if (len > sizeof b || !wvRecvAll(fd, b, len))
+      return WV_UDS_GONE;
+    bool ours = ctrl == 1 && len >= 3 && b[0] == ecu && b[1] == 0xf4;
+    bool answer = ours && len >= 5 && b[2] == 0x62 && b[3] == (u8)(did >> 8) && b[4] == (u8)did;
+    wvDiagRawLine("rx", ctrl, b, len, answer);
+    if (ctrl == 0x12) {  // the gateway's alive check
+      static const u8 alive[8] = { 0, 0, 0, 2, 0, 0x13, 0, 0xf4 };
+      g_wvNet.send(fd, alive, sizeof alive, 0);
+      continue;
+    }
+    if (answer) {
+      u32 k = len - 5 < n ? len - 5 : n;
+      for (u32 i = 0; i < k; i++)
+        d[i] = b[5 + i];
+      return (int)k;
+    }
+    if (ours && b[2] == 0x7f && len >= 5 && b[3] == 0x22) {  // a refusal of a 22 (beta.53: not one of another service)
+      if (b[4] == 0x78) {
+        until = nowMs() + 2000u;  // pending
+        continue;
+      }
+      *nrc = b[4];
+      return WV_UDS_REFUSED;
+    }
+  }
+  return WV_UDS_SILENT;
+}
+// the gateway: the lease (the gauge apps' lock) and one connection, given back every 2 s so others get their turn
+struct WvDiagLink {
+  int lease, fd;
+  u32 heldMs;
+  bool said;  // "connected" in the record once a run
+};
+void wvDiagDrop(WvDiagLink &l) {
+  if (l.fd >= 0)
+    close(l.fd);
+  if (l.lease >= 0)
+    close(l.lease);
+  l.fd = l.lease = -1;
+}
+// true: connected; false: the lease is busy (*gone false) or the gateway does not answer (*gone true)
+bool wvDiagLink(WvDiagLink &l, bool *gone) {
+  *gone = false;
+  if (l.fd >= 0 && nowMs() - l.heldMs <= kWvDiagHoldMs)
+    return true;
+  if (l.fd >= 0) {
+    wvDiagDrop(l);
+    usleep(60000);
+  }
+  l.lease = wvLease();
+  if (l.lease < 0)
+    return false;
+  l.fd = wvConnect();
+  if (l.fd < 0) {
+    wvDiagDrop(l);
+    *gone = true;
+    return false;
+  }
+  l.heldMs = nowMs();
+  if (!l.said) {
+    l.said = true;
+    u32 ip = g_wvGwIp ? g_wvGwIp : wvIp(g_wvGateway);
+    char m[100];
+    snprintf(m, sizeof m, "diag probe: gateway %u.%u.%u.%u:6801 connected", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+    wvDiagWrite(m);
+  }
+  return true;
+}
+// what was answered, read again in turn while watching
+enum { kWvDiagMax = 160, kWvDiagVal = 24 };
+struct WvDiagSeen {
+  u8 ecu, len, val[kWvDiagVal];
+  u16 did;
+};
+WvDiagSeen g_wvDg[kWvDiagMax];
 u32 g_wvDgN;
+void wvDiagKeep(u8 ecu, u16 did, const u8 *d, u32 n) {
+  if (g_wvDgN >= kWvDiagMax || (ecu == 0x12 && did == 0xF40C))  // (the revs change all the time)
+    return;
+  WvDiagSeen &w = g_wvDg[g_wvDgN++];
+  w.ecu = ecu, w.did = did, w.len = (u8)(n < kWvDiagVal ? n : kWvDiagVal);
+  for (u32 j = 0; j < w.len; j++)
+    w.val[j] = d[j];
+}
+bool wvDiagNamed(u8 ecu, u32 did) {  // a range's identifier that the list already asks by name
+  for (u32 x = 0; x < sizeof kWvDids / sizeof kWvDids[0]; x++)
+    if (kWvDids[x].what && kWvDids[x].ecu == ecu && kWvDids[x].from == did)
+      return true;
+  return false;
+}
+// the first round: the list (every frame in the record), then the ranges (answers only). A unit that never answers is left out after
+// three tries. false: the gateway does not answer (stopped)
+bool wvDiagFirstRound(WvDiagLink &l) {
+  u32 asked = 0, answered = 0, refused = 0, silent = 0;
+  u8 dead[256] = { 0 }, miss[256] = { 0 }, seen[256] = { 0 };
+  for (u32 e = 0; e < sizeof kWvDids / sizeof kWvDids[0] && g_wvDiagOn; e++) {
+    const WvDid &w = kWvDids[e];
+    for (u32 did = w.from; did <= w.to && g_wvDiagOn && !dead[w.ecu];) {
+      if (!w.what && wvDiagNamed(w.ecu, did)) {
+        did++;
+        continue;
+      }
+      bool gone;
+      if (!wvDiagLink(l, &gone)) {
+        if (gone) {
+          wvDiagSay("diag probe: the diagnostic gateway does not answer (6801): stopped");
+          return false;
+        }
+        usleep(200000);  // a gauge app has the gateway: its turn, then this identifier again
+        continue;
+      }
+      u8 d[64], nrc = 0;
+      char m[300], hx[200];
+      g_wvDiagRaw = w.what != 0;
+      int r = wvAsk22(l.fd, w.ecu, (u16)did, d, sizeof d, &nrc);
+      g_wvDiagRaw = false;
+      asked++;
+      if (r >= 0) {
+        answered++, seen[w.ecu] = 1;
+        wvHex(hx, sizeof hx, d, (u32)r);
+        snprintf(m, sizeof m, "ecu %02x %04x: %s%s%s", w.ecu, did, hx, w.what ? " | " : "", w.what ? w.what : "");
+        wvDiagWrite(m);
+        wvDiagKeep(w.ecu, (u16)did, d, (u32)r);
+      } else if (r == WV_UDS_REFUSED) {
+        refused++, seen[w.ecu] = 1;
+        if (w.what) {
+          snprintf(m, sizeof m, "ecu %02x %04x: refused %02x | %s", w.ecu, did, nrc, w.what);
+          wvDiagWrite(m);
+        }
+      } else {  // silent or the connection gone: a new connection for the next one
+        silent++;
+        if (w.what) {
+          snprintf(m, sizeof m, "ecu %02x %04x: no answer | %s", w.ecu, did, w.what);
+          wvDiagWrite(m);
+        }
+        if (!seen[w.ecu] && ++miss[w.ecu] >= 3) {
+          dead[w.ecu] = 1;
+          snprintf(m, sizeof m, "ecu %02x: no answer three times: left out", w.ecu);
+          wvDiagWrite(m);
+        }
+        wvDiagDrop(l);
+        usleep(100000);
+      }
+      did++;
+      usleep(5000);
+    }
+  }
+  char m[200];
+  snprintf(m, sizeof m, "diag probe: first round done: %u asked, %u answered, %u refused, %u silent; %u to watch (changes logged)", asked,
+           answered, refused, silent, g_wvDgN);
+  wvDiagSay(m);
+  return true;
+}
+// then the answered ones again in turn, every change in the record (15 min or 3000 changes at most)
+void wvDiagWatch(WvDiagLink &l) {
+  u32 start = nowMs(), changes = 0, i = 0;
+  g_wvDiagWatching = true;
+  while (g_wvDiagOn && g_wvDgN && nowMs() - start < kWvDiagWatchMs && changes < kWvDiagChangesMax) {
+    bool gone;
+    if (!wvDiagLink(l, &gone)) {
+      usleep(gone ? 1000000 : 200000);
+      continue;
+    }
+    if (i >= g_wvDgN)
+      i = 0;
+    WvDiagSeen &w = g_wvDg[i++];
+    u8 d[64], nrc = 0;
+    int r = wvAsk22(l.fd, w.ecu, w.did, d, sizeof d, &nrc);
+    if (r >= 0) {
+      u32 k = (u32)(r < kWvDiagVal ? r : kWvDiagVal);
+      bool same = k == w.len;
+      for (u32 j = 0; same && j < k; j++)
+        same = d[j] == w.val[j];
+      if (!same) {
+        char m[300], was[100], now[100];
+        wvHex(was, sizeof was, w.val, w.len);
+        wvHex(now, sizeof now, d, k);
+        snprintf(m, sizeof m, "change ecu %02x %04x: %s-> %s", w.ecu, w.did, was, now);
+        wvDiagWrite(m);
+        changes++;
+        w.len = (u8)k;
+        for (u32 j = 0; j < k; j++)
+          w.val[j] = d[j];
+      }
+    } else if (r != WV_UDS_REFUSED) {
+      wvDiagDrop(l);
+      usleep(100000);
+      continue;
+    }
+    usleep(40000);
+  }
+  g_wvDiagWatching = false;
+}
 void *wvDiagThread(void *) {
   for (;;) {
     while (!g_wvDiagOn)
       usleep(500000);
-    g_wvDiagBytes = 0, g_wvDiagRawN = 0;
-    wvDiagWrite("diag probe: on (UDS 22 only, read only)");
+    g_wvDiagRawN = 0, g_wvDgN = 0;
+    wvDiagWrite("diag probe: on (UDS 22 only, read only)", true);
     if (g_log)
-      g_log("CarPlayMenu: HUD: diag probe: on (" "/dev/shmem/carplaymenu-diag.log" ")");
-    if (!wvNetLoad()) {
-      wvDiagWrite("diag probe: no socket calls in the HMI: nothing asked");
-      while (g_wvDiagOn)
-        usleep(500000);
-      continue;
-    }
-    g_wvDgN = 0;
-    u32 asked = 0, answered = 0, refused = 0, silent = 0, list = sizeof kWvDids / sizeof kWvDids[0];
-    u8 dead[256] = { 0 }, miss[256] = { 0 }, seen[256] = { 0 };
-    int lease = -1, fd = -1;
-    u32 heldMs = 0;
-    bool firstConn = true;
-    // the first round: the list, then the ranges
-    for (u32 e = 0; e < list && g_wvDiagOn; e++) {
-      const WvDid &w = kWvDids[e];
-      for (u32 did = w.from; did <= w.to && g_wvDiagOn; did++) {
-        if (dead[w.ecu])
-          break;
-        bool named = false;  // a range: the list's own ones not again
-        for (u32 x = 0; !w.what && x < list && !named; x++)
-          named = kWvDids[x].what && kWvDids[x].ecu == w.ecu && kWvDids[x].from == did;
-        if (named)
-          continue;
-        if (fd < 0) {
-          lease = wvLease();
-          if (lease < 0) {
-            usleep(200000);
-            did--;
-            continue;
-          }
-          fd = wvConnect();
-          if (fd < 0) {
-            close(lease), lease = -1;
-            wvDiagWrite("diag probe: the diagnostic gateway does not answer (6801): stopped");
-            if (g_log)
-              g_log("CarPlayMenu: HUD: diag probe: the diagnostic gateway does not answer (6801)");
-            while (g_wvDiagOn)
-              usleep(500000);
-            break;
-          }
-          if (firstConn) {
-            firstConn = false;
-            u32 ip = g_wvGwIp ? g_wvGwIp : wvIp(g_wvGateway);
-            char m[100];
-            snprintf(m, sizeof m, "diag probe: gateway %u.%u.%u.%u:6801 connected", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
-            wvDiagWrite(m);
-          }
-          heldMs = nowMs();
-        }
-        u8 d[64], nrc = 0;
-        g_wvDiagRaw = w.what != 0;  // the list's own: every frame; the ranges: answers only
-        int r = wvAsk22(fd, w.ecu, (u16)did, d, sizeof d, &nrc);
-        g_wvDiagRaw = false;
-        asked++;
-        char m[300], hx[200];
-        if (r >= 0) {
-          answered++, miss[w.ecu] = 0, seen[w.ecu] = 1;
-          wvHex(hx, sizeof hx, d, (u32)r);
-          snprintf(m, sizeof m, "ecu %02x %04x: %s%s%s", w.ecu, did, hx, w.what ? " | " : "", w.what ? w.what : "");
-          wvDiagWrite(m);
-          if (g_wvDgN < kWvDiagMax && !(w.ecu == 0x12 && did == 0xF40C)) {
-            u32 i = g_wvDgN++;
-            g_wvDgEcu[i] = w.ecu, g_wvDgDid[i] = (u16)did, g_wvDgLen[i] = (u8)(r < 24 ? r : 24);
-            for (u32 j = 0; j < g_wvDgLen[i]; j++)
-              g_wvDgVal[i][j] = d[j];
-          }
-        } else if (r == -2) {
-          refused++, miss[w.ecu] = 0, seen[w.ecu] = 1;
-          if (w.what) {
-            snprintf(m, sizeof m, "ecu %02x %04x: refused %02x | %s", w.ecu, did, nrc, w.what);
-            wvDiagWrite(m);
-          }
-        } else {
-          silent++;
-          if (w.what) {
-            snprintf(m, sizeof m, "ecu %02x %04x: no answer | %s", w.ecu, did, w.what);
-            wvDiagWrite(m);
-          }
-          if (!seen[w.ecu] && ++miss[w.ecu] >= 3) {  // a unit that never answers: the rest of it left out
-            dead[w.ecu] = 1;
-            snprintf(m, sizeof m, "ecu %02x: no answer three times: left out", w.ecu);
-            wvDiagWrite(m);
-          }
-          close(fd), fd = -1;
-          close(lease), lease = -1;
-          usleep(100000);
-          continue;
-        }
-        if (nowMs() - heldMs > 2000u) {  // the gateway's turn for others now and then (the lease)
-          close(fd), fd = -1;
-          close(lease), lease = -1;
-          usleep(100000);
-        } else
-          usleep(5000);
+      g_log("CarPlayMenu: HUD: diag probe: on (/dev/shmem/carplaymenu-diag.log)");
+    if (!wvNetLoad())
+      wvDiagSay("diag probe: no socket calls in the HMI: nothing asked");
+    else {
+      WvDiagLink l = { -1, -1, 0, false };
+      if (wvDiagFirstRound(l) && g_wvDiagOn) {
+        wvDiagWatch(l);
+        if (g_wvDiagOn)
+          wvDiagWrite("diag probe: watching done (15 min or 3000 changes): untick the row and tick it again for more");
       }
+      wvDiagDrop(l);
     }
-    {
-      char m[200];
-      snprintf(m, sizeof m, "diag probe: first round done: %u asked, %u answered, %u refused, %u silent; %u to watch (changes logged)", asked,
-               answered, refused, silent, g_wvDgN);
-      wvDiagWrite(m);
-      if (g_log) {
-        char l[220];
-        snprintf(l, sizeof l, "CarPlayMenu: HUD: %s", m);
-        g_log(l);
-      }
-    }
-    // then the answered ones again in turn: every change logged (15 min at most)
-    u32 start = nowMs(), changes = 0, i = 0;
-    while (g_wvDiagOn && g_wvDgN && nowMs() - start < 900000u && changes < 3000) {
-      if (fd < 0) {
-        lease = wvLease();
-        if (lease < 0) {
-          usleep(200000);
-          continue;
-        }
-        fd = wvConnect();
-        if (fd < 0) {
-          close(lease), lease = -1;
-          usleep(1000000);
-          continue;
-        }
-        heldMs = nowMs();
-      }
-      if (i >= g_wvDgN)
-        i = 0;
-      u8 d[64], nrc = 0;
-      int r = wvAsk22(fd, g_wvDgEcu[i], g_wvDgDid[i], d, sizeof d, &nrc);
-      if (r >= 0) {
-        u32 k = (u32)(r < 24 ? r : 24);
-        bool same = k == g_wvDgLen[i];
-        for (u32 j = 0; same && j < k; j++)
-          same = d[j] == g_wvDgVal[i][j];
-        if (!same) {
-          char m[300], a[100], b[100];
-          wvHex(a, sizeof a, g_wvDgVal[i], g_wvDgLen[i]);
-          wvHex(b, sizeof b, d, k);
-          snprintf(m, sizeof m, "change ecu %02x %04x: %s-> %s", g_wvDgEcu[i], g_wvDgDid[i], a, b);
-          wvDiagWrite(m);
-          changes++;
-          g_wvDgLen[i] = (u8)k;
-          for (u32 j = 0; j < k; j++)
-            g_wvDgVal[i][j] = d[j];
-        }
-      } else if (r != -2) {
-        close(fd), fd = -1;
-        close(lease), lease = -1;
-        usleep(100000);
-      }
-      i++;
-      if (fd >= 0 && nowMs() - heldMs > 2000u) {
-        close(fd), fd = -1;
-        close(lease), lease = -1;
-        usleep(60000);
-      } else
-        usleep(40000);
-    }
-    if (fd >= 0)
-      close(fd);
-    if (lease >= 0)
-      close(lease);
-    wvDiagWrite(g_wvDiagOn ? "diag probe: watching done (15 min or 3000 changes): untick the row and tick it again for more" : "diag probe: off");
-    while (g_wvDiagOn)
+    while (g_wvDiagOn)  // until the row is unticked (a new tick: a new run)
       usleep(500000);
+    wvDiagWrite("diag probe: off");
   }
   return 0;
 }
-void wvDiagTick() {  // the menu's switch, every 2 s (the MOST thread)
+// the menu's switch, every 2 s (the MOST thread). beta.53: a switch left from before this start (the app gone without untick-
+// ing it, or the unit switched off while it ran) is removed once, so the probe never holds the gateway by itself after a restart
+void wvDiagTick() {
   u32 now = nowMs();
   if (g_wvDiagChkMs && now - g_wvDiagChkMs < 2000u)
     return;
+  bool first = !g_wvDiagChkMs;
   g_wvDiagChkMs = now | 1u;
+  if (first && unlink(kWvDiagSwitch) == 0 && g_log)
+    g_log("CarPlayMenu: HUD: diag probe: its switch was left from before this start: removed (tick the row again for a run)");
   int f = open(kWvDiagSwitch, 0);
   bool on = f >= 0;
   if (f >= 0)

@@ -59,6 +59,11 @@ MAIN = r'''
 int main() {
   g_wvGateway = "127.0.0.1";
   FILE *s = fopen(SW, "w"); fclose(s);
+  wvDiagTick();                                                  // beta.53: a switch from before the start: removed, nothing run
+  usleep(300000);
+  if (access(SW, 0) == 0 || strstr(rd(), "diag probe: on")) { fprintf(stderr, "stale switch kept\n"); return 1; }
+  g_wvDiagChkMs = 1;                                             // (the next tick at once)
+  s = fopen(SW, "w"); fclose(s);
   for (int i = 0; i < 1200 && !strstr(rd(), "first round done"); i++) { wvDiagTick(); usleep(100000); }
   FILE *f = fopen(FLAG, "w"); fclose(f);                         // the seat heating goes to level 2
   for (int i = 0; i < 100 && !strstr(rd(), "change ecu 40 d731"); i++) { wvDiagTick(); usleep(100000); }
@@ -100,6 +105,10 @@ class Diag(unittest.TestCase):
         self.assertIn('change ecu 40 d731: 00 -> 02', log)
         self.assertEqual(len(__import__('re').findall(r'\d+ ecu 40 d731: 00 ', log)), 1, 'the named one not again in the range')
         self.assertIn('diag probe: off', log)
+        self.assertEqual(log.count('diag probe: off'), 1)
+        self.assertEqual(log.count('diag probe: on'), 1)
+        watch = log.split('first round done')[1]
+        self.assertNotIn('  rx ', watch)                                  # watching: no raw lines, the change lines only
         self.assertIn('  tx 0001 (5 bytes): f4 40 22 f1 90', log)            # the raw traffic
         self.assertIn('  rx 0002 (5 bytes): f4 40 22 f1 90', log)            # the gateway's acknowledgement
         self.assertIn('  rx 0001 (5 bytes): 40 f4 7f 22 78', log)            # pending
