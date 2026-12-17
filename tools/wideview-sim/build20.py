@@ -35,7 +35,7 @@ for f in (os.path.join(ROOT, 'v2', 'rgwide.cpp'), os.path.join(ROOT, 'v2', 'rgwi
     shutil.copy(f, src)
 wasm = os.path.join(tmp, 'wv20.wasm')
 subprocess.run(['clang++', '--target=wasm32', '-O2', '-std=c++14', '-nostdlib', '-ffreestanding', '-fno-exceptions', '-fno-rtti',
-                '-fno-builtin', '-w', '-DRGHOOK_CHS', '-I' + src, '-Wl,--no-entry', '-Wl,--export-memory', '-Wl,-z,stack-size=262144',
+                '-fno-builtin', '-w', '-DRGHOOK_CHS', '-DWV_SIM', '-I' + src, '-Wl,--no-entry', '-Wl,--export-memory', '-Wl,-z,stack-size=262144',
                 '-o', wasm, os.path.join(src, 'wv20_wasm.cpp')], check=True)
 b64 = base64.b64encode(open(wasm, 'rb').read()).decode()
 page = open(os.path.join(HERE, 'template20.html'), encoding='utf-8').read().replace('__WASM_B64__', b64)

@@ -271,6 +271,13 @@ void gearView(wv::View &v, u32 now) {
   }
   if (!g)
     return;
+#ifdef WV_SIM  // the simulator only (S and M are not known from the car yet): 0x40 + n = S (gear n, 0 none), 0x60 + n = M
+  if (g >= 0x40 && g < 0x80) {
+    v.gear = g < 0x60 ? wv::kGearS : wv::kGearM;
+    v.gearNum = (u8)(g & 0x1f);
+    return;
+  }
+#endif
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
   u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : wv::kGearRaw;
   if (!fresh)  // S / M would stay here (not known yet)
