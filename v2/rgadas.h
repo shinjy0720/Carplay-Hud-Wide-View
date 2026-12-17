@@ -465,8 +465,17 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
       bool remFresh = g_remM && now - g_remMs < 3000;  // 아이폰 남은 거리(길안내 중, 3초 안에 읽은 것)
       if (same && (u32)h.dist_m < g_camMin)
         g_camMin = (u32)h.dist_m;
-      if (same && (u32)h.dist_m > g_camMin + 30) {
-        why = "moving away";
+      // beta.41 (the user 12/17: a merge lane, then the merge, then a right turn: the camera went and never came back): a ramp bends,
+      // so the straight distance to a camera on the main road grows for a while; that put it on the skip list for 2 minutes. Passed
+      // only once it had come within 80 m and then got 40 m further than its closest (the user: tight, no mistakes; driving past one,
+      // the closest reading is a few tens of metres); moving away otherwise hides it for now and it shows again on the way closer
+      bool away = false;
+      if (same && (u32)h.dist_m > g_camMin + 30 && !(g_camMin <= 80 && (u32)h.dist_m > g_camMin + 40)) {
+        h.found = 0;  // for now (no log: every tick); not skipped, and still followed (closest kept), so it comes back closer
+        away = true;
+        hideWhy = "moving away while still far (hidden for now)";
+      } else if (same && (u32)h.dist_m > g_camMin + 30) {
+        why = "passed";
         if (g_adasSkipN == ADAS_SKIP_MAX) {  // 꽉 참: 가장 오래된 것(0)을 버리고 당김
           for (int j = 0; j + 1 < ADAS_SKIP_MAX; j++) {
             g_adasSkip[j][0] = g_adasSkip[j + 1][0];
@@ -502,7 +511,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
         g_camLon = h.lon_e5;
         g_camMin = (u32)h.dist_m;
       }
-      if (!h.found && same)
+      if (!h.found && same && !away)
         g_camLat = g_camLon = 0;
     } else
       g_camLat = g_camLon = 0;
@@ -522,6 +531,13 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
     static int s_upLat, s_upLon, s_upN;
     static u32 s_upDist, s_upLimit;
     bool up = v.camFound != 0;
+    if (up && (h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
+      s_upN++;
+      char m[160];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: camera up: %u m, limit %u (at %d,%d heading %d %d km/h)", (u32)h.dist_m, (u32)h.limit,
+               (int)gp[0], (int)gp[1], (int)gp[2], curSpeed);
+      g_log(m);
+    }
     if (s_upLat && (!up || h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
       s_upN++;
       char m[220];
