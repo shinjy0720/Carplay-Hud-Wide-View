@@ -17,8 +17,8 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
-UPSTREAM = ('https://github.com/st1ng/nbtevo-carplay-advanced', 'v2.0.0-beta.13')
-CLUSTERHUD = ('https://github.com/st1ng/clusterhud-service', '9f25a77')  # 0.5.14, the service 2.0.0-beta.13 ships
+UPSTREAM = ('https://github.com/st1ng/nbtevo-carplay-advanced', 'v2.0.0-beta.16')
+CLUSTERHUD = ('https://github.com/st1ng/clusterhud-service', 'f61d2b5')  # 0.5.17 (MINI F5x HUD pictures whole, at most 65,535 bytes); 2.0.0-beta.16
 
 
 def run(cmd, **kw):
