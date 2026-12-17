@@ -36,7 +36,7 @@ void wvEngineSpeedSeen(const u8 *, u32);
 static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
   if (dst == 0x5000 && fb == 0x05 && inst == 0 && fkt == 0xCD0)
     g_testGets++;
-  if (g_testAnswer) { u8 d[2] = { 0x1f, 0x40 }; wvEngineSpeedSeen(d, 2); }
+  if (g_testAnswer && fkt == 0xCD0) { u8 d[2] = { 0x1f, 0x40 }; wvEngineSpeedSeen(d, 2); }
   return true;
 }
 static bool wvMostSet(u16, u8, u8, u16, const u8 *, u32) { return false; }  // beta.32 (the cluster selection)
@@ -141,9 +141,9 @@ class Rpm(unittest.TestCase):
         finally:
             gw.stop()
         out = r.stdout.splitlines()
-        self.assertRegex(out[0], r'^drv1 \d+ 0 0$')
-        self.assertRegex(out[1], r'^drv1 \d+ 1 2000$')
-        self.assertRegex(out[2], r'^drv1 \d+ 0 0$')
+        self.assertRegex(out[0], r'^drv1 \d+ 0 0 0$')
+        self.assertRegex(out[1], r'^drv1 \d+ 1 2000 0$')
+        self.assertRegex(out[2], r'^drv1 \d+ 0 0 0$')
         self.assertEqual(gw.conns, 0)
         self.assertIn('the revs on MOST (05/00 0cd0 from 5000): 2000 rpm', r.stderr)
         gets = int(r.stderr.split('gets ')[-1])
@@ -156,7 +156,7 @@ class Rpm(unittest.TestCase):
             r = subprocess.run([self.build(), 'most-silent'], check=True, capture_output=True, text=True, timeout=30)
         finally:
             gw.stop()
-        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 2000$')
+        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 2000 0$')
         self.assertIn('no answer on MOST (05/00 0cd0 to 5000)', r.stderr)
         self.assertTrue(gw.requests)
 
@@ -168,9 +168,9 @@ class Rpm(unittest.TestCase):
         finally:
             gw.stop()
         out = r.stdout.splitlines()
-        self.assertRegex(out[0], r'^drv1 \d+ 0 0$')
-        self.assertRegex(out[1], r'^drv1 \d+ 1 2000$')
-        self.assertRegex(out[2], r'^drv1 \d+ 0 0$')
+        self.assertRegex(out[0], r'^drv1 \d+ 0 0 0$')
+        self.assertRegex(out[1], r'^drv1 \d+ 1 2000 0$')
+        self.assertRegex(out[2], r'^drv1 \d+ 0 0 0$')
         self.assertTrue(gw.requests)
         self.assertTrue(all(b == bytes([0xf4, 0x12, 0x01, 0x0c]) for b in gw.requests), gw.requests)
         self.assertTrue(gw.alive_answered)
@@ -184,7 +184,7 @@ class Rpm(unittest.TestCase):
             r = subprocess.run([self.build()], check=True, capture_output=True, text=True, timeout=30)
         finally:
             gw.stop()
-        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 750$')
+        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 750 0$')
         self.assertIn(bytes([0xf4, 0x12, 0x22, 0xf4, 0x0c]), gw.requests)
         self.assertIn('the revs from the DME: 750 rpm (22 f40c)', r.stderr)
 
@@ -202,7 +202,7 @@ class Rpm(unittest.TestCase):
             lease.close()
         self.assertEqual(asked, b'\x01')
         self.assertEqual(gw.conns, 0)
-        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 0$')
+        self.assertRegex(r.stdout.splitlines()[1], r'^drv1 \d+ 1 0 0$')
 
 
 if __name__ == '__main__':

@@ -116,7 +116,7 @@ u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
 }
 
 struct Opts {
-  bool on, eta, lanes, song, addr, blink, move, clim, tacho;
+  bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear;
   u8 car, paint;  // car 1..5 f56 f55 f57 f54 f60; paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>)
   u8 mid;          // no car: 0 the song always, 1 on a change, 2 nothing
   u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
@@ -139,6 +139,7 @@ const Opts &opts(u32 now) {
     g_o.shift = cfgDigit("hud_shift", 0, 4, 3);
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
+    g_o.gear = !has("hud_gear_off");  // beta.35
     char z[12] = { 0 };
     int zn = cfgRead("hud_tz", z, sizeof z - 1);
     g_o.tz = 540;
@@ -229,7 +230,7 @@ bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
 // /dev/shmem/carplaymenu-drive: "drv1 <seq> <mode: 1 Sport, 2 Green, 0 Mid, -1 not known> <rpm>\n", written by the HMI from MOST (where the
 // driving mode and the revs come from: the MOST capture). Read at most every 100 ms; older than 2 s = not known (no rev counter).
 const char *const kDriveFile = "/dev/shmem/carplaymenu-drive";
-u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm;
+u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm, g_drGear;  // g_drGear (beta.35): 05/00 228's raw byte, 0 not known
 int g_drSport = -1;
 bool sportNow(u32 now) {
   if (!g_drMs || now - g_drMs >= 100u) {
@@ -239,14 +240,44 @@ bool sportNow(u32 now) {
     if (n > 6 && b[0] == 'd' && b[1] == 'r' && b[2] == 'v' && b[3] == '1' && b[n - 1] == '\n') {
       const char *q = b + 4;
       u32 seq = (u32)sNum(q);
-      int sp = sNum(q), r = sNum(q);
+      int sp = sNum(q), r = sNum(q), gr = sNum(q);  // an older HMI writes no gear: 0
       if (seq != g_drSeq) {
-        g_drSeq = seq, g_drSport = sp, g_drRpm = r > 0 ? (u32)r : 0;
+        g_drSeq = seq, g_drSport = sp, g_drRpm = r > 0 ? (u32)r : 0, g_drGear = gr > 0 && gr < 255 ? (u32)gr : 0;
         g_drSeenMs = now ? now : 1;
       }
     }
   }
   return g_drSport == 1 && g_drSeenMs && now - g_drSeenMs < 2000u;
+}
+// ---------------------------------------------------------------- the gear (0.2.0-beta.35)
+// 05/00 228's raw byte (Sq00ky/NBT-AAD's readme: 1 N, 2 R, 3 P, 4..14 forward, 5 D; not checked on the MINI yet). S and M (the user's
+// design: shown while selected, before everything else in that column) are drawn by wideview.h but their values are not known: a value
+// not in the table shows as its number for 4 s, so a photo tells. P / R / N / D for 4 s after a change. Not known / the file older than
+// 2 s: nothing.
+u32 g_gearLast, g_gearMs;
+void gearView(wv::View &v, u32 now) {
+  v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
+  u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
+  if (g != g_gearLast) {
+    g_gearLast = g;
+    g_gearMs = now ? now : 1;
+    static u32 n;
+    if (n++ < 60) {
+      char m[100];
+      snprintf(m, sizeof m, "wide view: gear %u%s", g,
+               g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : g == 5 ? " D" : " (not known yet: shown as its number)");
+      say(m);
+    }
+  }
+  if (!g)
+    return;
+  bool fresh = g_gearMs && now - g_gearMs < 4000u;
+  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : wv::kGearRaw;
+  if (!fresh)  // S / M would stay here (not known yet)
+    return;
+  v.gear = k;
+  if (k == wv::kGearRaw)
+    v.gearRaw = (u8)g;
 }
 bool greenNow(u32 now) {  // Green mode (the same file; sportNow reads it)
   return g_drSport == 2 && g_drSeenMs && now - g_drSeenMs < 2000u;
@@ -967,6 +998,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
       g_v.shiftOn = !(udiv(now, 500u) & 1u);
     }
   }
+  if (o.gear)
+    gearView(g_v, now);
   if (climNow(now) && o.clim) {  // the climate changed: its row for 4 s (over the song's)
     g_v.clim = true;
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
@@ -1021,9 +1054,10 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   if (g_h.count++ < 3 || rg_debug_log()) {
     const char *row = g_v.clim ? ", climate" : !g_v.tacho ? "" : !g_v.shift ? ", rpm" : g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark";
     char b[160];
-    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
+    static const char *const kGearW[8] = { "", ", gear P", ", gear R", ", gear N", ", gear D", ", gear S", ", gear M", ", gear ?" };
+    snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",
              g_v.song[0] ? ", song" : "", g_v.green ? ", green" : "", g_v.cam ? ", camera" : "", g_v.sec ? ", zone" : "",
-             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", row);
+             g_v.lim ? ", limit" : "", g_v.road[0] ? ", road" : "", row, kGearW[g_v.gear & 7]);
     say(b);
   }
 }

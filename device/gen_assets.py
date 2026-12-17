@@ -30,6 +30,7 @@ NAME_SIZES = (18, 16, 14, 12)          # names: fit order (Latin at every size)
 HANGUL_SIZES = (16, 12)                # Hangul only at these (0.1.0-beta.8: the library's size); 18 -> 16, 14 -> 12 (wideview.h glyph)
 UNIT_SIZES = (15, 14, 12, 10, 9)       # units and small Latin only
 NUM_SIZES = (26, 24, 17, 15, 14, 11)   # digits (ExtraBold)
+GEAR_SIZES = (52, 44)                  # the gear's letter alone, and the gear's number beside S / M (beta.35)
 LABELS = [  # fixed texts drawn whole: (id, text, size)
     ('ETA', '도착시간', 12), ('REM', '남은거리', 12), ('SECAVG', '구간 평균', 9), ('SECREM', '남은', 10),
     ('ARRIVED', '목적지에 도착합니다', 16), ('KMH', 'km/h', 9),
@@ -248,7 +249,9 @@ def main():
         if s not in NAME_SIZES:
             fonts.append(('T%d' % s, TXT, s, ASCII + EXTRA, False))
     for s in NUM_SIZES:
-        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- °'], True))
+        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- °'] + (list('SM') if s == 17 else []), True))
+    for s in GEAR_SIZES:  # 0.2.0-beta.35: the gear's box (wideview.h gearBox): the letters and the gear's number
+        fonts.append(('N%d' % s, NUM, s, list('PRNDSM0123456789'), True))
     font_rows = []
     for name, path, size, chars, hard in fonts:
         gl = []

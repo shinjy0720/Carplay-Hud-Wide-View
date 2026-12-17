@@ -474,9 +474,16 @@ struct View {
   // a name too long for its box scrolls (0.2.0-beta.14): how far it has moved left, in px (rgwide.cpp sets it from the time and
   // nameOver / nNameOver below); 0 = its start
   int nameScroll, nNameScroll;
+  // the gear (0.2.0-beta.35, the user's design 12/17): a box in the arrival column (with a route) or at the top right (without).
+  // S and M stay while selected, the others for 4 s after a change (rgwide.cpp decides). gear: 0 none, then kGear* below;
+  // gearNum the gear's number beside S / M (0 none), gearRaw the car's value for kGearRaw (not known yet: shown as its number, grey)
+  u8 gear, gearNum, gearRaw;
+  bool gearUp, gearDown;  // M: just shifted up / down (the triangle at the right lit)
 };
+enum { kGearP = 1, kGearR, kGearN, kGearD, kGearS, kGearM, kGearRaw };
 
 void songRow(const View &v);
+void gearBox(const View &v, int x0, int y0);
 void climateRow(const View &v);
 void tachoRow(const View &v);
 void drawFree(const View &v);
@@ -505,7 +512,7 @@ Box topNameBox(const View &v) {
     b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
   } else {
     b.x = kTopX + 56, b.y = lanes ? 78 : 72;
-    b.w = lanes || !(v.eta[0] || v.remNum[0]) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
+    b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
   return b;
 }
@@ -616,6 +623,8 @@ void draw(const View &v) {
         for (int y = 8; y < 46; y += 6)
           rect(x + w, y, x + w, y + 2, white);
     }
+  } else if (v.gear) {  // beta.35: the gear in place of the arrival column (the lanes come first)
+    gearBox(v, kEtaCx - 25, 8);
   } else if (v.eta[0] || v.remNum[0]) {
     const int cx = kEtaCx;
     mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
@@ -640,6 +649,50 @@ void draw(const View &v) {
   } else {
     mask(smallMask(kArrive), kRowX, 92, white);
     mask(kWv_L_ARRIVED, kRowX + 26, 111, white);
+  }
+}
+
+// the gear's box, 50 x 71 from (x0, y0): P green, R yellow, N white, D blue, S orange, M red (the user, 12/17); the letter alone in
+// 52 px, or with the gear's number: the letter small at the top left, the number in 44 px; M's triangles at the right
+inline u16 cGear(u32 g) {
+  return g == kGearP ? rgb(60, 220, 90) : g == kGearR ? rgb(255, 225, 40) : g == kGearD ? rgb(80, 170, 255) : g == kGearS ? rgb(255, 150, 30)
+       : g == kGearM ? cRed() : g == kGearRaw ? rgb(150, 155, 160) : cWhite();
+}
+void gearBox(const View &v, int x0, int y0) {
+  if (!v.gear)
+    return;
+  const int x1 = x0 + 49, y1 = y0 + 70;
+  const u16 c = cGear(v.gear), white = cWhite();
+  rect(x0, y0, x1, y1, kBlack);  // over the car (no route)
+  rect(x0 + 2, y0, x1 - 2, y0 + 1, c);  // the frame, 2 px, its corners cut
+  rect(x0 + 2, y1 - 1, x1 - 2, y1, c);
+  rect(x0, y0 + 2, x0 + 1, y1 - 2, c);
+  rect(x1 - 1, y0 + 2, x1, y1 - 2, c);
+  rect(x0 + 1, y0 + 1, x0 + 2, y0 + 2, c), rect(x1 - 2, y0 + 1, x1 - 1, y0 + 2, c);
+  rect(x0 + 1, y1 - 2, x0 + 2, y1 - 1, c), rect(x1 - 2, y1 - 2, x1 - 1, y1 - 1, c);
+  static const char kL[] = " PRNDSM";
+  char t[4];
+  if (v.gear == kGearRaw) {  // a value not known yet: its number, grey
+    utoa(t, sizeof t, v.gearRaw);
+    text(font(true, v.gearRaw >= 10 ? 44 : 52), x0 + 25, y0 + (v.gearRaw >= 10 ? 52 : 54), t, c, 1);
+    return;
+  }
+  if (!v.gearNum || v.gear < kGearS) {
+    t[0] = kL[v.gear], t[1] = 0;
+    text(font(true, 52), x0 + 25, y0 + 54, t, c, 1);
+    return;
+  }
+  t[0] = kL[v.gear], t[1] = 0;
+  text(font(true, 17), x0 + 5, y0 + 18, t, c);
+  utoa(t, sizeof t, v.gearNum);
+  text(font(true, 44), x0 + 26, y0 + 58, t, white, 1);
+  if (v.gear == kGearM) {  // the triangles, 9 x 6, at the right: up at the top, down at the bottom
+    const u16 dim = rgb(95, 95, 95), up = v.gearUp ? white : dim, dn = v.gearDown ? white : dim;
+    const int cx = x1 - 8;
+    for (int i = 0; i < 6; i++) {
+      rect(cx - i * 4 / 5, y0 + 5 + i, cx + i * 4 / 5, y0 + 5 + i, up);
+      rect(cx - i * 4 / 5, y1 - 5 - i, cx + i * 4 / 5, y1 - 5 - i, dn);
+    }
   }
 }
 
@@ -880,7 +933,7 @@ void drawFree(const View &v) {
       int ax = text(font(true, 17), 36, 31, t, c) + 2;
       int ke = ax + maskW(kWv_L_KMH);
       mask(kWv_L_KMH, ax, 31, c);
-      int bx0 = ke + 8, bx1 = W - 4;  // the remaining section: a bar to the right edge
+      int bx0 = ke + 8, bx1 = v.gear ? kEtaCx - 30 : W - 4;  // the remaining section: a bar to the right edge (beta.35: to the gear)
       rect(bx0, 22, bx1, 26, cBarBg());
       if (v.secFrac)
         rect(bx0, 22, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 26, c);
@@ -893,6 +946,7 @@ void drawFree(const View &v) {
   } else {  // nothing to warn about: the maker's line, centred at the top (also with the middle cleared)
     text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);  // centred, royal blue (#4169E1)
   }
+  const int npR = v.gear ? kEtaCx - 30 : W - 4;  // beta.35: the song's text stops before the gear
   if (v.np) {  // no car: the song playing now, sized to the space above the divider
     if (v.npArt)
       for (int y = 0; y < 48; y++)
@@ -905,14 +959,14 @@ void drawFree(const View &v) {
     char t[200];
     if (v.npArtist[0]) {
       const WvFont *f = font(false, 14);
-      if (textW(f, v.npArtist) <= W - 4 - 62)
+      if (textW(f, v.npArtist) <= npR - 62)
         text(f, 62, 54, v.npArtist, rgb(170, 175, 182));
       else {
-        fitCut(v.npArtist, f, 14, W - 4 - 62, t, sizeof t);
+        fitCut(v.npArtist, f, 14, npR - 62, t, sizeof t);
         text(f, 62, 54, t, rgb(170, 175, 182));
       }
     }
-    u32 sz = fitSong(v.npTitle, W - 4 - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
+    u32 sz = fitSong(v.npTitle, npR - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
     text(font(false, sz), 62, v.npArtist[0] ? 77 : 66, t, white);
   }
   if (v.car >= 1 && v.car <= 5) {  // the car, centred (or driving across), its wheels on the divider; clipped at the edges
@@ -922,6 +976,7 @@ void drawFree(const View &v) {
     else
       mask(carMask(v.car), x, 87 - kWvMasks[carMask(v.car)].h, white);
   }
+  gearBox(v, kEtaCx - 25, 8);  // beta.35: the gear at the top right, over the car
   rect(0, 87, W - 1, 88, v.tacho || v.sport ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
     climateRow(v);
