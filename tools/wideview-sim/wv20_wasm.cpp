@@ -118,12 +118,12 @@ char *getenv(const char *k) {
 
 // ---------------------------------------------------------------- the page's state
 static char sim_s[512];          // the string buffer the page writes into (str / setStr)
-static char sim_sw[13][8];       // switch files: present when [0] != 0 (contents: "1" or the wideview_car word)
-static const char *const kSw[13] = { "wideview_off", "hud_eta_off",    "hud_lanes_off", "hud_offnavi_off", "hud_song_off",
+static char sim_sw[14][8];       // switch files: present when [0] != 0 (contents: "1" or the wideview_car word)
+static const char *const kSw[14] = { "wideview_off", "hud_eta_off",    "hud_lanes_off", "hud_offnavi_off", "hud_song_off",
                                      "hud_blink_off", "hud_adas_off", "hud_car_move_off", "wideview_car", "debug_log",
-                                     "hud_climate_off", "hud_tacho_off", "hud_shift" };  // hud_shift (beta.29): "0".."4"
+                                     "hud_climate_off", "hud_tacho_off", "hud_shift", "hud_gear_off" };  // hud_shift (beta.29): "0".."4"
 static char sim_paint[8];        // beta.19: wideview_color_<model> (the paint number, "" = the line art)
-static int sim_drive[3] = { 1, 0, 800 };  // the HMI's drive file: seq, Sport, rpm
+static int sim_drive[4] = { 1, 0, 800, 0 };  // the HMI's drive file: seq, Sport, rpm, the gear's raw byte (beta.35, 0 none)
 static int sim_clim[9] = { 1, 240, 230, 1, 1, 3, 1, 0, 1 };  // the HMI's climate file: seq, then as rgwide.cpp reads it
 static char sim_dong[64], sim_curRoad[64];
 static struct rg_view sim_g;
@@ -158,7 +158,7 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {
         n++;
       return n;
     }
-    for (int i = 0; i < 13; i++)
+    for (int i = 0; i < 14; i++)
       if (same(path + 5, kSw[i]) && sim_sw[i][0]) {
         cp(buf, cap, sim_sw[i]);
         int n = 0;
@@ -174,7 +174,7 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {
     return snprintf(buf, cap, "pos1\nSeoul\nJung-gu\n%s\n%s\n.\n", sim_dong, sim_curRoad);
   }
   if (same(path, "/dev/shmem/carplaymenu-drive"))
-    return snprintf(buf, cap, "drv1 %u %d %d\n", (unsigned)sim_drive[0], sim_drive[1], sim_drive[2]);
+    return snprintf(buf, cap, "drv1 %u %d %d %d\n", (unsigned)sim_drive[0], sim_drive[1], sim_drive[2], sim_drive[3]);
   if (same(path, "/dev/shmem/carplaymenu-climate")) {
     const int *c = sim_clim;
     return snprintf(buf, cap, "clim1 %u %d %d %d %d %d %d %d %d\n", (unsigned)c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
@@ -286,7 +286,7 @@ EXPORT("setStr") void setStr_(int id) {
 EXPORT("sw") void sw_(int i, int on) {
   if (i == 8)
     cp(sim_sw[8], sizeof sim_sw[8], on ? sim_s : "");
-  else if (i >= 0 && i < 12)
+  else if (i >= 0 && i < 14 && i != 12)  // 12: hud_shift (its own call)
     cp(sim_sw[i], sizeof sim_sw[i], on ? "1" : "");
 }
 // beta.19: the chosen model's paint (0 = the line art)
@@ -341,8 +341,8 @@ EXPORT("climChanged") void climChanged_() { sim_clim[0]++; }
 EXPORT("shift") void shift_(int k) {  // beta.29: the menu's shift revs, 0 off, 1..4 5000..6500 rpm
   sim_sw[12][0] = (char)('0' + (k < 0 ? 0 : k > 4 ? 4 : k)), sim_sw[12][1] = 0;
 }
-EXPORT("drive") void drive_(int sport, int rpm) {  // sport: the mode (1 Sport, 2 Green, 0 Mid)
-  sim_drive[0]++, sim_drive[1] = sport, sim_drive[2] = rpm;
+EXPORT("drive") void drive_(int sport, int rpm, int gear) {  // sport: the mode (1 Sport, 2 Green, 0 Mid); gear: 05/00 228's byte
+  sim_drive[0]++, sim_drive[1] = sport, sim_drive[2] = rpm, sim_drive[3] = gear;
 }
 EXPORT("owns") int owns_() { return rgw_owns_hud(); }
 EXPORT("green") int green_() { return g_v.green ? 1 : 0; }
