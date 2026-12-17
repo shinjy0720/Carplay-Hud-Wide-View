@@ -23,7 +23,8 @@ spec.loader.exec_module(T)
 
 # the upstream harness, plus the song: "msg 5001 <hex>" goes to on_np (rghook.c's NowPlayingUpdate reader)
 HARNESS = T.E2E_HARNESS.replace('      on_rg(mid, b, n);', '      if (mid == 0x5001) on_np(b, n); else on_rg(mid, b, n);')
-HARNESS = HARNESS.replace('int main(void) {', '#ifndef __APPLE__\nint spawnle(int m, const char *p, const char *a, ...) { return -1; }  /* QNX only (the watcher: off here) */\n#endif\nint main(void) {', 1)
+if 'int spawnle(' not in HARNESS:  # upstream 2.0.0-beta.16's harness has its own
+    HARNESS = HARNESS.replace('int main(void) {', '#ifndef __APPLE__\nint spawnle(int m, const char *p, const char *a, ...) { return -1; }  /* QNX only (the watcher: off here) */\n#endif\nint main(void) {', 1)
 assert HARNESS != T.E2E_HARNESS
 # the session's route file claimed as init() does on the unit (the upstream harness sets inited = 1 and skips it: no worker on Linux)
 HARNESS = HARNESS.replace('r_close = close; r_unlink = unlink; inited = 1;', 'r_close = close; r_unlink = unlink; inited = 1; { extern int rename(const char *, const char *); r_rename = rename; } rg_clear();', 1)
