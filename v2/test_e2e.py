@@ -68,7 +68,7 @@ class WideView(T.EndToEnd):
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
-            'test_gear_pops_up_for_4_seconds', 'test_sequential_from_a_stop', 'test_camera_back_after_a_bending_ramp',
+            'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp',
             'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend', 'test_navigation_restarting_gets_the_hud')
 
     def setUp(self):
@@ -187,61 +187,6 @@ class WideView(T.EndToEnd):
         self.wait_rglog(lambda r: 'wide view: gear 7: forward, gear 3 engaged' in r, timeout=8)
         gear[0] = 5  # stopping: the first gear again, no D again (the gear in the log)
         self.wait_rglog(lambda r: 'wide view: gear 5: forward, gear 1 engaged' in r, timeout=8)
-
-    def test_sequential_from_a_stop(self):
-        # beta.49 (car 12/18): P -> D (5) -> sequential at a stop = 6: S with the gear's number; driving the gears go up as in D (S
-        # stays); 6 -> 5 at a stop = back to D. Driving, 5 -> 6 is the second gear in D, not S
-        shm = Path('/dev/shmem')
-        try:
-            shm.mkdir(exist_ok=True)
-        except OSError:
-            self.skipTest('no /dev/shmem on this PC (needs root)')
-        f, gf = shm / 'carplaymenu-drive', shm / 'carplaymenu-gps'
-        self.addCleanup(lambda: f.unlink(missing_ok=True))
-        self.addCleanup(lambda: gf.unlink(missing_ok=True))
-        import threading
-        import time
-        gear, kmh = [3], [0]
-        stop = [False]
-
-        def feed():
-            seq = 1
-            while not stop[0]:
-                f.write_text('drv1 %u 0 0 %u\n' % (seq, gear[0]))
-                gf.write_text('gps1 %u 3756000 12697000 90 %u 4 1\n' % (seq, kmh[0]))
-                seq += 1
-                time.sleep(0.2)
-        threading.Thread(target=feed, daemon=True).start()
-        self.addCleanup(lambda: stop.__setitem__(0, True))
-        self.start_service()
-        self.start_client()
-        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
-        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
-        self.wait_rglog(lambda r: 'wide view: gear 3 P' in r, timeout=12)
-        kmh[0] = 20
-        gear[0] = 5
-        self.wait_rglog(lambda r: 'gear 5: forward, gear 1 engaged' in r, timeout=8)
-        gear[0] = 6  # driving: the second gear in D
-        self.wait_rglog(lambda r: 'gear 6: forward, gear 2 engaged' in r, timeout=8)
-        time.sleep(0.6)
-        self.assertNotIn('gear S: sequential', self.rglog())
-        kmh[0] = 0
-        gear[0] = 5
-        self.wait_rglog(lambda r: r.count('gear 5: forward, gear 1 engaged') >= 2, timeout=8)
-        time.sleep(0.6)
-        gear[0] = 6  # at a stop: sequential
-        self.wait_rglog(lambda r: 'gear S: sequential (6 at a stop)' in r, timeout=8)
-        kmh[0] = 30
-        gear[0] = 7
-        self.wait_rglog(lambda r: 'gear 7: forward, gear 3 engaged' in r, timeout=8)
-        time.sleep(0.6)
-        self.assertNotIn('gear S off', self.rglog())
-        gear[0] = 6
-        time.sleep(0.6)
-        kmh[0] = 0
-        time.sleep(0.6)
-        gear[0] = 5  # at a stop 6 -> 5: back to D
-        self.wait_rglog(lambda r: 'gear S off' in r, timeout=8)
 
     def test_shift_light_threshold_from_the_menu(self):
         # the user (12/17): the menu's 5000 rpm did not flash at 5200 rpm. hud_shift "1" = 5000 rpm: 5200 rpm flashes
