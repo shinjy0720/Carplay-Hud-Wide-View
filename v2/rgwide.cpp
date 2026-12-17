@@ -253,24 +253,33 @@ bool sportNow(u32 now) {
   return g_drSport == 1 && g_drSeenMs && now - g_drSeenMs < 2000u;
 }
 // ---------------------------------------------------------------- the gear (0.2.0-beta.35)
-// 05/00 228's raw byte (Sq00ky/NBT-AAD's readme: 1 N, 2 R, 3 P, 4..14 forward, 5 D; not checked on the MINI yet). S and M (the user's
-// design: shown while selected, before everything else in that column) are drawn by wideview.h but their values are not known: a value
-// not in the table shows as its number for 4 s, so a photo tells. P / R / N / D for 4 s after a change. Not known / the file older than
-// 2 s: nothing.
+// 05/00 228's raw byte. beta.46 (car 12/17, MINI, driving in D with the live view and a mark at every gear the cluster showed: 4 = 08,
+// 2 = 06, 1 = 05, 3 = 07, 5 = 09): 1 N, 2 R, 3 P, 4 + n = the forward gear n engaged (Sq00ky/NBT-AAD's readme "4..14 forward"; 5 was
+// read as D, but it is the first gear). D and S are not told apart by it (the parked "sequential = 6" was the second gear held). So
+// (the user, 12/17: "D is shown for a moment anyway: tie it to 5; the other gears go with S and M"): P / R / N for 4 s after a change;
+// D for 4 s whenever 5 (the first gear) comes, from anything; the other gears show nothing in D (until 0.2.0-beta.45 grey numbers,
+// "numbers while driving in D", 12/17), their number is kept for S n / M n once S and M are found. The gear itself in the log.
 u32 g_gearLast, g_gearMs;
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
+  bool fwd = g >= 4 && g <= 14;
   if (g != g_gearLast) {
-    g_gearLast = g;
-    g_gearMs = now ? now : 1;
     static u32 n;
     if (n++ < 60) {
       char m[100];
-      snprintf(m, sizeof m, "wide view: gear %u%s", g,
-               g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : g == 5 ? " D" : " (not known yet: shown as its number)");
+      if (fwd)
+        snprintf(m, sizeof m, "wide view: gear %u: forward, gear %u engaged", g, g - 4);
+      else
+        snprintf(m, sizeof m, "wide view: gear %u%s", g,
+                 g == 0 ? " (not known)" : g == 1 ? " N" : g == 2 ? " R" : g == 3 ? " P" : " (not known yet: shown as its number)");
       say(m);
     }
+    if (!fwd || g == 5)  // D tied to the first gear; 2nd and up: no popup
+      g_gearMs = now ? now : 1;
+    else
+      g_gearMs = 0;
+    g_gearLast = g;
   }
   if (!g)
     return;
@@ -282,8 +291,8 @@ void gearView(wv::View &v, u32 now) {
   }
 #endif
   bool fresh = g_gearMs && now - g_gearMs < 4000u;
-  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : wv::kGearRaw;
-  if (!fresh)  // S / M would stay here (not known yet)
+  u8 k = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP : g == 5 ? wv::kGearD : fwd ? 0 : wv::kGearRaw;
+  if (!fresh)
     return;
   v.gear = k;
   if (k == wv::kGearRaw)
@@ -797,6 +806,41 @@ extern "C" int rgw_reopen(struct chs **c, unsigned now) {
 // in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>"): that leaves our instance empty and frame 3 hidden, and the service does not know.
 // Claimed again 4 s after the last of a burst. The factory speed-camera warning (12/16) is such a burst too: a new instance every
 // 50 m; 4 s waits until it is over, a shorter wait would take turns with it (blinking).
+// beta.46 (12/17, a tester's MINI: the BMW navigation went back to "starting" a while after every start with the engine running, never
+// with the ignition alone, i.e. only with the HUD on; no log to be had): the BMW navigation is given room. A navigation that restarts sets
+// its HUD up again each time, so a run of set-ups close together is the sign: from the third claim-again within 3 min Wide View leaves the
+// HUD to it (released, nothing claimed) for 5 min, and after that a second time until the ignition changes. A claim-again within 2 min of
+// the last one waits 30 s instead of 4 s. And none in the first 30 s after mm-ipod started or the ignition changed (wvGraceUntil).
+u32 g_navYieldUntil, g_navYields, g_reclaimAt[3], g_lastReclaim, g_graceUntil;
+u32 graceMs() {  // switch hud_grace: tens of seconds (0..9), 3 = 30 s; the tests ($RGHOOK_CFG) 0 unless they set it
+  return 10000u * cfgDigit("hud_grace", 0, 9, getenv("RGHOOK_CFG") ? 0 : 3);
+}
+bool g_navYieldIgn;
+void navYieldRelease(struct chs *c, const char *why) {
+  if (g_h.claimed) {
+    rgw_remove(c);
+    chs_release(c, g_disp, CHS_AREA_MAP);
+  }
+  g_h.claimed = g_h.owns = false;
+  g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
+  say(why);
+}
+bool navYielding(struct chs *c, u32 now) {
+  if (g_navYieldIgn)
+    return true;
+  if (g_navYieldUntil && (int)(g_navYieldUntil - now) > 0)
+    return true;
+  if (g_navYieldUntil) {
+    g_navYieldUntil = 0;
+    say("wide view: 5 min given to the BMW navigation are over: the HUD claimed again");
+  }
+  if (g_graceUntil && (int)(g_graceUntil - now) > 0) {
+    if (g_h.claimed)
+      navYieldRelease(c, "wide view: started or the ignition changed: the HUD left to the BMW navigation for a while (hud_grace)");
+    return true;
+  }
+  return false;
+}
 void setupReclaim(struct chs *c, u32 now) {
   static u32 readMs, seen, pendMs;
   static bool init;
@@ -814,11 +858,26 @@ void setupReclaim(struct chs *c, u32 now) {
     else if (seq != seen)
       seen = seq, pendMs = now ? now : 1;
   }
-  if (!pendMs || now - pendMs < 4000u)
+  u32 wait = g_lastReclaim && now - g_lastReclaim < 120000u ? 30000u : 4000u;  // beta.46: again soon after the last: 30 s
+  if (!pendMs || now - pendMs < wait)
     return;
   pendMs = 0;
   if (!g_h.claimed)
     return;
+  g_lastReclaim = now ? now : 1;
+  g_reclaimAt[0] = g_reclaimAt[1], g_reclaimAt[1] = g_reclaimAt[2], g_reclaimAt[2] = g_lastReclaim;
+  if (g_reclaimAt[0] && now - g_reclaimAt[0] < 180000u) {  // the third within 3 min: the BMW navigation restarting
+    g_reclaimAt[0] = g_reclaimAt[1] = g_reclaimAt[2] = 0;
+    if (++g_navYields >= 2) {
+      g_navYieldIgn = true;
+      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min again: the HUD left to it until the ignition "
+                         "changes");
+    } else {
+      g_navYieldUntil = (now + 300000u) | 1u;
+      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min (restarting?): the HUD left to it for 5 min");
+    }
+    return;
+  }
   chs_release(c, g_disp, CHS_AREA_MAP);
   g_h.claimed = g_h.owns = false;
   g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
@@ -881,12 +940,17 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_t0 = now ? now : 1;
   crashCheck(now);
   crashStable(now, g_t0);
+  if (!g_graceUntil)  // beta.46: the first 30 s after mm-ipod started: nothing claimed (the BMW navigation sets the HUD up first)
+    g_graceUntil = (now + graceMs()) | 1u;
   {  // the engine started again (the HMI counts e0 543 "on" after "off"): the driving time from 0:00
     static u32 ign = 0xffffffffu;
     const HmiGps &hg = hmiGps();
     if (hg.seq && hg.ign != ign) {
-      if (ign != 0xffffffffu)
+      if (ign != 0xffffffffu) {
         g_t0 = now ? now : 1;
+        g_graceUntil = (now + graceMs()) | 1u;  // beta.46: the HUD comes on with the engine: 30 s for the BMW navigation first
+        g_navYieldIgn = false, g_navYields = 0, g_navYieldUntil = 0;
+      }
       ign = hg.ign;
     }
   }
@@ -942,6 +1006,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     return;
   }
   if (g_h.gave_up)
+    return;
+  if (navYielding(c, now))  // beta.46
     return;
   setupReclaim(c, now);
   if (!g_h.claimed) {
