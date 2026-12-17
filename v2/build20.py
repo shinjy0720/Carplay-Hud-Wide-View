@@ -80,6 +80,17 @@ def main():
     missing = [f for f in need if not os.path.isfile(os.path.join(pay, f))]
     if missing:
         raise SystemExit('payload: missing %s' % ' '.join(missing))
+    # 0.2.0-beta.38 (beta.37 shipped libCarPlayMenu.so with __aeabi_uidivmod undefined: a % by a variable): QNX's libc.so.3 has no
+    # EABI helpers, so a library that leaves one undefined does not load on the unit (the AA copy's build stopped on it)
+    nm = shutil.which('llvm-nm') or next((shutil.which('llvm-nm-%d' % v) for v in range(25, 13, -1) if shutil.which('llvm-nm-%d' % v)), None)
+    if not nm:
+        raise SystemExit('payload: no llvm-nm for the EABI check')
+    for f in sorted(os.listdir(pay)):
+        if f.endswith('.so'):
+            und = subprocess.run([nm, '-u', os.path.join(pay, f)], capture_output=True, text=True, check=True).stdout
+            bad = [l.split()[-1] for l in und.splitlines() if 'aeabi' in l.lower()]
+            if bad:
+                raise SystemExit('payload: %s leaves %s undefined (the unit\'s libc has none)' % (f, ' '.join(bad)))
     zpath = os.path.join(out, 'mini-hud-payload-V%s.zip' % version)
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
         for f in sorted(os.listdir(pay)):
