@@ -120,12 +120,15 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
 // /dev/shmem/carplaymenu-climate "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>" (tenths; seq up when
 // one of them changes) and /dev/shmem/carplaymenu-drive "drv1 <seq> <mode 1 Sport 2 Green 0 Mid -1> <rpm>" (again every 500 ms: mm-ipod
 // takes it as not known after 2 s; rpm 0 = not known). beta.24: the revs are on MOST after all (05/00 0cd0, wvEngineSpeedSeen below).
+// beta.35: a fourth field, the gear's raw byte (05/00 228, wvGearSeen below), 0 = not known.
 const char *const kWvClimFile = "/dev/shmem/carplaymenu-climate", *const kWvDriveFile = "/dev/shmem/carplaymenu-drive";
 int g_wvCl[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 u32 g_wvClSeq, g_wvClN, g_wvDrSeq, g_wvDrMs, g_wvDrN;
 volatile int g_wvMode = -1;  // the MOST thread writes it, the revs thread reads it
 volatile u32 g_wvRpm, g_wvRpmMs;  // the revs from the DME (wvRpmThread below), when last read
+volatile u32 g_wvGear;            // beta.35: 05/00 228's raw byte (0 not known)
 void wvRpmStart();
+void wvGearTick();
 int wvTemp(u8 v) {  // half degrees -> tenths (0x36 -> 270); 0 and ff: LO / HI as the climate row reads them
   if (v == 0)
     return 0;
@@ -170,7 +173,7 @@ void wvDriveWrite() {
   char b[64];
   u32 rpm = g_wvRpmMs && (int)(nowMs() - g_wvRpmMs) < 1500 ? g_wvRpm : 0;  // the DME's revs (beta.17), 0 = not known
   // (signed: the stamp has bit 0 set, so it may be 1 ms ahead of the clock)
-  int k = snprintf(b, sizeof b, "drv1 %u %d %u\n", ++g_wvDrSeq, g_wvMode, rpm);
+  int k = snprintf(b, sizeof b, "drv1 %u %d %u %u\n", ++g_wvDrSeq, g_wvMode, rpm, (u32)g_wvGear);
   if (k > 0 && (u32)k < sizeof b)
     wvFileWrite(kWvDriveFile, b, (u32)k);
   g_wvDrMs = nowMs() | 1u;
@@ -201,7 +204,8 @@ void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive
     if (k > 0 && (u32)k < sizeof b)
       wvFileWrite(kWvClimFile, b, (u32)k);
   }
-  if (g_wvMode >= 0 && nowMs() - g_wvDrMs >= 500u)
+  wvGearTick();
+  if ((g_wvMode >= 0 || g_wvGear) && nowMs() - g_wvDrMs >= 500u)
     wvDriveWrite();
 }
 // The revs (beta.17): not on MOST, so asked of the DME over the diagnostic gateway, as ID6 Apps' gauges do (MIT; the protocol only):
@@ -515,6 +519,49 @@ void wvEngineSpeedSeen(const u8 *d, u32 n) {
   if (g_wvMode == 1)
     wvDriveWrite();
 }
+// beta.35: the gear, 05/00 fkt 228 op c, one byte (Sq00ky/NBT-AAD's readme, PolyForm NC: the numbers only, no code): 1 N, 2 R, 3 P,
+// 4..14 forward (5 D). Not checked on the MINI yet: S and the manual gears' values are not known, so every new value is logged with
+// all its bytes and the picture shows a value it does not know as its number for 4 s. Asked with a Get every second (as the revs:
+// the car may send it only to its subscribers); an answer or the car's own message both land here.
+u32 g_wvGearN, g_wvGearAskMs, g_wvGearAskN, g_wvGearLast[3], g_wvGearLastN;
+void wvGearSeen(const u8 *d, u32 n) {
+  if (n < 1)
+    return;
+  u32 g = d[0];
+  bool same = n == g_wvGearLastN;
+  for (u32 i = 0; i < 3 && i < n; i++)
+    same = same && g_wvGearLast[i] == d[i];
+  if (!same && g_log && g_wvGearN++ < 200) {
+    char m[160];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: gear (05/00 228 from %04x, %u bytes): %02x %02x %02x -> %s", (u32)g_wvVehSrc, n,
+             d[0], n > 1 ? d[1] : 0, n > 2 ? d[2] : 0,
+             g == 1 ? "N" : g == 2 ? "R" : g == 3 ? "P" : g == 5 ? "D" : "not known yet");
+    g_log(m);
+  }
+  g_wvGearLastN = n;
+  for (u32 i = 0; i < 3; i++)
+    g_wvGearLast[i] = i < n ? d[i] : 0;
+  if (g == 0 || g > 0xfe)
+    return;
+  bool chg = g != g_wvGear;
+  g_wvGear = g;
+  if (chg)
+    wvDriveWrite();
+}
+void wvGearTick() {  // every vehicle message (the MOST thread): a Get of 05/00 228 every second once its provider is known
+  if (!g_wvVehSrc)
+    return;
+  u32 now = nowMs();
+  if (g_wvGearAskMs && now - g_wvGearAskMs < 1000u)
+    return;
+  g_wvGearAskMs = now | 1u;
+  bool sent = wvMostGet((u16)g_wvVehSrc, 0x05, 0, 0x228);
+  if (g_log && g_wvGearAskN++ == 0) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: gear: asked (05/00 228 Get to %04x%s)", (u32)g_wvVehSrc, sent ? "" : ", not sent");
+    g_log(m);
+  }
+}
 bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: use the gateway
   if (!g_wvVehSrc)
     return false;
@@ -645,18 +692,24 @@ void wvKselSeen(u32 src, const u8 *d, u32 n) {
   }
   g_wvKsel = v, g_wvKselSrc = src;
 }
-const u32 kWvKselHidden = 0x0343;
+// beta.35 (car 12/17: hidden items on, Set 0400 -> 0743, the cluster kept 0543, without 0200, and the factory SLI came back): its
+// own row, 0002 only (SLI by the bit table the user found), ticked by default (the file kombi_sli_off absent): while ticked the bit is
+// put back whenever the cluster's selection comes without it (3 tries a value: a cluster that will not keep it is left alone).
+// The hidden items' row (the test): ticked sets its bits, unticked clears them; the state at the start is not a press.
+struct WvKselRow {
+  const char *file, *what;
+  u32 bits;
+  bool inverted;  // the file means unticked
+  int last;
+};
+WvKselRow g_wvKselRows[2] = { { "/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", "hidden items", 0x0343, false, -1 },
+                              { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0002, true, -1 } };
 void wvKselTick() {
   static u32 ms;
-  static int last = -1;
   u32 now = nowMs();
   if (ms && now - ms < 1000u)
     return;
   ms = now | 1u;
-  int f = open("/var/opt/hmi/data/rw/carplaymenu/kombi_hidden", 0);
-  int on = f >= 0;
-  if (f >= 0)
-    close(f);
   if (!g_wvKselSrc) {  // beta.33 (car 12/17: the cluster sends its selection only on a change, so none came and nothing was set):
     // ask it, the cluster's terminal 0101 (the service's KombiSelection goes there too), every 5 s, 6 times
     static u32 getMs, gets;
@@ -667,22 +720,43 @@ void wvKselTick() {
         g_log(ok ? "CarPlayMenu: HUD: cluster selection: asked (E0/00 702 Get to 0101)" : "CarPlayMenu: HUD: cluster selection: Get not sent");
     }
   }
-  if (last < 0 || !g_wvKselSrc) {  // the state at the start is not a press; nothing to change before the cluster has answered
-    if (last < 0)
-      last = on;
-    return;
-  }
-  if (on == last)
-    return;
-  last = on;
-  u32 v = on ? (g_wvKsel | kWvKselHidden) : (g_wvKsel & ~kWvKselHidden);
-  u8 d[2] = { (u8)(v >> 8), (u8)v };
-  bool ok = wvMostSet((u16)g_wvKselSrc, 0xe0, 0, 0x702, d, 2);
-  if (g_log) {
-    char m[160];
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: cluster selection: hidden items %s: Set %04x -> %04x (%s)", on ? "on" : "off", g_wvKsel, v,
-             ok ? "sent" : "not sent");
-    g_log(m);
+  for (u32 r = 0; r < 2; r++) {
+    WvKselRow &k = g_wvKselRows[r];
+    int f = open(k.file, 0);
+    int on = (f >= 0) != k.inverted;
+    if (f >= 0)
+      close(f);
+    if (!g_wvKselSrc) {  // nothing to change before the cluster has answered
+      if (k.last < 0)
+        k.last = on;
+      continue;
+    }
+    bool press = k.last >= 0 && on != k.last;
+    bool keep = false;
+    if (k.inverted && on && (g_wvKsel & k.bits) != k.bits) {  // ticked, the cluster without the bit: put it back
+      static u32 tries, triedFor = 0xffffffffu;
+      if (triedFor != g_wvKsel)
+        triedFor = g_wvKsel, tries = 0;
+      keep = tries++ < 3;
+    }
+    if (k.last < 0)
+      k.last = on;
+    if (!press && !keep)
+      continue;
+    k.last = on;
+    u32 v = on ? (g_wvKsel | k.bits) : (g_wvKsel & ~k.bits);
+    if (v == g_wvKsel)
+      continue;
+    u8 d[2] = { (u8)(v >> 8), (u8)v };
+    bool ok = wvMostSet((u16)g_wvKselSrc, 0xe0, 0, 0x702, d, 2);
+    if (g_log) {
+      char m[160];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: cluster selection: %s %s: Set %04x -> %04x (%s)", k.what, on ? "on" : "off", g_wvKsel, v,
+               ok ? "sent" : "not sent");
+      g_log(m);
+    }
+    if (ok)
+      g_wvKsel = v;  // the next row's change starts from this (the cluster's answer corrects it)
   }
 }
 // beta.18 (car 12/16: the debug lines had pushed the start-up lines out of the 32 KB log, so nothing said whether the position, GPS,

@@ -40,6 +40,7 @@ static void feed(const char *hex, void (*f)(const u8 *, u32)) {
   f(b, n);
 }
 static void drv(const u8 *d, u32 n) { wvModeSeen(d, n); }
+static void gear(const u8 *d, u32 n) { wvGearSeen(d, n); }
 static void cl0(const u8 *d, u32 n) { wvClimSeen(false, d, n); }
 static void cl1(const u8 *d, u32 n) { wvClimSeen(true, d, n); }
 static void show(const char *f) { char b[128] = {0}; FILE *x = fopen(f, "r"); if (x) { fgets(b, sizeof b, x); fclose(x); } printf("%s", b); }
@@ -57,6 +58,10 @@ int main() {
   g_now += 300; wvDriveTick(); show(DRV);                       // not yet 500 ms
   g_now += 300; wvDriveTick(); show(DRV);                       // again
   feed("07 04 01 01", drv); show(DRV);
+  feed("03", gear); show(DRV);                                  // beta.35: P (raw 3) at once
+  feed("03", gear); show(DRV);                                  // the same: no new seq
+  feed("02", gear); show(DRV);                                  // R
+  feed("00", gear); show(DRV);                                  // 0 says nothing: kept
   return 0;
 }
 '''
@@ -88,11 +93,18 @@ class HmiRx(unittest.TestCase):
 
     def test_drive(self):
         o = self.out
-        self.assertEqual(o[8], 'drv1 1 0 0')
-        self.assertEqual(o[9], 'drv1 2 1 0')
+        self.assertEqual(o[8], 'drv1 1 0 0 0')
+        self.assertEqual(o[9], 'drv1 2 1 0 0')
         self.assertEqual(o[10], o[9])
-        self.assertEqual(o[11], 'drv1 3 1 0')
-        self.assertEqual(o[12], 'drv1 4 2 0')
+        self.assertEqual(o[11], 'drv1 3 1 0 0')
+        self.assertEqual(o[12], 'drv1 4 2 0 0')
+
+    def test_gear(self):  # beta.35: 05/00 228's raw byte as the fourth field
+        o = self.out
+        self.assertEqual(o[13], 'drv1 5 2 0 3')
+        self.assertEqual(o[14], o[13])
+        self.assertEqual(o[15], 'drv1 6 2 0 2')
+        self.assertEqual(o[16], o[15])
 
 
 if __name__ == '__main__':

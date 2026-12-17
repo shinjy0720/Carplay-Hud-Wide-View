@@ -243,6 +243,8 @@ HUD = [
      "      g_wvVehSrc = src;\n"
      "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0xCD0)  // Wide View beta.24: the revs (EngineSpeed2)\n"
      "      wvEngineSpeedSeen(p + 32, an);\n"
+     "    if (fb == 0x05 && inst == 0 && op == 0xC && fkt == 0x228)  // Wide View beta.35: the gear\n"
+     "      wvGearSeen(p + 32, an);\n"
      "    if (fb == 0x05)\n"
      "      wvDriveTick();\n"
      "    if (fb == 0xe0 && inst == 0 && fkt == 0x702 && op == 0xC && src != g_self)  // Wide View beta.32: the cluster selection\n"
