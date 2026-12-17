@@ -77,4 +77,26 @@ L=$(ls -t "$T/mnt/umass0/mini_hud_logs"/carplay-hud-*.log.txt | head -1)
 grep -q "clusterhud 서비스 로그" "$L" && grep -q "chs: service up" "$L" && grep -q "clusterhud 서비스: 살아 있는지" "$L" || fail "service log content"
 mv "$T/mnt/umass0" "$T/mnt/x"
 r=$(runl); case "$r" in "fail no USB stick"*) ;; *) fail "logs no stick: $r" ;; esac
+# 0.2.0-beta.48: uninstall (the menu's "플러그인 삭제"): the menu's copy of carplay-advanced.sh, then the app reset
+runu() {
+  rm -f "$T/res" "$T/restarted"
+  USB_RES=$T/res USB_LOG=$T/log USB_ULOG=$T/ulog USB_LOCK=$T/lock USB_SW=$T/sw USB_MNT=$T/mnt USB_SH=/bin/sh USB_CPA=$T/cpa.sh \
+    USB_IL=$T/il USB_RESTART="touch $T/restarted" $K "$HERE/usb20.sh" uninstall test || true
+  cat "$T/res"
+}
+rm -f "$T/cpa.sh"
+r=$(runu); case "$r" in "fail the remover"*) ;; *) fail "uninstall without the remover: $r" ;; esac
+printf '#!/bin/sh\necho "args: $*"\necho "SUCCESS: uninstall completed. Previous files: x"\n' > "$T/cpa.sh"
+r=$(runu); case "$r" in "ok removed: the head unit restarts now") ;; *) fail "uninstall: $r" ;; esac
+grep -q "args: uninstall --yes" "$T/ulog" || fail "remover args"
+[ -f "$T/restarted" ] || fail "no restart after the uninstall"
+[ ! -f "$T/cpa.sh" ] || fail "remover left in /dev/shmem"
+printf '#!/bin/sh\necho "Already uninstalled. No changes."\nexit 0\n' > "$T/cpa.sh"
+r=$(runu); case "$r" in "fail not removed (exit 0)"*) ;; *) fail "uninstall without SUCCESS: $r" ;; esac
+[ ! -f "$T/restarted" ] || fail "restarted after a failed uninstall"
+printf '#!/bin/sh\necho "SUCCESS: uninstall completed."\n' > "$T/cpa.sh"
+mkdir -p "$T/il"; sleep 300 & echo $! > "$T/il/pid"
+r=$(runu); case "$r" in "fail another install"*) ;; *) fail "uninstall during an install: $r" ;; esac
+kill $(cat "$T/il/pid") 2>/dev/null || :
+rm -rf "$T/il"
 echo "usb20.sh: ALL OK"

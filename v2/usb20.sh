@@ -4,6 +4,8 @@
 # (PirouetteFlip/bmw-evo-id6-carplay-advanced-6wb 의 plugin/usb.sh 를 MINI 설치 방식에 맞게 줄임. PolyForm Noncommercial 1.0.0)
 #
 #   usb.sh update [who]
+#   usb.sh uninstall [who] (0.2.0-beta.48 메뉴 "플러그인 삭제"): 메뉴가 같이 써 둔 이 릴리스의 carplay-advanced.sh(/dev/shmem/carplaymenu-cpa.sh)로
+#                          앱의 되돌리기와 같은 uninstall --yes(백업해 둔 파일을 모두 되돌림), 성공하면 헤드유닛 재시작(앱 리셋)
 #   usb.sh logs [who]     (v1.6.47 "로그 USB에 옮기기": HUD 그리기 로그 + 카플레이 데이터 로그를 앱 '로그 가져오기'와 같은 모양으로
 #                          USB 맨 위 mini_hud_logs/carplay-hud-<시각>.log.txt 에. 메뉴 'HUD 디버그 로그'를 켜고 달린 뒤 누름)
 #
@@ -39,7 +41,9 @@ SH=${USB_SH:-/bin/sh}
 # 2.0 의 파일 집합(carplay-advanced.sh FILES, 앱 InstallEngine.FILES_20 과 같음): 1.6 의 payload 는 받지 않음(설치 스크립트가 다름)
 FILES_HUD="CarPlayMenu.manifest CarPlayMenu.xml CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip libCarPlayMenu.so librghook.so librghook-kombi.so librghook-chs.so libcppinch.so libcppip.so libcpreboot.so libcpprobe.so boot.sh restart.sh wifi_ssh.sh libclusterhud-svc.so clusterhud.version"
 MOSTLOG=${USB_MOSTLOG:-/dev/shmem/carplaymenu-most.log}
-CHSLOG=${USB_CHSLOG:-/dev/shmem/clusterhud.log}  # beta.42: the clusterhud service's own log (as the app's '로그 받기')
+CHSLOG=${USB_CHSLOG:-/dev/shmem/clusterhud.log}
+CPA=${USB_CPA:-/dev/shmem/carplaymenu-cpa.sh}   # beta.48: the menu's copy of the release's carplay-advanced.sh (uninstall)
+RESTART_CMD=${USB_RESTART:-}                    # PC 시험용: 재시작 대신 실행할 명령  # beta.42: the clusterhud service's own log (as the app's '로그 받기')
 # 앱(InstallEngine.FLAG_SWITCHES)과 같은 목록: "파일이 있으면 켬" 스위치는 기본값 0 이면 파일을 지운다
 FLAGS=" hud_canvas hud_zoned hud_lanes_yield hud_lanes_free hud_lanes_large hud_lane_pref_off hud_oem_dist_off hud_glyph_lite hud_eta_off hud_next hud_street_ruler hud_comma hud_convex hud_blink hud_adas hud_adas_cam_follow hud_adas_over_fill hud_font_stroke hud_lanes_strip hud_bar hud_adas_oem hud_strip_info_off hud_strip_info hud_gps_log hud_calib "
 
@@ -122,6 +126,57 @@ install_db() {  # $1 = cameras.bin: 1 KB 넘는 것만(릴리즈에 든 작은 �
   return 2
 }
 
+installer_free() {  # 설치 스크립트의 잠금이 죽은 실행의 것이면 지움(앱 설치와 같은 폴더); 살아 있으면 실패
+  IL=${USB_IL:-/var/opt/carplay-advanced.lock}
+  if [ -d $IL ]; then
+    ip=$(cat $IL/pid 2>/dev/null)
+    if [ -n "$ip" ] && kill -0 "$ip" 2>/dev/null; then result "fail another install ($ip) is going on"; return 1; fi
+    rm -rf $IL && log "the installer's stale lock removed (pid ${ip:-none})"
+  fi
+  return 0
+}
+
+restart_unit() {  # restart.sh 와 같은 앱 리셋(OnOffDSICommander appreset): 하드 리부트는 안 함
+  sleep 3                                          # the menu shows the result first
+  sync 2>/dev/null
+  if [ -n "$RESTART_CMD" ]; then $RESTART_CMD; return 0; fi
+  for c in "on -f hu-jacinto /opt/car/bin/OnOffDSICommander" /opt/car/bin/OnOffDSICommander /opt/core/bin/OnOffDSICommander \
+           "on -f hu-omap /opt/core/bin/OnOffDSICommander"; do
+    set -- $c
+    eval "b=\${$#}"
+    case "$1" in
+      on) command -v on >/dev/null 2>&1 || continue ;;
+      *) [ -x "$b" ] || continue ;;
+    esac
+    log "uninstall: app reset: $c appreset"
+    if $c appreset > /dev/null 2>&1; then log "uninstall: app reset sent"; return 0; fi
+  done
+  log "uninstall: no app reset here: switch the ignition off and on"
+  return 1
+}
+
+# 0.2.0-beta.48: 메뉴 "플러그인 삭제" (앱의 '제거'와 같음: carplay-advanced.sh uninstall --yes, 그다음 앱 리셋)
+uninstall() {
+  [ -s "$CPA" ] || { result "fail the remover ($CPA) is missing: press the row twice again"; return 1; }
+  installer_free || return 1
+  echo "=== $(date 2>/dev/null) uninstall ($WHO)" > $ULOG
+  ( unset LD_PRELOAD; $SH "$CPA" uninstall --yes ) >> $ULOG 2>&1
+  rc=$?
+  rm -f "$CPA"
+  ok=
+  [ $rc -eq 0 ] && grep -q '^SUCCESS: uninstall completed' $ULOG && ok=1
+  cat $LOG >> $ULOG 2>/dev/null
+  ts=$(stamp)
+  for u in $(usb_dirs); do cp $ULOG "$u/mini_hud_uninstall_$ts.log" 2>/dev/null && break; done
+  if [ -z "$ok" ]; then
+    result "fail not removed (exit $rc): nothing restarted (see /dev/shmem/carplaymenu-update.log)"
+    return 1
+  fi
+  result "ok removed: the head unit restarts now"
+  restart_unit
+  return 0
+}
+
 update() {
   best= bestk=-1 bestv= db=
   for u in $(usb_dirs); do
@@ -150,13 +205,7 @@ update() {
   fi
   u=${best%/carplay}  # the stick's top folder for the log copy
   for t in $(usb_dirs); do case "$best" in "$t"/*) u=$t ;; esac; done
-  # 설치 스크립트의 잠금이 죽은 실행의 것이면 지움(앱 설치와 같은 폴더)
-  IL=/var/opt/carplay-advanced.lock
-  if [ -d $IL ]; then
-    ip=$(cat $IL/pid 2>/dev/null)
-    if [ -n "$ip" ] && kill -0 "$ip" 2>/dev/null; then result "fail another install ($ip) is going on"; return 1; fi
-    rm -rf $IL && log "update: the installer's stale lock removed (pid ${ip:-none})"
-  fi
+  installer_free || return 1
   rm -rf "$STAGE"
   mkdir -p "$STAGE/CarPlayMenu" || { result "fail cannot make $STAGE"; return 1; }
   cp "$best/carplay-advanced.sh" "$STAGE/carplay-advanced.sh" || { result "fail cannot copy carplay-advanced.sh"; return 1; }
@@ -262,5 +311,6 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
 case "$ACT" in
   update) update ;;
   logs) logs ;;
+  uninstall) uninstall ;;
   *) result "fail unknown action '$ACT'" ;;
 esac

@@ -161,8 +161,12 @@ bool onWvMid(void *, const bmw::Parcel &) {
 // written to /dev/shmem/carplaymenu-usb.sh, a request (/dev/shmem/carplaymenu-usbreq "USB2 <act>") for Wide View in mm-ipod (root,
 // v2/rgwide.cpp usbWatch) to start it; nobody takes it in 3 s (no CarPlay connection): started here. Result "ok ...": ticked 5 s.
 #include "hudusb20.h"
+// 0.2.0-beta.48: "플러그인 삭제": the release's own carplay-advanced.sh (hudcpa20.h, v2/patch20.py) written to /dev/shmem next to
+// usb20.sh, whose "uninstall" runs it (as the app's uninstall: every backed-up file back), then the app reset
+#include "hudcpa20.h"
 namespace usbup {
-const unsigned kAct = @UA@u, kModel = @UM@u, kActLogs = @LA@u, kModelLogs = @LM@u;
+const unsigned kAct = @UA@u, kModel = @UM@u, kActLogs = @LA@u, kModelLogs = @LM@u, kActRm = @RA@u, kModelRm = @RM@u;
+const char *const kCpa = "/dev/shmem/carplaymenu-cpa.sh";
 const char *volatile g_act = "update";
 volatile unsigned g_model = kModel;
 const char *const kScript = "/dev/shmem/carplaymenu-usb.sh";
@@ -184,15 +188,21 @@ int result(char *line, unsigned cap) {  // 0 none yet, 1 running, 2 ok, 3 fail
       line[i] = 0;
   return line[0] == 'r' ? 1 : line[0] == 'o' ? 2 : line[0] == 'f' ? 3 : 0;
 }
-bool writeScript() {
-  int fd = open(kScript, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+bool writeFile(const char *path, const char *text, long n) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
   if (fd < 0)
     return false;
-  long n = (long)sizeof kUsbSh - 1;
-  bool ok = write(fd, kUsbSh, (unsigned long)n) == n;
+  bool ok = write(fd, text, (unsigned long)n) == n;
   close(fd);
-  chmod(kScript, 0755);
+  chmod(path, 0755);
   return ok;
+}
+bool writeScript() {
+  if (!writeFile(kScript, kUsbSh, (long)sizeof kUsbSh - 1))
+    return false;
+  if (g_act[0] != 'u' || g_act[1] != 'n')  // "uninstall" only: the remover next to it
+    return true;
+  return sizeof kCpaSh > 1 && writeFile(kCpa, kCpaSh, (long)sizeof kCpaSh - 1);
 }
 void *thread(void *) {
   unsigned run = __atomic_add_fetch(&g_runs, 1, __ATOMIC_ACQ_REL);
@@ -258,7 +268,8 @@ bool start(const char *act, unsigned model) {
   }
   g_act = act;
   g_model = model;
-  logLine(act[0] == 'l' ? "CarPlayMenu: USB logs: pressed" : "CarPlayMenu: USB update: pressed");
+  logLine(act[0] == 'l' ? "CarPlayMenu: USB logs: pressed" : act[0] == 'u' && act[1] == 'n' ? "CarPlayMenu: remove the plugin: confirmed"
+                                                                                 : "CarPlayMenu: USB update: pressed");
   int t;
   if (pthread_create(&t, 0, thread, 0) != 0) {
     g_busy = 0;
@@ -268,6 +279,35 @@ bool start(const char *act, unsigned model) {
 }
 bool onUpdate(void *, const bmw::Parcel &) { return start("update", kModel); }
 bool onLogs(void *, const bmw::Parcel &) { return start("logs", kModelLogs); }
+// beta.48: "플러그인 삭제": the first press ticks the row (armed) for 10 s, a second press within them removes the plugin
+volatile int g_armed;
+volatile unsigned g_armSeq;
+void *disarm(void *p) {
+  unsigned seq = (unsigned)(unsigned long)p;
+  usleep(10000000);
+  if (g_armed && g_armSeq == seq) {
+    g_armed = 0;
+    if (g_app)
+      g_app->updateModel(kModelRm, false);
+    logLine("CarPlayMenu: remove the plugin: not pressed again in 10 s, nothing done");
+  }
+  return 0;
+}
+bool onRemove(void *, const bmw::Parcel &) {
+  if (!g_armed) {
+    g_armed = 1;
+    unsigned seq = __atomic_add_fetch(&g_armSeq, 1, __ATOMIC_ACQ_REL);
+    if (g_app)
+      g_app->updateModel(kModelRm, true);
+    logLine("CarPlayMenu: remove the plugin: pressed once, press again within 10 s to remove it");
+    int t;
+    if (pthread_create(&t, 0, disarm, (void *)(unsigned long)seq) != 0)
+      g_armed = 0;
+    return true;
+  }
+  g_armed = 0;
+  return start("uninstall", kModelRm);
+}
 }  // namespace usbup
 // 0.2.0-beta.19: the paints (radios of each model's list): a pick writes wideview_car (the model) and wideview_color_<model> (the
 // paint's number; the line art: no file), and ticks the model's radio in "Middle without a route"
@@ -346,6 +386,8 @@ void wvRegister(bmw::PluginApp *self) {
     self->addHandler(usbup::kAct, u);
     u.stub = usbup::onLogs;
     self->addHandler(usbup::kActLogs, u);
+    u.stub = usbup::onRemove;  // beta.48
+    self->addHandler(usbup::kActRm, u);
   }
   typedef bool (*Stub)(void *, const bmw::Parcel &);
   static const Stub rows[] = { @ROWSTUBS@ }, mids[] = { @MIDSTUBS@ }, picks[] = { @PICKSTUBS@ };
@@ -362,6 +404,7 @@ void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
   wvColTicks(self);  // beta.19
   self->updateModel(usbup::kModelLogs, false);
+  self->updateModel(usbup::kModelRm, false);  // beta.48
   for (int k = 0; k < kWvRowN; k++)
     self->updateModel(kWvRows[k].model, wvRowOn(k));
   int lv = wvMidLevel();

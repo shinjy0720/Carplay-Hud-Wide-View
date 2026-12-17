@@ -101,6 +101,8 @@ TXT_SUB_HELP = 330
 USB_ROWS = [  # (action, component, bool model, text model, text, English, Korean)
     (990, 996, 992, 994, 360, 'Update from USB', 'USB에서 업데이트'),
     (991, 997, 993, 995, 361, 'Copy logs to USB', '로그 USB에 옮기기'),
+    # 0.2.0-beta.48 (the user 12/17): take the plugin out from the car's menu (as the app's uninstall), pressed twice within 10 s
+    (1600, 1601, 1602, 1603, 362, 'Remove the plugin (press twice in 10 s)', '플러그인 삭제 (10초 안에 두 번 누르기)'),
 ]
 
 
@@ -338,6 +340,7 @@ def cpm(s):
     code = code.replace('@STUBS@', ', '.join('onWvCol<%d>' % i for i in range(len(cr))))
     code = code.replace('@UA@', '%d' % USB_ROWS[0][0]).replace('@UM@', '%d' % USB_ROWS[0][2])
     code = code.replace('@LA@', '%d' % USB_ROWS[1][0]).replace('@LM@', '%d' % USB_ROWS[1][2])
+    code = code.replace('@RA@', '%d' % USB_ROWS[2][0]).replace('@RM@', '%d' % USB_ROWS[2][2])
     code = code.replace('@ROWSTUBS@', ', '.join('onWvRow<%d>' % k for k in range(len(ROWS))))
     code = code.replace('@MIDSTUBS@', ', '.join('onWvMid<%d>' % k for k in range(len(MIDS))))
     code = code.replace('@PICKSTUBS@', ', '.join('onWvPick<%d>' % k for k in range(len(picks))))
