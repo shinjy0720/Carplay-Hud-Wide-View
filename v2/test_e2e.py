@@ -69,7 +69,7 @@ class WideView(T.EndToEnd):
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
             'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp',
-            'test_shift_light_threshold_from_the_menu')
+            'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend')
 
     def setUp(self):
         super().setUp()
@@ -343,6 +343,46 @@ class WideView(T.EndToEnd):
         lat[0] = 3757150  # closer again: 300 m
         r = self.wait_rglog(lambda r: re.search(r'camera up: 3\d\d m, limit 60', r), timeout=8)
         self.assertNotIn('not shown: passed', r)
+
+    def test_camera_kept_on_a_bend(self):
+        # beta.45 (the user 12/17: the camera warning went before the camera, the turn's distance back up beside the arrow): on a bend
+        # the camera ahead sits off the straight line (here 130 m to the side at 360 m): the tight side filter for new cameras dropped
+        # it. A camera already up stays while it is still ahead (not passed, not moving away)
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        import build_camera_db as B
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
+        import threading
+        import time
+        pos = [(3757000, 12697800)]
+        stop = [False]
+
+        def feed():
+            seq = 1
+            while not stop[0]:
+                (shm / 'carplaymenu-gps').write_text('gps1 %u %u %u 0 50 4 1\n' % (seq, pos[0][0], pos[0][1]))
+                seq += 1
+                time.sleep(0.3)
+        threading.Thread(target=feed, daemon=True).start()
+        self.addCleanup(lambda: stop.__setitem__(0, True))
+        self.addCleanup(lambda: (shm / 'carplaymenu-gps').unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: re.search(r'camera up: [45]\d\d m, limit 60', r), timeout=14)
+        pos[0] = (3757130, 12697650)  # on the bend: 320 m ahead, 130 m to the side
+        time.sleep(3)
+        self.assertNotIn('camera gone', self.rglog())
+        pos[0] = (3757350, 12697800)  # back on its line, 100 m before it
+        time.sleep(1.5)
+        self.assertNotIn('camera gone', self.rglog())
+        pos[0] = (3757520, 12697800)  # past it: behind, gone
+        self.wait_rglog(lambda r: 'camera gone' in r, timeout=6)
 
     def test_crash_loop_turns_wide_view_off(self):
         # four Wide View starts in a row, each within 90 s, none a minute long: this start stays off (the plain 2.0 drawing)
