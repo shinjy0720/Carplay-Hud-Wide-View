@@ -69,7 +69,7 @@ class WideView(T.EndToEnd):
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
             'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp',
-            'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend')
+            'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend', 'test_navigation_restarting_gets_the_hud')
 
     def setUp(self):
         super().setUp()
@@ -385,6 +385,37 @@ class WideView(T.EndToEnd):
         self.assertNotIn('camera gone', self.rglog())
         pos[0] = (3757520, 12697800)  # past it: behind, gone
         self.wait_rglog(lambda r: 'camera gone' in r, timeout=6)
+
+    def test_navigation_restarting_gets_the_hud(self):
+        # beta.46 (12/17, a tester's MINI: the BMW navigation went back to "starting" a while after each start with the engine running):
+        # the BMW navigation setting its HUD up again and again (the HMI's hudsetup count) is a restarting navigation: the third claim-again
+        # within 3 min leaves the HUD to it (released) for 5 min. A claim-again soon after the last waits 30 s, not 4 s
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        import time
+        f = shm / 'carplaymenu-hudsetup'
+        f.write_text('hs1 1\n')
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: 'HUD MAP claimed: 0' in r, timeout=12)
+        time.sleep(1.2)
+        f.write_text('hs1 2\n')  # the first set-up: claimed again after 4 s
+        self.wait_rglog(lambda r: r.count('the HUD claimed again') == 1, timeout=9)
+        f.write_text('hs1 3\n')  # the second, soon after: 30 s
+        time.sleep(10)
+        self.assertEqual(self.rglog().count('the HUD claimed again'), 1)
+        self.wait_rglog(lambda r: r.count('the HUD claimed again') == 2, timeout=26)
+        f.write_text('hs1 4\n')  # the third within 3 min: left to the navigation
+        self.wait_rglog(lambda r: 'the HUD left to it for 5 min' in r, timeout=36)
+        n = self.rglog().count('HUD MAP claimed')
+        time.sleep(4)
+        self.assertEqual(self.rglog().count('HUD MAP claimed'), n)  # nothing claimed while it yields
 
     def test_crash_loop_turns_wide_view_off(self):
         # four Wide View starts in a row, each within 90 s, none a minute long: this start stays off (the plain 2.0 drawing)

@@ -802,6 +802,41 @@ extern "C" int rgw_reopen(struct chs **c, unsigned now) {
 // in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>"): that leaves our instance empty and frame 3 hidden, and the service does not know.
 // Claimed again 4 s after the last of a burst. The factory speed-camera warning (12/16) is such a burst too: a new instance every
 // 50 m; 4 s waits until it is over, a shorter wait would take turns with it (blinking).
+// beta.46 (12/17, a tester's MINI: the BMW navigation went back to "starting" a while after every start with the engine running, never
+// with the ignition alone, i.e. only with the HUD on; no log to be had): the BMW navigation is given room. A navigation that restarts sets
+// its HUD up again each time, so a run of set-ups close together is the sign: from the third claim-again within 3 min Wide View leaves the
+// HUD to it (released, nothing claimed) for 5 min, and after that a second time until the ignition changes. A claim-again within 2 min of
+// the last one waits 30 s instead of 4 s. And none in the first 30 s after mm-ipod started or the ignition changed (wvGraceUntil).
+u32 g_navYieldUntil, g_navYields, g_reclaimAt[3], g_lastReclaim, g_graceUntil;
+u32 graceMs() {  // switch hud_grace: tens of seconds (0..9), 3 = 30 s; the tests ($RGHOOK_CFG) 0 unless they set it
+  return 10000u * cfgDigit("hud_grace", 0, 9, getenv("RGHOOK_CFG") ? 0 : 3);
+}
+bool g_navYieldIgn;
+void navYieldRelease(struct chs *c, const char *why) {
+  if (g_h.claimed) {
+    rgw_remove(c);
+    chs_release(c, g_disp, CHS_AREA_MAP);
+  }
+  g_h.claimed = g_h.owns = false;
+  g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
+  say(why);
+}
+bool navYielding(struct chs *c, u32 now) {
+  if (g_navYieldIgn)
+    return true;
+  if (g_navYieldUntil && (int)(g_navYieldUntil - now) > 0)
+    return true;
+  if (g_navYieldUntil) {
+    g_navYieldUntil = 0;
+    say("wide view: 5 min given to the BMW navigation are over: the HUD claimed again");
+  }
+  if (g_graceUntil && (int)(g_graceUntil - now) > 0) {
+    if (g_h.claimed)
+      navYieldRelease(c, "wide view: started or the ignition changed: the HUD left to the BMW navigation for a while (hud_grace)");
+    return true;
+  }
+  return false;
+}
 void setupReclaim(struct chs *c, u32 now) {
   static u32 readMs, seen, pendMs;
   static bool init;
@@ -819,11 +854,26 @@ void setupReclaim(struct chs *c, u32 now) {
     else if (seq != seen)
       seen = seq, pendMs = now ? now : 1;
   }
-  if (!pendMs || now - pendMs < 4000u)
+  u32 wait = g_lastReclaim && now - g_lastReclaim < 120000u ? 30000u : 4000u;  // beta.46: again soon after the last: 30 s
+  if (!pendMs || now - pendMs < wait)
     return;
   pendMs = 0;
   if (!g_h.claimed)
     return;
+  g_lastReclaim = now ? now : 1;
+  g_reclaimAt[0] = g_reclaimAt[1], g_reclaimAt[1] = g_reclaimAt[2], g_reclaimAt[2] = g_lastReclaim;
+  if (g_reclaimAt[0] && now - g_reclaimAt[0] < 180000u) {  // the third within 3 min: the BMW navigation restarting
+    g_reclaimAt[0] = g_reclaimAt[1] = g_reclaimAt[2] = 0;
+    if (++g_navYields >= 2) {
+      g_navYieldIgn = true;
+      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min again: the HUD left to it until the ignition "
+                         "changes");
+    } else {
+      g_navYieldUntil = (now + 300000u) | 1u;
+      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min (restarting?): the HUD left to it for 5 min");
+    }
+    return;
+  }
   chs_release(c, g_disp, CHS_AREA_MAP);
   g_h.claimed = g_h.owns = false;
   g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
@@ -886,12 +936,17 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_t0 = now ? now : 1;
   crashCheck(now);
   crashStable(now, g_t0);
+  if (!g_graceUntil)  // beta.46: the first 30 s after mm-ipod started: nothing claimed (the BMW navigation sets the HUD up first)
+    g_graceUntil = (now + graceMs()) | 1u;
   {  // the engine started again (the HMI counts e0 543 "on" after "off"): the driving time from 0:00
     static u32 ign = 0xffffffffu;
     const HmiGps &hg = hmiGps();
     if (hg.seq && hg.ign != ign) {
-      if (ign != 0xffffffffu)
+      if (ign != 0xffffffffu) {
         g_t0 = now ? now : 1;
+        g_graceUntil = (now + graceMs()) | 1u;  // beta.46: the HUD comes on with the engine: 30 s for the BMW navigation first
+        g_navYieldIgn = false, g_navYields = 0, g_navYieldUntil = 0;
+      }
       ign = hg.ign;
     }
   }
@@ -947,6 +1002,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     return;
   }
   if (g_h.gave_up)
+    return;
+  if (navYielding(c, now))  // beta.46
     return;
   setupReclaim(c, now);
   if (!g_h.claimed) {
