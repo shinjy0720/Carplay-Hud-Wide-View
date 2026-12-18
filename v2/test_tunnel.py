@@ -24,12 +24,6 @@ static const char *g_testFlag;
 static int g_testSets, g_testBadSets;
 static bool flagOn() { return access(g_testFlag, 0) == 0; }
 static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
-#ifndef NO_MAP
-  if (fb == 0x01 && fkt == 0x000 && dst == 0x1002) {
-    u8 l[8] = { 0x01, 0x00, 0x05, 0x00, 0x06, 0xf0, 0xc0, 0x01 };
-    wvDiagMost(0x1002, 0x01, 0, 0x000, 0xC, l, 8);
-  }
-#endif
   if (fb == 0x05 && fkt == 0x229 && dst == TUN_NODE) {
     u8 v[2] = { 0x01, (u8)(flagOn() ? 0x22 : 0x11) };
     wvDiagMost(TUN_NODE, 0x05, 0, 0x229, 0xC, v, 2);
@@ -78,6 +72,11 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
     report(ecu, a, 4);
     return true;
   }
+  if (ecu == 0x40 && hi == 0xd0 && lo == 0x74 && access(FLAG2 "l", 0) == 0) {  // beta.67: that car has none (7f 22 22)
+    u8 no[3] = { 0x7f, 0x22, 0x22 };
+    report(ecu, no, 3);
+    return true;
+  }
   if (ecu == 0x40 && hi == 0xd0 && lo == 0x74) {  // beta.63: the steering wheel heating
     bool on = access(FLAG2 "h", 0) == 0;
     u8 a[8] = { 0x62, 0xd0, 0x74, (u8)on, (u8)on, 0xff, 0xff, 0x01 };
@@ -93,6 +92,9 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
 MAIN = r'''
 int main() {
   g_wvGateway = "127.0.0.1";
+#ifndef NO_MAP  // beta.67: the registry (the HMI's, hud.h) names 1002's FBlocks (the 01/00 000 sweep is gone)
+  wvRegSeen(0x1002, 0x0500), wvRegSeen(0x1002, 0x06F0), wvRegSeen(0x1002, 0xC001);
+#endif
 #ifdef VEH_SRC
   g_wvVehSrc = VEH_SRC;
 #endif
@@ -195,6 +197,7 @@ int main() {
   if (!waitSm(0)) return 7;                                       // out of the gate
   f = fopen(FLAG, "w"); fclose(f);
   if (!waitSm(1)) return 8;                                       // in again: S (the M forgotten)
+  usleep(4500000);                                                // beta.67: the wheel heating asked three times (every 2 s)
   return g_testBadSets ? 2 : 0;
 }
 '''
@@ -216,8 +219,9 @@ class Tunnel(unittest.TestCase):
         subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stdout[-2000:] + p.stderr[-2000:])
-        self.assertIn('S/M: EGS 401d refused (31): from the lever', p.stdout + p.stderr)
+        self.assertIn('S/M: EGS 401d refused (31) three times: from the lever', p.stdout + p.stderr)
         self.assertIn('S/M: GWS d5ad 07', p.stdout + p.stderr)
+        self.assertIn('BDC d074 refused (22) three times: not asked again', p.stdout + p.stderr)  # beta.67
 
     def test_gear_s_and_m(self):
         d = tempfile.mkdtemp(prefix='wv-sm-')
@@ -233,7 +237,7 @@ class Tunnel(unittest.TestCase):
         subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stdout[-2000:] + p.stderr[-2000:])
-        self.assertIn('S/M: asked of EGS through the MOST tunnel (06.f0 at 1002)', p.stdout + p.stderr)
+        self.assertIn('S/M: asked through the MOST tunnel (06.f0 at 1002)', p.stdout + p.stderr)
         diag = os.path.join(d, 'diag.log')
         self.assertFalse(os.path.exists(diag) and 'tx 0650' in open(diag).read())  # quiet: not in the probe's record
 
@@ -259,7 +263,7 @@ class Tunnel(unittest.TestCase):
     def test_found_by_asking_the_tunnel(self):
         # beta.61 (the car 12/18): no node answers the map; the vehicle data's node (5000) has the tunnel
         log = self.run_probe(['-DNO_MAP', '-DTUN_NODE=0x5000', '-DVEH_SRC=0x5000'])
-        self.assertIn('the MOST map: 0 nodes answered', log)
+        self.assertIn('the registry: 0 entries; 06.f0 (the diagnosis tunnel) not listed', log)
         self.assertIn('diag probe: tunnel on node 5000? yes (the VIN)', log)
         self.assertIn('the MOST tunnel is at node 5000', log)
         self.assertIn('tunnel heard 5000 op c', log)
@@ -268,8 +272,8 @@ class Tunnel(unittest.TestCase):
 
     def test_probe_through_the_tunnel(self):
         log = self.run_probe([])
-        self.assertIn('map 1002: 01.00 05.00 06.f0 c0.01', log)
-        self.assertIn('the diagnosis tunnel 06.f0 at 1002', log)
+        self.assertIn('registry 1002: 05.00 06.f0 c0.01', log)
+        self.assertIn('06.f0 (the diagnosis tunnel) at 1002; vehicle data 05.00 at 1002; c0 at 1002', log)
         self.assertIn('through the MOST tunnel (06.f0 at node 1002)', log)
         self.assertIn('ecu 40 f190: 57 4d 57 58 52', log)                 # the VIN's first bytes through the tunnel
         self.assertIn('ecu 5e d5ad: 01  | GWS lever position', log)       # after 'still working'
