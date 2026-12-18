@@ -540,9 +540,35 @@ void start(bmw::PluginApp *self) {
     logLine("CarPlayMenu: HUD: cds: thread failed (the probe's record gets the changes only)");
 }
 }  // namespace wvcds
+// beta.64 (the user 12/18: the menu in 경로 안내중 / 안심 주행중, each 상단 / 하단): the no-route rows got their own files; once (the mark
+// menu_v3), a row switched off before stays off in both: hud_adas_off / hud_gear_off / hud_song_off / hud_climate_off / hud_tacho_off
+// also off without a route, hud_offnavi_off the drive time too (it was "street and drive time"), hud_eta_off the next turn too
+void wvMigrate() {
+  char p[160], q[160];
+  snprintf(p, sizeof p, "%s/menu_v3", kCfgDir);
+  if (flagGet(p))
+    return;
+  static const char *const pairs[][2] = { { "hud_adas_off", "free_adas_off" }, { "hud_gear_off", "free_gear_off" },
+                                          { "hud_song_off", "free_song_off" }, { "hud_climate_off", "free_climate_off" },
+                                          { "hud_tacho_off", "free_tacho_off" }, { "hud_offnavi_off", "free_drive_off" },
+                                          { "hud_eta_off", "hud_next_off" } };
+  for (unsigned i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+    snprintf(p, sizeof p, "%s/%s", kCfgDir, pairs[i][0]);
+    snprintf(q, sizeof q, "%s/%s", kCfgDir, pairs[i][1]);
+    if (flagGet(p) && !flagGet(q)) {
+      flagSet(q, true);
+      char b[120];
+      snprintf(b, sizeof b, "CarPlayMenu: Wide View: menu v3: %s off as %s was", pairs[i][1], pairs[i][0]);
+      logLine(b);
+    }
+  }
+  snprintf(p, sizeof p, "%s/menu_v3", kCfgDir);
+  flagSet(p, true);
+}
 void wvRegister(bmw::PluginApp *self) {
   wvcds::start(self);  // beta.54
   wvKombiSync();  // before CarPlay starts the clusterhud service (it reads kombi_nav when it starts)
+  wvMigrate();  // beta.64
   {  // beta.19: the paints
     typedef bool (*Stub)(void *, const bmw::Parcel &);
     static const Stub cols[] = { @STUBS@ };

@@ -407,7 +407,8 @@ void gpsSection(AdasView &v, const u32 *gp, int ng) {
   v.secRemain = adasRoundDist(g_gsRemain);
 }
 bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasView 가 저장해 둠)
-  if (has("hud_adas_off")) return false;  // Wide View 0.2: on unless the menu switched it off (0.1: the file hud_adas)
+  if (has("hud_adas_off") && has("free_adas_off")) return false;  // Wide View 0.2: on unless the menu switched it off (beta.64: both,
+  // with and without a route; rgwide.cpp leaves out the one switched off)
   {  // MINI: 재생 시험(hud_adas_test) 켜고 끌 때 DB 다시 읽기 + 구간 상태 초기화
     bool t = has("hud_adas_test");
     if (t != g_adasTestDb) {
