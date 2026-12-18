@@ -56,13 +56,19 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
   if (ecu == 0x5e && hi == 0xd5 && lo == 0xad) {
     u8 busy[5] = { 0xf0, 0x63, 0x7f, 0x31, 0x78 };
     wvDiagMost(TUN_NODE, 0x06, 0xf0, 0x050, 0xC, busy, 5);  // the tunnel still working
-    u8 a[4] = { 0x62, 0xd5, 0xad, (u8)(flagOn() ? 2 : 1) };
+    bool tap = access(FLAG2 "l", 0) == 0 && access(FLAG2 "t", 0) == 0;  // beta.66: a tap of the lever (07 M+)
+    u8 a[4] = { 0x62, 0xd5, 0xad, (u8)(tap ? 7 : flagOn() ? 2 : 1) };
     report(ecu, a, 4);
     return true;
   }
   if (ecu == 0x40 && hi == 0xf1 && lo == 0x90) {
     u8 a[8] = { 0x62, 0xf1, 0x90, 'W', 'M', 'W', 'X', 'R' };
     report(ecu, a, 8);
+    return true;
+  }
+  if (ecu == 0x18 && hi == 0x40 && lo == 0x1d && access(FLAG2 "l", 0) == 0) {  // beta.66: an EGS without 401d
+    u8 no[3] = { 0x7f, 0x22, 0x31 };
+    report(ecu, no, 3);
     return true;
   }
   if (ecu == 0x18 && hi == 0x40 && (lo == 0x1d || lo == 0x25)) {  // beta.62: EGS, the S/M gate and S (02) / M (00)
@@ -157,7 +163,62 @@ int main() {
 '''
 
 
+MAIN_LV = r'''
+static int smNow() {
+  char b[80] = { 0 }; FILE *x = fopen(DRIVE, "r"); if (!x) return -1; size_t k = fread(b, 1, sizeof b - 1, x); fclose(x); b[k] = 0;
+  unsigned a, e, g, sm; int mo;
+  return sscanf(b, "drv1 %u %d %u %u %u", &a, &mo, &e, &g, &sm) == 5 ? (int)sm : -1;
+}
+static bool waitSm(int want) {
+  for (int i = 0; i < 60; i++) { if (smNow() == want) return true; usleep(100000); }
+  return false;
+}
+int main() {
+  g_testFlag = FLAG;
+  FILE *f = fopen(FLAG2 "l", "w"); fclose(f);                     // beta.66: an EGS without 401d
+  wvRegSeen(TUN_NODE, 0x06F0);
+  g_wvVehSrc = 0x5000;
+  g_wvGear = 5;
+  wvSmStart();
+  wvDriveWrite();
+  usleep(1500000);
+  if (smNow() != 0) return 3;                                     // D
+  f = fopen(FLAG, "w"); fclose(f);
+  if (!waitSm(1)) return 4;                                       // the lever in the S/M gate: S
+  f = fopen(FLAG2 "t", "w"); fclose(f);
+  usleep(400000);                                                 // a tap (0.4 s)
+  unlink(FLAG2 "t");
+  if (!waitSm(2)) return 5;                                       // M, and it stays
+  usleep(1500000);
+  if (smNow() != 2) return 6;
+  unlink(FLAG);
+  if (!waitSm(0)) return 7;                                       // out of the gate
+  f = fopen(FLAG, "w"); fclose(f);
+  if (!waitSm(1)) return 8;                                       // in again: S (the M forgotten)
+  return g_testBadSets ? 2 : 0;
+}
+'''
+
+
 class Tunnel(unittest.TestCase):
+    def test_gear_from_the_lever(self):  # beta.66: no 401d (the car without paddles 12/18)
+        d = tempfile.mkdtemp(prefix='wv-lv-')
+        code = P.HUD_RX
+        code = code[:code.index('// MOST capture (switch most_capture')]
+        for f in ('climate', 'drive', 'pos', 'gps'):
+            code = code.replace('"/dev/shmem/carplaymenu-%s"' % f, '"%s/%s"' % (d, f))
+        code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
+        code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/hud_gear_off"', '"%s/gear_off"' % d)
+        stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
+        main = MAIN_LV.replace('DRIVE', '"%s/drive"' % d).replace('FLAG2', '"%s/flag2"' % d).replace('FLAG', '"%s/flag"' % d)
+        main = main.replace('"%s/flag"2' % d, '"%s/flag2"' % d)
+        open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + main)
+        subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
+        p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout[-2000:] + p.stderr[-2000:])
+        self.assertIn('S/M: EGS 401d refused (31): from the lever', p.stdout + p.stderr)
+        self.assertIn('S/M: GWS d5ad 07', p.stdout + p.stderr)
+
     def test_gear_s_and_m(self):
         d = tempfile.mkdtemp(prefix='wv-sm-')
         code = P.HUD_RX
