@@ -49,7 +49,6 @@ button,select,input{font:inherit;color:var(--ink)}
 </style>
 <header class="top">
 <h1>Wide View HUD 시뮬레이터 <span style="color:var(--acc)">2.0</span></h1>
-<p>차의 mm-ipod 에서 도는 0.2 코드(<code>v2/rgwide.cpp</code> + <code>device/wideview.h</code>)를 WebAssembly로 그대로 빌드했습니다. 그림은 clusterhud 서비스에 넘기는 그 248×116 ARGB8888 한 장(HUD MAP = MINI 교차로 뷰 0x13)이고, 차 메뉴의 스위치 파일·HMI 위치 파일도 같은 이름으로 읽습니다. 카메라·구간단속 값만 GPS 계산 대신 아래에서 직접 넣습니다.</p>
 </header>
 <section class="glass">
 <div class="in">
@@ -101,14 +100,12 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="btns" id="presets"></div>
 <div class="row" style="margin-top:12px"><label for="spd">주행 속도</label><input id="spd" type="range" min="10" max="120" step="10" value="50"><output id="spdV"></output></div>
 <div class="btns" style="margin-top:8px"><button id="play" class="play">주행 재생</button></div>
-<p class="note">2.0 은 그림 칸이 하나라 턴 직전 깜빡임 대신 마지막 50 m 동안 화살표가 초록으로 고정됩니다. 그림은 바뀔 때만 서비스로 갑니다(서비스가 다 받으면 BITMAP_FREE 로 다음 그림).</p>
 </div>
 
 <div class="card">
 <h2>차 메뉴 · Wide View (HUD)</h2>
 <div id="menu" class="tree"></div>
 <div hidden id="parked"><div class="row"><label for="shift">변속 표시 회전수</label><select id="shift"><option value="0">끄기</option><option value="1">5000 rpm</option><option value="2">5500 rpm</option><option value="3" selected>6000 rpm</option><option value="4">6500 rpm</option></select><span></span></div><div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div><div class="row"><label for="paint">차 색상</label><select id="paint"></select><span></span></div></div>
-<p class="note">1.0.0 차 메뉴와 같은 순서·이름입니다(<code>v2/menu20.py</code> 에서 그대로 가져옴). 체크를 끄면 차에서처럼 그 이름의 스위치 파일(<code>…_off</code>)이 생깁니다. 'Wide View 화면'을 끄면 HUD 는 원래 2.0 그림으로 돌아갑니다. '계기판 제한속도 표시'는 계기판 쪽이라 이 그림에는 안 보입니다.</p>
 </div>
 
 <div class="card">
@@ -118,7 +115,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="dong">동</label><input id="dong" type="text" value="장항동"><span></span></div>
 <div class="row"><label for="curRoad">현재 도로</label><input id="curRoad" type="text" value="중앙로"><span></span></div>
 <div class="row"><label for="driveMin">주행시간</label><input id="driveMin" type="range" min="0" max="300" step="1" value="23"><output id="driveMinV"></output></div>
-<p class="note">동·도로는 HMI 가 MOST 에서 듣고 쓰는 <code>/dev/shmem/carplaymenu-pos</code> 와 같은 모양으로 넘깁니다. 주행시간은 차에서 시동 걸 때마다 0:00 부터.</p>
 </div>
 
 <div class="card">
@@ -131,14 +127,12 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="eta">도착시간 글자</label><input id="eta" type="text" value="" placeholder="(한국어 아이폰: 비어 있음)"><span></span></div>
 <div class="row"><label for="rem">남은거리</label><input id="rem" type="text" value="4.3"><select id="remUnit"><option value="0">km</option><option value="2">m</option><option value="1">mi</option></select></div>
 <datalist id="names"></datalist>
-<p class="note">한국어 아이폰은 도착시간을 글자로 보내지 않고(빈칸) 남은거리도 숫자만("4.3", 단위는 따로) 보냅니다. 그래서 도착시간은 '도착까지'(지금 시각 + 분)로 만든 도착 시각에서, 단위는 단위 칸에서 붙입니다(0.2.0-beta.14). '도착시간 글자'에 "오후 3:07"처럼 넣으면 그 글자를 씁니다.</p>
 </div>
 
 <div class="card">
 <h2>차로</h2>
 <div class="row"><label for="nl">차로 수</label><input id="nl" type="range" min="0" max="8" step="1" value="3"><output id="nlV"></output></div>
 <div class="lanes" id="lanes"></div>
-<p class="note">위 버튼: 방향(아이폰이 보내는 각도로 바꿔 넘김), 아래 버튼: 추천 여부(초록).</p>
 </div>
 
 <div class="card">
@@ -151,7 +145,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="secLim">구간 제한</label><input id="secLim" type="number" value="80" min="10" max="130" step="10"><span></span></div>
 <div class="row"><label for="secAvg">구간 평균</label><input id="secAvg" type="range" min="0" max="130" step="1" value="74"><output id="secAvgV"></output></div>
 <div class="row"><label for="secRem">남은 구간</label><input id="secRem" type="range" min="0" max="40000" step="100" value="3200"><output id="secRemV"></output></div>
-<p class="note">차에서는 순정 내비 GPS + cameras.bin 으로 계산한 값(50 m 단위)이 이 자리로 들어옵니다. 경로 없이 과속 중이고 카메라가 없으면 제한속도 표지만 그립니다.</p>
 </div>
 
 <div class="card">
@@ -159,7 +152,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="artist">가수</label><input id="artist" type="text" value="아이유"><span></span></div>
 <div class="row"><label for="title">제목</label><input id="title" type="text" value="Love wins all (feat. V)"><span></span></div>
 <div class="btns" style="margin-top:8px"><button id="songGo">곡 바뀜</button></div>
-<p class="note">곡이 바뀌면 5초 동안 다음 안내 줄 자리에 '가수 - 제목'. 앨범 커버는 2.0 판에서 아직 꺼 둠(♪).</p>
 </div>
 
 <div class="card">
@@ -167,8 +159,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="mode">주행 모드</label><select id="mode"><option value="0">Mid</option><option value="1">Sport</option><option value="2">Green</option></select><span></span></div>
 <div class="row"><label for="rpm">회전수 (0 = DME 응답 없음)</label><input id="rpm" type="range" min="0" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
 <div class="row"><label for="gear">기어</label><select id="gear"><option value="0">모름</option><option value="3">P</option><option value="2">R</option><option value="1">N</option><option value="5">D (1단)</option><option value="7">D 3단</option><option value="64">S (단수 모름)</option><option value="68">S 4단</option><option value="99">M 3단</option></select><span></span></div>
-<p class="note">Green 모드일 때는 구분선이 초록색이 됩니다. Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). '변속 표시 회전수'를 넘으면 켜진 칸이 0.5초마다 하얗게 깜빡입니다(메뉴 'Wide View (HUD)' > '변속 표시 회전수 (스포츠)', 기본 6000 rpm). 차에서는 HMI 가 MOST(05/00 c73)에서 주행 모드를 듣고, 회전수는 Sport 일 때만 진단 게이트웨이로 DME 에 물어 <code>/dev/shmem/carplaymenu-drive</code> 에 씁니다. '주행 재생'을 누르면 회전수가 오르내립니다.</p>
-<p class="note">기어(0.2.0-beta.35~): 도착시간·남은거리 칸(경로 없을 땐 오른쪽 위)에 상자로. P 아일랜드 블루, R 제스티 옐로우, N 페퍼 화이트, D 브리티시 레이싱 그린은 바뀐 뒤 4초, S 볼캐닉 오렌지·M 칠리 레드는 계속. 차에서는 MOST 05/00 228 에서 받음(P·R·N 확인됨. 앞으로 가는 기어는 값 = 4 + 단수(12/17 주행 확인): D는 P·R·N에서 넘어올 때 한 번만 4초(주행 중 단이 바뀌거나 멈춰도 다시 안 뜸), S·M 은 1.0.0 에서 진단 터널로: 패들 차는 변속기 401d·4025, 패들 없는 차는 기어레버 d5ad). 경로 없을 때 차가 움직이면 시뮬레이터 시간이 빨리 가서 4초 팝업이 금방 지나갑니다.</p>
 </div>
 
 <div class="card">
@@ -182,7 +172,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="cl_seatR">조수석 시트 열선</label><input id="cl_seatR" type="range" min="-1" max="3" step="1" value="0"><output id="cl_seatRV"></output></div>
 <div class="row"><label for="cl_wheel">핸들 열선</label><select id="cl_wheel"><option value="-1">모름 (차에서 아직 못 받음)</option><option value="0">꺼짐</option><option value="1" selected>켜짐</option></select><span></span></div>
 <div class="btns" style="margin-top:8px"><button id="climGo">공조 바뀜</button></div>
-<p class="note">차에서는 HMI 가 MOST(공조 71/00 222·223)에서 온도(1도 단위)·AUTO·바람 세기를 듣고 <code>/dev/shmem/carplaymenu-climate</code> 에 쓰면 4초 동안 아래 줄에 뜹니다. 바람 세기가 가운데, 그 왼쪽에 운전석 시트 열선과 핸들 열선, 오른쪽에 조수석 시트 열선과 A/C·AUTO 가 있습니다. 시트·핸들 열선과 A/C 는 아직 MOST 에서 못 찾아서 차에서는 안 나오고, 여기서만 자리를 볼 수 있습니다. 값을 바꾼 뒤 '공조 바뀜'을 누르세요.</p>
 </div>
 
 <div class="card">
