@@ -204,7 +204,9 @@ void wvDriveWrite() {
   char b[64];
   u32 rpm = g_wvRpmMs && (int)(nowMs() - g_wvRpmMs) < 1500 ? g_wvRpm : 0;  // the DME's revs (beta.17), 0 = not known
   // (signed: the stamp has bit 0 set, so it may be 1 ms ahead of the clock)
-  u32 sm = g_wvSmMs && (int)(nowMs() - g_wvSmMs) < 2000 ? g_wvSm : 0;  // beta.62: S / M (wvSmThread), 0 not known
+  // beta.62: S / M (wvSmThread), 0 not known; beta.63 (car 12/18 20:12: the probe's asks held the tunnel for seconds, and the HUD showed
+  // D for a moment in M): the last S / M kept 10 s without an answer
+  u32 sm = g_wvSmMs && (int)(nowMs() - g_wvSmMs) < 10000 ? g_wvSm : 0;
   int k = snprintf(b, sizeof b, "drv1 %u %d %u %u %u\n", ++g_wvDrSeq, g_wvMode, rpm, (u32)g_wvGear, sm);
   if (k > 0 && (u32)k < sizeof b)
     wvFileWrite(kWvDriveFile, b, (u32)k);
@@ -969,12 +971,36 @@ void wvSmSet(u32 sm, int gate, int prog) {
   if (chg)
     wvDriveWrite();
 }
+// beta.63 (car 12/18 20:15: BDC d074 00 00 ff ff 01 off, 01 01 ff ff 01 on, at once both ways): the steering wheel heating, asked
+// every 2 s through the same tunnel, into the climate row's wheel (g_wvCl[7]: 1 on, 0 off); the first answer is kept, not shown
+u32 g_wvWheelN, g_wvWheelLogN;
+void wvWheelAsk(u32 node) {
+  u8 d[8], nrc = 0;
+  int r = wvTunAsk22(0x40, 0xD074, d, sizeof d, &nrc, node, true);
+  if (r < 1)
+    return;
+  int v = d[0] == 1 ? 1 : d[0] == 0 ? 0 : -1;
+  bool first = g_wvWheelN++ == 0;
+  if (v != g_wvCl[7] && g_log && g_wvWheelLogN++ < 40) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating (BDC d074 %02x %02x): %s", d[0], r > 1 ? d[1] : 0,
+             v == 1 ? "on" : v == 0 ? "off" : "not known");
+    g_log(m);
+  }
+  wvClimSet(7, v, !first);
+}
 void *wvSmThread(void *) {
-  u32 fails = 0, offMs = 0;
+  u32 fails = 0, offMs = 0, turn = 0;
   bool off = false, said = false;
   for (;;) {
     usleep(500000);
     u32 now = nowMs();
+    if (++turn >= 4) {  // the steering wheel heating every 2 s (any gear)
+      turn = 0;
+      u32 wn = wvRegHost(0x06F0);
+      if (wn)
+        wvWheelAsk(wn);
+    }
     if (!offMs || now - offMs >= 5000u) {
       offMs = now | 1u;
       int f = open(kWvGearOff, 0);
@@ -1000,7 +1026,9 @@ void *wvSmThread(void *) {
     u8 d[8], nrc = 0;
     int r = wvTunAsk22(0x18, 0x401D, d, sizeof d, &nrc, node, true);
     int gate = r >= 1 ? d[0] : -1, prog = -1;
-    if (gate == 0x80) {
+    if (gate == 0xC0) {  // beta.63 (car 12/18 20:14): the lever being tapped in the S/M gate (d5ad 07 M+ at the same time): M
+      wvSmSet(2, gate, -1);
+    } else if (gate == 0x80) {
       int r2 = wvTunAsk22(0x18, 0x4025, d, sizeof d, &nrc, node, true);
       prog = r2 >= 1 ? d[0] : -1;
       if (prog >= 0)
@@ -1008,7 +1036,7 @@ void *wvSmThread(void *) {
     } else if (gate >= 0) {
       wvSmSet(0, gate, -1);
     }
-    if (gate < 0 || (gate == 0x80 && prog < 0)) {
+    if (gate < 0 || (gate == 0x80 && prog < 0)) {  // (no answer: the last S / M stays 10 s, wvDriveWrite)
       if (++fails >= 6) {
         if (g_log && g_wvSmLogN++ < 80)
           g_log("CarPlayMenu: HUD: wide view: S/M: EGS does not answer through the tunnel: again in 30 s");

@@ -67,8 +67,15 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
   }
   if (ecu == 0x18 && hi == 0x40 && (lo == 0x1d || lo == 0x25)) {  // beta.62: EGS, the S/M gate and S (02) / M (00)
     bool m = access(FLAG2, 0) == 0;
-    u8 a[4] = { 0x62, hi, lo, (u8)(lo == 0x1d ? (flagOn() ? 0x80 : 0x00) : (m ? 0x00 : 0x02)) };
+    bool tap = access(FLAG2 "t", 0) == 0;  // beta.63: the lever being tapped: 401d c0
+    u8 a[4] = { 0x62, hi, lo, (u8)(lo == 0x1d ? (flagOn() ? (tap ? 0xC0 : 0x80) : 0x00) : (m ? 0x00 : 0x02)) };
     report(ecu, a, 4);
+    return true;
+  }
+  if (ecu == 0x40 && hi == 0xd0 && lo == 0x74) {  // beta.63: the steering wheel heating
+    bool on = access(FLAG2 "h", 0) == 0;
+    u8 a[8] = { 0x62, 0xd0, 0x74, (u8)on, (u8)on, 0xff, 0xff, 0x01 };
+    report(ecu, a, 8);
     return true;
   }
   u8 no[3] = { 0x7f, 0x22, 0x31 };
@@ -107,6 +114,15 @@ static int smNow() {
   unsigned a, c, e, g, sm; int mo;
   return sscanf(b, "drv1 %u %d %u %u %u", &a, &mo, &e, &g, &sm) == 5 ? (int)sm : -1;
 }
+static int wheelNow() {
+  char b[120] = { 0 }; FILE *x = fopen(CLIM, "r"); if (!x) return -9; size_t k = fread(b, 1, sizeof b - 1, x); fclose(x); b[k] = 0;
+  unsigned q; int c[8];
+  return sscanf(b, "clim1 %u %d %d %d %d %d %d %d %d", &q, c, c + 1, c + 2, c + 3, c + 4, c + 5, c + 6, c + 7) == 9 ? c[7] : -9;
+}
+static bool waitWheel(int want) {
+  for (int i = 0; i < 60; i++) { if (wheelNow() == want) return true; usleep(100000); }
+  return false;
+}
 static bool waitSm(int want) {
   for (int i = 0; i < 60; i++) { if (smNow() == want) return true; usleep(100000); }
   return false;
@@ -124,6 +140,15 @@ int main() {
   if (!waitSm(1)) return 4;                                       // S
   f = fopen(FLAG2, "w"); fclose(f);
   if (!waitSm(2)) return 5;                                       // M
+  unlink(FLAG2);
+  if (!waitSm(1)) return 7;                                       // S again
+  f = fopen(FLAG2 "t", "w"); fclose(f);
+  if (!waitSm(2)) return 8;                                       // beta.63: a tap of the lever (401d c0): M
+  unlink(FLAG2 "t");
+  f = fopen(FLAG2 "h", "w"); fclose(f);
+  if (!waitWheel(1)) return 9;                                    // beta.63: the steering wheel heating on
+  unlink(FLAG2 "h");
+  if (!waitWheel(0)) return 10;                                   // and off
   unlink(FLAG);
   if (!waitSm(0)) return 6;                                       // back in D
   fprintf(stderr, "sets %d bad %d\n", g_testSets, g_testBadSets);
@@ -142,7 +167,7 @@ class Tunnel(unittest.TestCase):
         code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
         code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/hud_gear_off"', '"%s/gear_off"' % d)
         stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
-        main = MAIN_SM.replace('DRIVE', '"%s/drive"' % d).replace('FLAG', '"%s/flag"' % d).replace('"%s/flag"2' % d, '"%s/flag2"' % d)
+        main = MAIN_SM.replace('DRIVE', '"%s/drive"' % d).replace('CLIM', '"%s/climate"' % d).replace('FLAG', '"%s/flag"' % d).replace('"%s/flag"2' % d, '"%s/flag2"' % d)
         open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + main)
         subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
