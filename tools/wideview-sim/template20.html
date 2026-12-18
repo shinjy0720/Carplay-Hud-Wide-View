@@ -87,6 +87,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 .lane button{min-width:44px;min-height:36px;background:#1d2128;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}
 .lane .rec{border-color:var(--acc);color:var(--acc)}
 .note{color:var(--sub);font-size:13px;margin:8px 0 0}
+.tree details{border-left:2px solid var(--line);margin:6px 0 6px 2px;padding-left:10px}
+.tree summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weight:600;color:var(--ink)}
+.tree summary::after{content:" ›";color:var(--sub);margin-left:4px}
+.tree details[open]>summary::after{content:" ⌄"}
+.tree .sw{grid-template-columns:minmax(0,1fr) auto}
+.tree .sw label{color:var(--ink)}
+.tree .sw small{display:block;color:var(--sub);font-size:11px;font-family:ui-monospace,monospace}
 </style>
 <main>
 <div class="card">
@@ -99,10 +106,9 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 
 <div class="card">
 <h2>차 메뉴 · Wide View (HUD)</h2>
-<div id="menu"></div>
-<div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div>
-<div class="row"><label for="paint">차 색상</label><select id="paint"></select><span></span></div>
-<p class="note">체크를 끄면 차에서처럼 그 이름의 스위치 파일(<code>…_off</code>, <code>wideview_car</code>)이 생깁니다. 'Wide View 화면'을 끄면 Wide View 그림이 내려가고 HUD 는 원래 2.0 그림으로 돌아갑니다.</p>
+<div id="menu" class="tree"></div>
+<div hidden id="parked"><div class="row"><label for="shift">변속 표시 회전수</label><select id="shift"><option value="0">끄기</option><option value="1">5000 rpm</option><option value="2">5500 rpm</option><option value="3" selected>6000 rpm</option><option value="4">6500 rpm</option></select><span></span></div><div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div><div class="row"><label for="paint">차 색상</label><select id="paint"></select><span></span></div></div>
+<p class="note">1.0.0 차 메뉴와 같은 순서·이름입니다(<code>v2/menu20.py</code> 에서 그대로 가져옴). 체크를 끄면 차에서처럼 그 이름의 스위치 파일(<code>…_off</code>)이 생깁니다. 'Wide View 화면'을 끄면 HUD 는 원래 2.0 그림으로 돌아갑니다. '계기판 제한속도 표시'는 계기판 쪽이라 이 그림에는 안 보입니다.</p>
 </div>
 
 <div class="card">
@@ -161,7 +167,6 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="mode">주행 모드</label><select id="mode"><option value="0">Mid</option><option value="1">Sport</option><option value="2">Green</option></select><span></span></div>
 <div class="row"><label for="rpm">회전수 (0 = DME 응답 없음)</label><input id="rpm" type="range" min="0" max="7000" step="100" value="3400"><output id="rpmV"></output></div>
 <div class="row"><label for="gear">기어</label><select id="gear"><option value="0">모름</option><option value="3">P</option><option value="2">R</option><option value="1">N</option><option value="5">D (1단)</option><option value="7">D 3단</option><option value="64">S (단수 모름)</option><option value="68">S 4단</option><option value="99">M 3단</option></select><span></span></div>
-<div class="row"><label for="shift">변속 표시 회전수</label><select id="shift"><option value="0">끄기</option><option value="1">5000 rpm</option><option value="2">5500 rpm</option><option value="3" selected>6000 rpm</option><option value="4">6500 rpm</option></select><span></span></div>
 <p class="note">Green 모드일 때는 구분선이 초록색이 됩니다. Sport 모드일 때 구분선이 빨개지고 아래 줄이 회전수 막대가 됩니다(0~3,000 하늘색, ~5,000 파랑, ~6,000 주황, 그 위 빨강). '변속 표시 회전수'를 넘으면 켜진 칸이 0.5초마다 하얗게 깜빡입니다(메뉴 'Wide View (HUD)' > '변속 표시 회전수 (스포츠)', 기본 6000 rpm). 차에서는 HMI 가 MOST(05/00 c73)에서 주행 모드를 듣고, 회전수는 Sport 일 때만 진단 게이트웨이로 DME 에 물어 <code>/dev/shmem/carplaymenu-drive</code> 에 씁니다. '주행 재생'을 누르면 회전수가 오르내립니다.</p>
 <p class="note">기어(0.2.0-beta.35~): 도착시간·남은거리 칸(경로 없을 땐 오른쪽 위)에 상자로. P 아일랜드 블루, R 제스티 옐로우, N 페퍼 화이트, D 브리티시 레이싱 그린은 바뀐 뒤 4초, S 볼캐닉 오렌지·M 칠리 레드는 계속. 차에서는 MOST 05/00 228 에서 받음(P·R·N 확인됨. 앞으로 가는 기어는 값 = 4 + 단수(12/17 주행 확인): D는 P·R·N에서 넘어올 때 한 번만 4초(주행 중 단이 바뀌거나 멈춰도 다시 안 뜸), S·M 은 1.0.0 에서 진단 터널로: 패들 차는 변속기 401d·4025, 패들 없는 차는 기어레버 d5ad). 경로 없을 때 차가 움직이면 시뮬레이터 시간이 빨리 가서 4초 팝업이 금방 지나갑니다.</p>
 </div>
@@ -200,8 +205,10 @@ const WASM = '__WASM_B64__';
 const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],[29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[11,'출발'],[12,'도착']];
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
 
-const MENU = [['wideview_off','Wide View 화면'],['hud_eta_off','도착시간·남은거리'],['hud_lanes_off','차로 안내'],['hud_offnavi_off','경로 없을 때 동·도로·주행시간'],
-  ['hud_song_off','곡이 바뀌면 가수 - 제목 5초'],['hud_blink_off','턴 직전 초록 (2.0: 마지막 50 m 고정)'],['hud_adas_off','과속·구간단속 카메라'],['hud_car_move_off','경로 없을 때 차 움직이기'],['hud_climate_off','공조 바뀔 때 표시'],['hud_tacho_off','Sport 모드에서 회전수 막대'],['hud_gear_off','기어 표시 (S·M 상시, 나머지 4초)']];
+const MENU = __MENU_JSON__;  // 1.0.1: the car's menu (v2/menu20.py): rows [file, label, place], groups [key, parent, label]
+const KSW = ['wideview_off','hud_eta_off','hud_lanes_off','hud_offnavi_off','hud_song_off','hud_blink_off','hud_adas_off','hud_car_move_off',
+  'wideview_car','debug_log','hud_climate_off','hud_tacho_off','hud_shift','hud_gear_off',
+  'hud_mode_word_off','hud_next_off','free_adas_off','free_gear_off','free_drive_off','free_song_off','free_climate_off','free_tacho_off'];  // wv20_wasm.cpp kSw
 const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
 const PAINTS = __PAINTS_JSON__;  // beta.19: each model's paints (device/art/cars_color/colors.json), black ones left out
@@ -216,7 +223,17 @@ let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:
 const opts = () => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
 $('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = '1';
 $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
-$('menu').innerHTML = MENU.map(([f, t], i) => `<div class="row"><label for="m${i}">${t}</label><input id="m${i}" type="checkbox" checked><span class="cap">${f}</span></div>`).join('');
+{
+  const rowsOf = key => MENU.rows.map((r, i) => [r, i]).filter(([r]) => r[2] === key)
+    .map(([[f, t], i]) => `<div class="row sw"><label for="m${i}">${t}<small>${f}</small></label><input id="m${i}" type="checkbox" checked></div>`).join('');
+  const place = key => rowsOf(key) + `<div data-slot="${key}"></div>` +
+    MENU.groups.filter(g => g[1] === key).map(([k, , t]) => `<details${k.length === 1 ? ' open' : ''}><summary>${t}</summary>${place(k)}</details>`).join('');
+  $('menu').innerHTML = place('g');
+  const slot = k => $('menu').querySelector(`[data-slot="${k}"]`);
+  slot('g').append($('shift').closest('.row'));  // Wide View (HUD) › 변속 표시 회전수
+  slot('ft').append($('car').closest('.row'), $('paint').closest('.row'));  // 안심 주행중 › 상단 표시 › 가운데 화면, 차 색상
+  $('car').previousElementSibling.textContent = '가운데 화면';
+}
 
 const PRESETS = {
   '기본': {type:2,dist:12,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:1100,nRoad:'서부간선로 방면'},
@@ -283,7 +300,7 @@ function lanesUi() {
 }
 let pics = 0, simNow = 1000, lastReal = performance.now(), climUntil = 0, songUntil = 0;
 function draw() {
-  MENU.forEach((m, i) => ex.sw(i < 8 ? i : i < 10 ? i + 2 : 13, $('m' + i).checked ? 0 : 1));
+  MENU.rows.forEach(([f], i) => { const k = KSW.indexOf(f); if (k >= 0) ex.sw(k, $('m' + i).checked ? 0 : 1); });
   ex.drive(n('mode'), n('rpm'), n('gear')); ex.shift(n('shift'));
   ['dT', 'pT', 'ac', 'auto', 'fan', 'seatL', 'seatR', 'wheel'].forEach((id, i) => {
     const el = $('cl_' + id);  // beta.18: no A/C (not on MOST) and no heated wheel (the car has none): -1
