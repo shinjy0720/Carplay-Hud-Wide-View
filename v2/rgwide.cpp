@@ -35,6 +35,15 @@ static u32 udiv(u32 a, u32 b) {  // QNX's libc has no __aeabi_uidiv: shift and s
 #define WV_ART 0  // no album art on 2.0 yet (0.1.0-beta.7: off)
 #include "wideview.h"
 
+// the song playing now in the empty row under the divider: always in the Android Auto build (-DWV_SONG_ALWAYS), in the simulator
+// by its Android Auto toggle (wv20_wasm.cpp), else only when the menu's 다음 턴 is off
+#if defined(WV_SONG_ALWAYS)
+#define WV_AA_SONG true
+#elif defined(WV_SIM)
+#define WV_AA_SONG g_simSongAlways
+#else
+#define WV_AA_SONG false
+#endif
 namespace {
 
 // ---------------------------------------------------------------- the menu's switches (carplaymenu/, every 5 s)
@@ -1127,23 +1136,25 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
     g_v.climFan = g_cl.v[4], g_v.climSeatL = g_cl.v[5], g_v.climSeatR = g_cl.v[6], g_v.climWheel = g_cl.v[7];
   }
-#ifdef WV_SONG_ALWAYS
-  // beta.56 (the user 12/18, Android Auto: AA gives no next turn, so its row stays empty): with a route, the row under the divider
-  // shows the song playing now all the time when nothing else is there (no next turn, not Sport's rev counter, no climate change,
-  // no new song's 5 s); the menu's song switch still turns it off. Only the Android Auto build (build-aa.sh: -DWV_SONG_ALWAYS)
-  // beta.57 (the user 12/18: "a song change must not cover it"): in Sport the rev counter keeps the row, a new song's 5 s included
-  if (g_v.tacho)
-    g_v.song[0] = 0;
-  if (route && have && o.song && !g_v.next && !g_v.tacho && !g_v.clim && !g_v.song[0] && g_w.song_known && g_w.title[0]) {
-    char tt[128], aa[128];
-    tidy(g_w.title, tt, sizeof tt);
-    tidy(g_w.artist, aa, sizeof aa);
-    wv::scopy(g_v.song, sizeof g_v.song, aa);
-    if (aa[0] && tt[0])
-      wv::scat(g_v.song, sizeof g_v.song, " - ");
-    wv::scat(g_v.song, sizeof g_v.song, tt);
+  // 1.0.1 (the user 12/19: "다음 턴을 끄면 그 자리에 가수 - 노래 제목이 항상"): CarPlay too, when the menu's 다음 턴 is off
+  // (경로 안내중 › 하단 표시); Android Auto always (no next turn). Before, an empty row drew "목적지에 도착합니다".
+  if (WV_AA_SONG || !o.next) {
+    // beta.56 (the user 12/18, Android Auto: AA gives no next turn, so its row stays empty): with a route, the row under the divider
+    // shows the song playing now all the time when nothing else is there (no next turn, not Sport's rev counter, no climate change,
+    // no new song's 5 s); the menu's song switch still turns it off. Only the Android Auto build (build-aa.sh: -DWV_SONG_ALWAYS)
+    // beta.57 (the user 12/18: "a song change must not cover it"): in Sport the rev counter keeps the row, a new song's 5 s included
+    if (g_v.tacho)
+      g_v.song[0] = 0;
+    if (route && have && o.song && !g_v.next && !g_v.tacho && !g_v.clim && !g_v.song[0] && g_w.song_known && g_w.title[0]) {
+      char tt[128], aa[128];
+      tidy(g_w.title, tt, sizeof tt);
+      tidy(g_w.artist, aa, sizeof aa);
+      wv::scopy(g_v.song, sizeof g_v.song, aa);
+      if (aa[0] && tt[0])
+        wv::scat(g_v.song, sizeof g_v.song, " - ");
+      wv::scat(g_v.song, sizeof g_v.song, tt);
+    }
   }
-#endif
   g_v.nameScroll = scrollAt(g_scTop, g_v.name, wv::nameOver(g_v), now);
   g_v.nNameScroll = scrollAt(g_scNext, g_v.nName, wv::nNameOver(g_v), now);
   if (int so = wv::songOver(g_v)) {  // beta.41: a long song line scrolls; its row stays until the end has been shown 1.5 s (12 s at most)
