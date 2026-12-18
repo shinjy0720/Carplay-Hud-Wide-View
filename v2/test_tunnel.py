@@ -16,31 +16,38 @@ from test_hmi_rx import P
 from test_rpm import STUBS
 
 RING = r'''
+#ifndef TUN_NODE
+#define TUN_NODE 0x1002
+#endif
 void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n);
 static const char *g_testFlag;
 static int g_testSets, g_testBadSets;
 static bool flagOn() { return access(g_testFlag, 0) == 0; }
 static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
+#ifndef NO_MAP
   if (fb == 0x01 && fkt == 0x000 && dst == 0x1002) {
     u8 l[8] = { 0x01, 0x00, 0x05, 0x00, 0x06, 0xf0, 0xc0, 0x01 };
     wvDiagMost(0x1002, 0x01, 0, 0x000, 0xC, l, 8);
   }
-  if (fb == 0x05 && fkt == 0x229 && dst == 0x1002) {
+#endif
+  if (fb == 0x05 && fkt == 0x229 && dst == TUN_NODE) {
     u8 v[2] = { 0x01, (u8)(flagOn() ? 0x22 : 0x11) };
-    wvDiagMost(0x1002, 0x05, 0, 0x229, 0xC, v, 2);
+    wvDiagMost(TUN_NODE, 0x05, 0, 0x229, 0xC, v, 2);
   }
   return true;
 }
 static void report(u8 ecu, const u8 *a, u32 an) {
   u8 r[80] = { 0xf0, 0x63, 0x71, 0x01, 0x0f, 0x0b, ecu, 0, (u8)an };
   memcpy(r + 9, a, an);
-  wvDiagMost(0x1002, 0x06, 0xf0, 0x050, 0xC, r, 9 + an);
+  wvDiagMost(TUN_NODE, 0x06, 0xf0, 0x050, 0xC, r, 9 + an);
 }
 static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
   if (fb != 0x06 || inst != 0xf0 || fkt != 0x050)
     return false;
   g_testSets++;
-  if (dst != 0x1002 || n != 12 || d[0] != 0x63 || d[1] != 0xf0 || d[2] != 0x31 || d[3] != 0x01 || d[4] != 0x0f || d[5] != 0x0b ||
+  if (dst != TUN_NODE)
+    return true;  // no tunnel on that node: nothing comes back
+  if ( n != 12 || d[0] != 0x63 || d[1] != 0xf0 || d[2] != 0x31 || d[3] != 0x01 || d[4] != 0x0f || d[5] != 0x0b ||
       d[7] != 0 || d[8] != 3 || d[9] != 0x22)
     g_testBadSets++;
   u8 ecu = d[6], hi = d[10], lo = d[11];
@@ -48,7 +55,7 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
     return true;  // the SZL: silent
   if (ecu == 0x5e && hi == 0xd5 && lo == 0xad) {
     u8 busy[5] = { 0xf0, 0x63, 0x7f, 0x31, 0x78 };
-    wvDiagMost(0x1002, 0x06, 0xf0, 0x050, 0xC, busy, 5);  // the tunnel still working
+    wvDiagMost(TUN_NODE, 0x06, 0xf0, 0x050, 0xC, busy, 5);  // the tunnel still working
     u8 a[4] = { 0x62, 0xd5, 0xad, (u8)(flagOn() ? 2 : 1) };
     report(ecu, a, 4);
     return true;
@@ -67,6 +74,9 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
 MAIN = r'''
 int main() {
   g_wvGateway = "127.0.0.1";
+#ifdef VEH_SRC
+  g_wvVehSrc = VEH_SRC;
+#endif
   g_testFlag = FLAG;
   g_wvDiagChkMs = 1;
   FILE *s = fopen(SW, "w"); fclose(s);
@@ -84,7 +94,7 @@ int main() {
 
 
 class Tunnel(unittest.TestCase):
-    def test_probe_through_the_tunnel(self):
+    def run_probe(self, defs):
         d = tempfile.mkdtemp(prefix='wv-tun-')
         code = P.HUD_RX
         code = code[:code.index('// MOST capture (switch most_capture')]
@@ -97,10 +107,24 @@ class Tunnel(unittest.TestCase):
               'if (x) { size_t k = fread(b, 1, sizeof b - 1, x); b[k] = 0; fclose(x); } return b; }\n' % d)
         main = MAIN.replace('SW', '"%s/sw"' % d).replace('FLAG', '"%s/flag"' % d)
         open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + rd + main)
-        subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
+        subprocess.run(['c++', '-w', '-pthread'] + defs + ['-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=500)
         log = open(os.path.join(d, 'diag.log')).read()
         self.assertEqual(p.returncode, 0, p.stderr[-2000:] + log[-3000:])
+        return log
+
+    def test_found_by_asking_the_tunnel(self):
+        # beta.61 (the car 12/18): no node answers the map; the vehicle data's node (5000) has the tunnel
+        log = self.run_probe(['-DNO_MAP', '-DTUN_NODE=0x5000', '-DVEH_SRC=0x5000'])
+        self.assertIn('the MOST map: 0 nodes answered', log)
+        self.assertIn('diag probe: tunnel on node 5000? yes (the VIN)', log)
+        self.assertIn('the MOST tunnel is at node 5000', log)
+        self.assertIn('tunnel heard 5000 op c', log)
+        self.assertIn('through the MOST tunnel (06.f0 at node 5000)', log)
+        self.assertIn('change ecu 5e d5ad: 01 -> 02', log)
+
+    def test_probe_through_the_tunnel(self):
+        log = self.run_probe([])
         self.assertIn('map 1002: 01.00 05.00 06.f0 c0.01', log)
         self.assertIn('the diagnosis tunnel 06.f0 at 1002', log)
         self.assertIn('through the MOST tunnel (06.f0 at node 1002)', log)

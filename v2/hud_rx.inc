@@ -835,7 +835,14 @@ volatile u32 g_wvTunNode, g_wvTunState;  // state: 0 idle, 1 waiting, 2 answer, 
 u8 g_wvTunEcu, g_wvTunCode, g_wvTunAns[64];
 u16 g_wvTunDid;
 u32 g_wvTunAnsN, g_wvTunErrs;
+u32 g_wvTunHeard;
 void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiagMost)
+  if (g_wvTunHeard++ < 24) {  // beta.61: every 06.f0 050 message heard, raw (is the tunnel's report reaching us at all?)
+    char m[240], hx[180];
+    wvHex(hx, sizeof hx, d, n);
+    snprintf(m, sizeof m, "tunnel heard %04x op %x (%u bytes): %s", src, op, n, hx);
+    wvDiagWrite(m);
+  }
   u32 st = __atomic_load_n(&g_wvTunState, __ATOMIC_ACQUIRE);
   if (st != 1 && st != 5)  // waiting (or told 'still working')
     return;
@@ -1339,7 +1346,38 @@ void wvMapSeen(u32 src, const u8 *d, u32 n) {
   }
   wvDiagWrite(m);
 }
+// beta.61: the MOST registry as the HMI's DSYSMOSTServer hands it to every client (hud.h's registry attribute): device + FBlock.inst,
+// kept here (up to 160 entries, the newest per key); the probe lists it and takes 06.f0's device as the tunnel's
+u16 g_wvRegDev[160], g_wvRegKey[160];
+volatile u32 g_wvRegN;
+void wvRegSeen(u16 dev, u16 key) {  // the MOST thread
+  for (u32 i = 0; i < g_wvRegN; i++)
+    if (g_wvRegKey[i] == key) {
+      g_wvRegDev[i] = dev;
+      return;
+    }
+  if (g_wvRegN < 160)
+    g_wvRegDev[g_wvRegN] = dev, g_wvRegKey[g_wvRegN] = key, g_wvRegN = g_wvRegN + 1;
+}
+u32 wvRegHost(u16 key) {
+  for (u32 i = 0; i < g_wvRegN; i++)
+    if (g_wvRegKey[i] == key)
+      return g_wvRegDev[i];
+  return 0;
+}
+// beta.61: every node heard while the probe is on (12/18: the map's 01/00 000 got no answer at all, the vehicle data is at 5000)
+volatile u32 g_wvHeardN;
+u16 g_wvHeard[32];
+void wvHeard(u32 src) {
+  for (u32 i = 0; i < g_wvHeardN; i++)
+    if (g_wvHeard[i] == src)
+      return;
+  if (g_wvHeardN < 32)
+    g_wvHeard[g_wvHeardN] = (u16)src, g_wvHeardN = g_wvHeardN + 1;
+}
 void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  // the MOST thread, every message
+  if (g_wvDiagOn)
+    wvHeard(src);
   if (g_wvDiagOn && fb == 0x06 && inst == 0xF0 && fkt == 0x050 && op != 0) {  // beta.60: the tunnel's reports
     wvTunSeen(src, op, d, n);
     return;
@@ -1391,13 +1429,49 @@ void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  
     g_wvMpN = g_wvMpN + 1;
   }
 }
+// beta.61: no node named 06.f0 in the map (12/18: no node answers 01/00 000 here): ask the tunnel itself on the likely nodes — the vehicle
+// data's (5000 on that car), the cluster's, 1002 (NBTFoundry's G31), then every node heard — for the BDC's VIN (40 22 f190); the first
+// node whose 06.f0 answers (an answer, or a refusal 7f 31 / 7f 22) is the tunnel
+void wvTunFind() {
+  u32 cand[40], cn = 0;
+  u32 first[5] = { g_wvVehSrc, g_self, g_amHost, g_wvKselSrc, 0x1002 };
+  for (u32 i = 0; i < 5 + g_wvHeardN && cn < 40; i++) {
+    u32 c = i < 5 ? first[i] : g_wvHeard[i - 5];
+    bool dup = !c;
+    for (u32 k = 0; k < cn && !dup; k++)
+      dup = cand[k] == c;
+    if (!dup)
+      cand[cn++] = c;
+  }
+  bool raw = g_wvDiagRaw;
+  g_wvDiagRaw = true;
+  for (u32 k = 0; k < cn && g_wvDiagOn; k++) {
+    g_wvTunNode = cand[k];
+    u8 d[32], nrc = 0;
+    int r = wvTunAsk22(0x40, 0xF190, d, sizeof d, &nrc);
+    char m[160];
+    snprintf(m, sizeof m, "diag probe: tunnel on node %04x? %s", cand[k],
+             r >= 0 ? "yes (the VIN)" : r == WV_UDS_REFUSED ? "yes (refused)" : r == WV_UDS_SILENT ? "no answer" : "not sent");
+    wvDiagWrite(m);
+    if (r >= 0 || r == WV_UDS_REFUSED) {
+      snprintf(m, sizeof m, "diag probe: the MOST tunnel is at node %04x", cand[k]);
+      wvDiagSay(m);
+      g_wvDiagRaw = raw;
+      return;
+    }
+  }
+  g_wvTunNode = 0;
+  g_wvDiagRaw = raw;
+  wvDiagSay("diag probe: no node answers the MOST tunnel (06.f0)");
+}
 void wvMpMap() {  // beta.60, the probe's thread: the map, then the named vehicle functions
-  g_wvMapN = 0, g_wvVehNode = 0, g_wvC0Node = 0, g_wvC0Inst = 0, g_wvTunNode = 0;
+  g_wvMapN = 0, g_wvVehNode = 0, g_wvC0Node = 0, g_wvC0Inst = 0, g_wvTunNode = 0, g_wvTunHeard = 0;
   g_wvMapOn = true;
-  wvDiagWrite("diag probe: the MOST map (01/00 000 of nodes 0100-013f and 1000-103f), Get only");
-  for (u32 b = 0; b < 2 && g_wvDiagOn; b++)
+  wvDiagWrite("diag probe: the MOST map (01/00 000 of nodes 0100-013f, 1000-103f and 5000-503f), Get only");
+  static const u16 kBase[3] = { 0x0100, 0x1000, 0x5000 };
+  for (u32 b = 0; b < 3 && g_wvDiagOn; b++)
     for (u32 a = 0; a < 0x40 && g_wvDiagOn; a++) {
-      wvMostGet((u16)((b ? 0x1000 : 0x0100) + a), 0x01, 0, 0x000);
+      wvMostGet((u16)(kBase[b] + a), 0x01, 0, 0x000);
       usleep(15000);
     }
   usleep(800000);
@@ -1406,6 +1480,34 @@ void wvMpMap() {  // beta.60, the probe's thread: the map, then the named vehicl
   snprintf(m, sizeof m, "diag probe: the MOST map: %u nodes answered; the diagnosis tunnel 06.f0 %s%04x; vehicle data 05.00 at %04x; c0 at %04x",
            (u32)g_wvMapN, g_wvTunNode ? "at " : "not found ", (u32)g_wvTunNode, (u32)g_wvVehNode, (u32)g_wvC0Node);
   wvDiagSay(m);
+  {  // beta.61: the registry, a line per device: "registry <device>: fb.inst ..."
+    u32 nreg = g_wvRegN;
+    bool done[160] = {};
+    for (u32 i = 0; i < nreg; i++) {
+      if (done[i])
+        continue;
+      char h[400];
+      u32 j = (u32)snprintf(h, sizeof h, "registry %04x:", (u32)g_wvRegDev[i]);
+      for (u32 k = i; k < nreg && j + 8 < sizeof h; k++)
+        if (!done[k] && g_wvRegDev[k] == g_wvRegDev[i])
+          done[k] = true, j += (u32)snprintf(h + j, sizeof h - j, " %02x.%02x", g_wvRegKey[k] >> 8, g_wvRegKey[k] & 0xff);
+      wvDiagWrite(h);
+    }
+    u32 t = wvRegHost(0x06F0);
+    snprintf(m, sizeof m, "diag probe: the registry: %u entries; 06.f0 (the diagnosis tunnel) %s%04x", nreg, t ? "at " : "not listed ", t);
+    wvDiagSay(m);
+    if (t && !g_wvTunNode)
+      g_wvTunNode = t;
+  }
+  {  // beta.61: the nodes heard so far
+    char h[300];
+    u32 j = (u32)snprintf(h, sizeof h, "diag probe: nodes heard:");
+    for (u32 i = 0; i < g_wvHeardN && j + 6 < sizeof h; i++)
+      j += (u32)snprintf(h + j, sizeof h - j, " %04x", (u32)g_wvHeard[i]);
+    wvDiagWrite(h);
+  }
+  if (!g_wvTunNode)
+    wvTunFind();
   u32 veh = g_wvVehNode ? g_wvVehNode : g_wvVehSrc;
   for (u32 i = 0; veh && i < sizeof kWvMpVeh / sizeof kWvMpVeh[0] && g_wvDiagOn; i++) {
     wvMostGet((u16)veh, 0x05, 0, kWvMpVeh[i]);
