@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CarPlay HUD Wide View 시뮬레이터</title>
-<meta name="claude:search" content="MINI·BMW NBT EVO HUD 의 Wide View 그림(248×116)을 차에서 도는 코드 그대로 브라우저에서 그려 보는 시뮬레이터. CarPlay 판과 Android Auto 판을 위쪽 단추로 오갑니다. 회전, 거리, 차로, 도착시간, 다음 안내, 노래, 동·도로, 과속카메라, 구간단속, 공조, 기어, 차 메뉴 스위치를 바꿔 가며 HUD 화면을 봅니다.">
+<title>HUD Wide View 시뮬레이터</title>
+<meta name="claude:search" content="MINI·BMW NBT EVO HUD 의 Wide View 그림(248×116)을 차에서 도는 코드 그대로 브라우저에서 그려 보는 시뮬레이터. 위쪽 토글로 CarPlay 판과 Android Auto 판을 바꿔 봅니다. 회전, 거리, 차로, 도착시간, 다음 안내, 노래, 동·도로, 과속카메라, 구간단속, 공조, 기어, 차 메뉴 스위치를 바꿔 가며 HUD 화면을 봅니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -23,8 +23,8 @@ button,select,input{font:inherit;color:var(--ink)}
 .top p{color:var(--sub);margin:6px 0 0;max-width:820px}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
 .plat{display:flex;gap:4px;background:#1d2128;border:1px solid var(--line);border-radius:10px;padding:3px}
-.plat a{min-height:36px;display:flex;align-items:center;padding:0 14px;border-radius:7px;color:var(--sub);text-decoration:none;font-weight:600}
-.plat a[aria-current=page]{background:var(--acc);color:#08110a}
+.plat button{min-height:36px;padding:0 14px;border:0;border-radius:7px;background:none;color:var(--sub);font-weight:600;cursor:pointer}
+.plat button[aria-pressed=true]{background:var(--acc);color:#08110a}
 .glass{background:#000;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .glass .in{max-width:1280px;margin:auto;padding:10px 20px 12px;display:grid;gap:8px}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -53,7 +53,7 @@ button,select,input{font:inherit;color:var(--ink)}
 </style>
 <header class="top">
 <h1 id="ttl">CarPlay HUD Wide View 시뮬레이터 <span style="color:var(--acc)">2.0</span></h1>
-<nav class="plat" aria-label="판"><a id="pCp" href="__CP_URL__" target="_top">CarPlay</a><a id="pAa" href="__AA_URL__" target="_top">Android Auto</a></nav>
+<div class="plat" role="group" aria-label="판"><button id="pCp" aria-pressed="true">CarPlay</button><button id="pAa" aria-pressed="false">Android Auto</button></div>
 </header>
 <section class="glass">
 <div class="in">
@@ -196,12 +196,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <script>
 {
 const WASM = '__WASM_B64__';
-const AA = '__PLATFORM__' === 'aa';  // 1.0.1: the Android Auto page (SIM_PLATFORM=aa)
+let AA = false;  // 1.0.1: CarPlay / Android Auto toggle at the top (AA_HUD_WIDE_VIEW: same drawing code, AA's values)
 const TYPES_AA = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[5,'도로 이름 바뀜'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[48,'오른쪽 급회전'],[47,'왼쪽 급회전'],
   [4,'유턴'],[14,'오른쪽 갈림길'],[13,'왼쪽 갈림길'],[9,'합류·진입로'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],
   [29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[7,'회전교차로 나가기'],[11,'출발'],[12,'도착'],[24,'도착 (왼쪽)'],[25,'도착 (오른쪽)']];  // AA_HUD_WIDE_VIEW aa/aa_to_rg.h
 const TYPES_CP = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],[29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[11,'출발'],[12,'도착']];
-const TYPES = AA ? TYPES_AA : TYPES_CP;
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
 
 const MENU = __MENU_JSON__;  // 1.0.1: the car's menu (v2/menu20.py): rows [file, label, place], groups [key, parent, label]
@@ -219,7 +218,7 @@ function paintsUi() {  // the colour list of the chosen model; the line art firs
 }
 paintsUi();
 let lanes = [{b:1,r:0},{b:2,r:1},{b:6,r:1},{b:2,r:0},{b:2,r:0},{b:2,r:0},{b:4,r:0},{b:2,r:0}];
-const opts = () => TYPES.map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+const opts = () => (AA ? TYPES_AA : TYPES_CP).map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
 $('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = '1';
 $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
 {
@@ -233,17 +232,21 @@ $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
   slot('ft').append($('car').closest('.row'), $('paint').closest('.row'));  // 안심 주행중 › 상단 표시 › 가운데 화면, 차 색상
   $('car').previousElementSibling.textContent = '가운데 화면';
 }
-{
-  $(AA ? 'pAa' : 'pCp').setAttribute('aria-current', 'page');
-  for (const id of ['pCp', 'pAa']) if (!$(id).getAttribute('href')) $(id).removeAttribute('href');
-  if (AA) {
-    document.title = 'Android Auto HUD Wide View 시뮬레이터';
-    $('ttl').innerHTML = 'Android Auto HUD Wide View 시뮬레이터 <span style="color:var(--acc)">2.0</span>';
-    $('menuTtl').textContent = 'AA HUD 고급설정 · Wide View (HUD)';
-    $('eta').closest('.row').hidden = true;    // AA sends the arrival as "HH:MM" text itself
-    $('nStep').closest('.row').hidden = true;  // AA's step after this one has no distance of its own
+function platUi() {  // the toggle: titles, turn lists, the rows AA has no value for
+  $('pCp').setAttribute('aria-pressed', String(!AA)); $('pAa').setAttribute('aria-pressed', String(AA));
+  const name = AA ? 'Android Auto' : 'CarPlay';
+  document.title = name + ' HUD Wide View 시뮬레이터';
+  $('ttl').firstChild.textContent = name + ' HUD Wide View 시뮬레이터 ';
+  $('menuTtl').textContent = (AA ? 'AA HUD 고급설정' : '차 메뉴') + ' · Wide View (HUD)';
+  for (const id of ['type', 'nType']) {
+    const el = $(id), keep = el.value;
+    el.innerHTML = opts();
+    if ([...el.options].some(o => o.value === keep)) el.value = keep;
   }
+  $('eta').closest('.row').hidden = AA;    // AA sends the arrival as "HH:MM" text itself
+  $('nStep').closest('.row').hidden = AA;  // AA's step after this one has no distance of its own
 }
+platUi();
 
 const PRESETS = {
   '기본': {type:2,dist:12,road:'호수로 방면',nl:0,cam:0,sec:0,next:1,nType:1,nStep:1100,nRoad:'서부간선로 방면'},
@@ -416,6 +419,7 @@ const zoomTo = z => {
   show(lastImg);
 };
 document.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => zoomTo(+b.dataset.z)));
+for (const [id, v] of [['pCp', false], ['pAa', true]]) $(id).addEventListener('click', () => { AA = v; platUi(); if (ex) { labels(); draw(); } });
 $('sliBtn').addEventListener('click', () => {
   const b = $('sliBtn'); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); show(lastImg);
 });
