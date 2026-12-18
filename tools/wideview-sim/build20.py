@@ -47,6 +47,10 @@ page = page.replace('__PAINTS_JSON__', json.dumps({m: [[p['ko'], p['code'], p['r
 import menu20  # noqa: E402
 page = page.replace('__MENU_JSON__', json.dumps({'rows': [[r[0], r[2], r[3]] for r in menu20.ROWS],
                                                  'groups': [[g[0], g[1], g[8]] for g in menu20.GROUPS]}, ensure_ascii=False))
+# 1.0.1: SIM_PLATFORM=aa builds the Android Auto page (AA_HUD_WIDE_VIEW: same drawing code, AA's turn list, no next-turn distance,
+# arrival as "HH:MM" text); SIM_CP_URL / SIM_AA_URL: the two pages' links for the switch at the top
+page = (page.replace('__PLATFORM__', os.environ.get('SIM_PLATFORM', 'cp'))
+        .replace('__CP_URL__', os.environ.get('SIM_CP_URL', '')).replace('__AA_URL__', os.environ.get('SIM_AA_URL', '')))
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 open(out, 'w', encoding='utf-8').write(page)
 print('%s: %d KB (wasm %d KB)' % (os.path.relpath(out), len(page) // 1024, os.path.getsize(wasm) // 1024))
