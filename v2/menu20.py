@@ -33,13 +33,14 @@ ROWS = [  # (file, label in English, label in Korean); ticked = the file absent 
     # 0.2.0-beta.31 (12/17, the user's video): on the MINI digital cluster the service set the cluster's selection to navigation only
     # (E0/0 702 Set 0400) before pictures and every 30 s: the iDrive 계기판 ticks (GREEN, 평균 연비, 날짜 ...) went. Off by default
     # (clusterhud switch kombi_nav 0): tick 계기판 > 내비게이션 yourself, with the others.
-    ('+kombi_nav_auto', 'Pick the cluster navigation view (restart)', '계기판 내비게이션 자동 선택 (재시작 후)'),
+    # beta.63 (the user 12/18: "필요없는거 빼"): the row '계기판 내비게이션 자동 선택' gone (its file kombi_nav_auto stays honoured by
+    # menu20_cpm.inc wvKombiSync: without it the service never sets the cluster's selection)
     # 0.2.0-beta.49: the test rows (MOST 기록, 공조·차량 번호 찾기, 계기판 숨은 항목 켜기) gone; the app's live view keeps the capture
     # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002), ticked by default
     # (hud_rx.inc wvKselTick puts the bit back while ticked)
     ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시'),
-    # 0.2.0-beta.50: the diagnostic probe (hud_rx.inc wvDiagThread), read only, a test: the A/C, the heating and the gear's S/M
-    ('+diag_probe', 'Diagnostic probe (A/C, heating, gear; read only)', '진단 연결 시험 (공조·열선·기어 찾기, 읽기만)'),
+    # 0.2.0-beta.50: the diagnostic probe (hud_rx.inc wvDiagThread); beta.63 (the user 12/18): its row gone, the app's
+    # '진단 연결 시험 보기' writes its switch diag_probe itself
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
@@ -255,7 +256,8 @@ def xml(s):
     s, n = re.subn(r'\n[ \t]*<button action="80" id="83" model="82"[^>]*/>', '', s)
     assert n == 1, 'the map entry: %d' % n
     # 0.2.0-beta.18 (the user, 12/16): no "Turn arrows >" (action 510) and no "iDrive controller >" (action 40) in the menu
-    for a in ('510', '40'):
+    # beta.63 (the user 12/18): no "Restart CarPlay" (action 144) either: "Restart to apply" (action 9) does it
+    for a in ('510', '40', '144'):
         s, n = re.subn(r'\n[ \t]*<button action="%s" [^>]*/>' % a, '', s)
         assert n == 1, 'the entry %s: %d' % (a, n)
     # beta.18: the car types of a MINI with a HUD only, as MINI Custom App had them: MINI 6WA (analogue) + HUD (action 128, hud_car
