@@ -529,6 +529,7 @@ int wvAskRpm(int fd) {
 // itself only now and then); the answer comes back to onData (wvEngineSpeedSeen). Nothing is set and no other function is asked. When
 // 05/00 gives no answer for 3 s, the diagnostic gateway is tried as before (beta.17/22) and MOST again after 60 s.
 bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt);  // after hud.h's sendIn (patch20.py): one Get, no data
+bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n);  // beta.60: declared for the MOST tunnel (patch20.py)
 volatile u32 g_wvVehSrc, g_wvMostRpmMs, g_wvMostRpmN, g_wvMostAskN, g_wvMostGiveUpMs;
 void wvEngineSpeedSeen(const u8 *d, u32 n) {
   if (n < 2)
@@ -824,9 +825,104 @@ void wvDiagRawLine(const char *dir, u32 ctrl, const u8 *b, u32 n, bool always) {
   wvDiagWrite(m);
 }
 enum { WV_UDS_GONE = -1, WV_UDS_REFUSED = -2, WV_UDS_SILENT = -3 };
+// beta.60 (the user 12/18: NBTFoundry/manager): the head unit's own MOST diagnosis tunnel, for cars whose gateway does not answer on
+// 6801 (this one: nothing in the OBD port). Facts from NBTFoundry/manager docs/engine-diagnostics.md (MPL-2.0; ID6 Apps, MIT, the
+// same): FBlock 06 (Diagnosis) instance F0 function 050 on the node that has it, a Set of 63 F0 31 01 0F 0B <ecu> <length u16> <UDS>
+// (routine 0F0B, the head unit's source 63); the report: two bytes, then 71 01 0F 0B <ecu> <length u16> <the unit's answer>, or
+// 7F 31 <code> (78: still working). Our own code; still 22 only. The node: the probe's MOST map (01/00 000 of every node).
+enum { WV_TUN_FD = -100 };
+volatile u32 g_wvTunNode, g_wvTunState;  // state: 0 idle, 1 waiting, 2 answer, 3 the unit refused, 4 the tunnel refused, 5 pending
+u8 g_wvTunEcu, g_wvTunCode, g_wvTunAns[64];
+u16 g_wvTunDid;
+u32 g_wvTunAnsN, g_wvTunErrs;
+void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiagMost)
+  u32 st = __atomic_load_n(&g_wvTunState, __ATOMIC_ACQUIRE);
+  if (st != 1 && st != 5)  // waiting (or told 'still working')
+    return;
+  if (op == 0xF) {
+    if (g_wvTunErrs++ < 8) {
+      char m[200], hx[120];
+      wvHex(hx, sizeof hx, d, n);
+      snprintf(m, sizeof m, "tunnel %04x: error %s", src, hx);
+      wvDiagWrite(m);
+    }
+    return;
+  }
+  for (u32 k = 0; k + 3 <= n && k <= 4; k++) {
+    if (k + 7 <= n && d[k] == 0x71 && d[k + 1] == 0x01 && d[k + 2] == 0x0F && d[k + 3] == 0x0B) {
+      if (d[k + 4] != g_wvTunEcu)
+        return;  // another unit's
+      u32 len = (u32)d[k + 5] << 8 | d[k + 6], an = n - k - 7 < len ? n - k - 7 : len;
+      const u8 *a = d + k + 7;
+      bool ok = an >= 3 && a[0] == 0x62 && a[1] == (u8)(g_wvTunDid >> 8) && a[2] == (u8)g_wvTunDid;
+      wvDiagRawLine("rx", 0x0650, d, n, ok);
+      if (ok) {
+        g_wvTunAnsN = an - 3 < sizeof g_wvTunAns ? an - 3 : sizeof g_wvTunAns;
+        for (u32 i = 0; i < g_wvTunAnsN; i++)
+          g_wvTunAns[i] = a[3 + i];
+        __atomic_store_n(&g_wvTunState, 2u, __ATOMIC_RELEASE);
+      } else if (an >= 3 && a[0] == 0x7F && a[1] == 0x22) {
+        g_wvTunCode = a[2];
+        __atomic_store_n(&g_wvTunState, a[2] == 0x78 ? 5u : 3u, __ATOMIC_RELEASE);
+      }
+      return;
+    }
+    if (d[k] == 0x7F && d[k + 1] == 0x31) {
+      wvDiagRawLine("rx", 0x0650, d, n, false);
+      g_wvTunCode = d[k + 2];
+      __atomic_store_n(&g_wvTunState, d[k + 2] == 0x78 ? 5u : 4u, __ATOMIC_RELEASE);
+      return;
+    }
+  }
+}
+int wvTunAsk22(u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {  // the probe's thread
+  u32 node = g_wvTunNode;
+  if (!node)
+    return WV_UDS_GONE;
+  u8 f[12] = { 0x63, 0xF0, 0x31, 0x01, 0x0F, 0x0B, ecu, 0, 3, 0x22, (u8)(did >> 8), (u8)did };
+  g_wvTunEcu = ecu, g_wvTunDid = did;
+  __atomic_store_n(&g_wvTunState, 1u, __ATOMIC_RELEASE);
+  wvDiagRawLine("tx", 0x0650, f, sizeof f, false);
+  if (!wvMostSet((u16)node, 0x06, 0xF0, 0x050, f, sizeof f)) {
+    __atomic_store_n(&g_wvTunState, 0u, __ATOMIC_RELEASE);
+    return WV_UDS_GONE;
+  }
+  u32 until = nowMs() + (g_wvDiagRaw ? 2000u : 700u), more = 0;  // the list's own: 2 s; the ranges: 0.7 s
+  int r = WV_UDS_SILENT;
+  for (;;) {
+    u32 s = __atomic_load_n(&g_wvTunState, __ATOMIC_ACQUIRE);
+    if (s == 2) {
+      u32 k = g_wvTunAnsN < n ? g_wvTunAnsN : n;
+      for (u32 i = 0; i < k; i++)
+        d[i] = g_wvTunAns[i];
+      r = (int)k;
+      break;
+    }
+    if (s == 3 || s == 4) {
+      *nrc = g_wvTunCode;
+      r = WV_UDS_REFUSED;
+      break;
+    }
+    u32 five = 5;
+    if (s == 5 && __atomic_compare_exchange_n(&g_wvTunState, &five, 1u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      // still working: 2 s more, five times at most (an answer that came meanwhile is not overwritten)
+      if (more++ < 5)
+        until = nowMs() + 2000u;
+    }
+    if ((int)(until - nowMs()) <= 0) {
+      wvDiagRawLine("rx", 0xffff, f, 0, false);  // (nothing in time)
+      break;
+    }
+    usleep(5000);
+  }
+  __atomic_store_n(&g_wvTunState, 0u, __ATOMIC_RELEASE);
+  return r;
+}
 // one 22 of an identifier: the data's length (into d, at most n), or WV_UDS_GONE (the connection), WV_UDS_REFUSED (its code in
-// *nrc), WV_UDS_SILENT (no answer in 400 ms; 2 s after a 'pending')
+// *nrc), WV_UDS_SILENT (no answer in 400 ms; 2 s after a 'pending'). fd WV_TUN_FD: through the MOST tunnel (beta.60)
 int wvAsk22(int fd, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {
+  if (fd == WV_TUN_FD)
+    return wvTunAsk22(ecu, did, d, n, nrc);
   u8 rq[11] = { 0, 0, 0, 5, 0, 1, 0xf4, ecu, 0x22, (u8)(did >> 8), (u8)did };
   wvDiagRawLine("tx", 1, rq + 6, 5, false);
   if (g_wvNet.send(fd, rq, sizeof rq, 0) != (long)sizeof rq)
@@ -871,6 +967,7 @@ struct WvDiagLink {
   int lease, fd;
   u32 heldMs;
   bool said;  // "connected" in the record once a run
+  bool tun;   // beta.60: the gateway does not answer: through the head unit's MOST tunnel
 };
 void wvDiagDrop(WvDiagLink &l) {
   if (l.fd >= 0)
@@ -882,6 +979,8 @@ void wvDiagDrop(WvDiagLink &l) {
 // true: connected; false: the lease is busy (*gone false) or the gateway does not answer (*gone true)
 bool wvDiagLink(WvDiagLink &l, bool *gone) {
   *gone = false;
+  if (l.tun)
+    return true;
   if (l.fd >= 0 && nowMs() - l.heldMs <= kWvDiagHoldMs)
     return true;
   if (l.fd >= 0) {
@@ -944,7 +1043,15 @@ bool wvDiagFirstRound(WvDiagLink &l) {
       bool gone;
       if (!wvDiagLink(l, &gone)) {
         if (gone) {
-          wvDiagSay("diag probe: the diagnostic gateway does not answer (6801): stopped");
+          if (g_wvTunNode) {  // beta.60
+            l.tun = true;
+            char t[160];
+            snprintf(t, sizeof t, "diag probe: the diagnostic gateway does not answer (6801): through the MOST tunnel (06.f0 at node %04x)",
+                     (u32)g_wvTunNode);
+            wvDiagSay(t);
+            continue;
+          }
+          wvDiagSay("diag probe: the diagnostic gateway does not answer (6801), and no MOST tunnel was found: stopped");
           return false;
         }
         usleep(200000);  // a gauge app has the gateway: its turn, then this identifier again
@@ -953,7 +1060,7 @@ bool wvDiagFirstRound(WvDiagLink &l) {
       u8 d[64], nrc = 0;
       char m[300], hx[200];
       g_wvDiagRaw = w.what != 0;
-      int r = wvAsk22(l.fd, w.ecu, (u16)did, d, sizeof d, &nrc);
+      int r = wvAsk22(l.tun ? (int)WV_TUN_FD : l.fd, w.ecu, (u16)did, d, sizeof d, &nrc);
       g_wvDiagRaw = false;
       asked++;
       if (r >= 0) {
@@ -1008,7 +1115,7 @@ void wvDiagWatch(WvDiagLink &l) {
       i = 0;
     WvDiagSeen &w = g_wvDg[i++];
     u8 d[64], nrc = 0;
-    int r = wvAsk22(l.fd, w.ecu, w.did, d, sizeof d, &nrc);
+    int r = wvAsk22(l.tun ? (int)WV_TUN_FD : l.fd, w.ecu, w.did, d, sizeof d, &nrc);
     if (r >= 0) {
       u32 k = (u32)(r < kWvDiagVal ? r : kWvDiagVal);
       bool same = k == w.len;
@@ -1056,7 +1163,7 @@ void *wvDiagThread(void *) {
     if (!wvNetLoad())
       wvDiagSay("diag probe: no socket calls in the HMI: nothing asked");
     else if (g_wvDiagOn) {
-      WvDiagLink l = { -1, -1, 0, false };
+      WvDiagLink l = { -1, -1, 0, false, false };
       if (wvDiagFirstRound(l) && g_wvDiagOn && g_wvDgN) {
         wvDiagWatch(l);
         watched = true;
@@ -1187,7 +1294,7 @@ void wvKselTick() {
 // so a press of the heating or a move of the lever shows which one it is (when the cluster has it on MOST at all)
 struct WvMp {
   u8 fb, inst, len, changes;
-  u16 fkt;
+  u16 fkt, node;  // beta.60: the node too (the vehicle data's and FBlock C0's functions besides the cluster's)
   u8 val[24];
 };
 enum { kWvMpMax = 240 };
@@ -1195,13 +1302,59 @@ WvMp g_wvMp[kWvMpMax];
 volatile u32 g_wvMpN, g_wvMpAt;
 volatile bool g_wvMpOn;
 u32 wvMpNode() { return g_wvKselSrc ? g_wvKselSrc : 0x0101; }
+// beta.60: functions the HMI's own firmware names (NBTFoundry/manager docs/most-functions.tsv, its proxy list: names only):
+// 05/00 228 GearBox, 229 DrivingCondition, 22C ReverseGear, 626 DrivingCondition2, CC2 GearIndicator, C73 (the driving mode),
+// C0 D09 GearboxProgramDisplay (in its CANDevices FBlock C0): asked of the node that has them, watched like the cluster's
+static const u16 kWvMpVeh[] = { 0x228, 0x229, 0x22C, 0x626, 0xCC2, 0xC73 };
+bool wvMpExtra(u8 fb, u16 fkt) {
+  if (fb == 0xC0)
+    return fkt == 0xD09;
+  if (fb != 0x05)
+    return false;
+  for (u32 i = 0; i < sizeof kWvMpVeh / sizeof kWvMpVeh[0]; i++)
+    if (kWvMpVeh[i] == fkt)
+      return true;
+  return false;
+}
+// beta.60: the MOST map: which node has which FBlocks (01/00 000 of every node address asked once a run), "map <node>: fb.inst ..."
+volatile bool g_wvMapOn;
+volatile u32 g_wvMapN, g_wvVehNode, g_wvC0Node, g_wvC0Inst;
+u16 g_wvMapSeen[64];
+void wvMapSeen(u32 src, const u8 *d, u32 n) {
+  for (u32 i = 0; i < g_wvMapN; i++)
+    if (g_wvMapSeen[i] == src)
+      return;
+  if (g_wvMapN < 64)
+    g_wvMapSeen[g_wvMapN] = (u16)src, g_wvMapN = g_wvMapN + 1;
+  char m[400];
+  u32 j = (u32)snprintf(m, sizeof m, "map %04x:", src);
+  for (u32 i = 0; i + 1 < n && j + 8 < sizeof m; i += 2) {
+    j += (u32)snprintf(m + j, sizeof m - j, " %02x.%02x", d[i], d[i + 1]);
+    if (d[i] == 0x06 && d[i + 1] == 0xF0 && !g_wvTunNode)
+      g_wvTunNode = src;
+    if (d[i] == 0x05 && d[i + 1] == 0 && !g_wvVehNode)
+      g_wvVehNode = src;
+    if (d[i] == 0xC0 && !g_wvC0Node)
+      g_wvC0Node = src, g_wvC0Inst = d[i + 1];
+  }
+  wvDiagWrite(m);
+}
 void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  // the MOST thread, every message
-  if (!g_wvMpOn || !g_wvDiagOn || src != wvMpNode() || (op != 0xC && op != 0xF))
+  if (g_wvDiagOn && fb == 0x06 && inst == 0xF0 && fkt == 0x050 && op != 0) {  // beta.60: the tunnel's reports
+    wvTunSeen(src, op, d, n);
+    return;
+  }
+  if (g_wvMapOn && fb == 0x01 && fkt == 0x000 && op == 0xC) {  // beta.60: the map
+    wvMapSeen(src, d, n);
+    return;
+  }
+  bool extra = wvMpExtra(fb, fkt);
+  if (!g_wvMpOn || !g_wvDiagOn || (src != wvMpNode() && !extra) || (op != 0xC && op != 0xF))
     return;
   char m[300], hx[200];
   wvHex(hx, sizeof hx, d, n);
   if (op == 0xF) {  // an error: only for the lists (which FBlocks, which functions)
-    if (fkt == 0 || fb == 0x01) {
+    if (fkt == 0 || fb == 0x01 || extra) {
       snprintf(m, sizeof m, "most %04x %02x.%02x %03x: error %s", src, fb, inst, fkt, hx);
       wvDiagWrite(m);
     }
@@ -1210,7 +1363,7 @@ void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  
   u32 k = n < 24 ? n : 24;
   for (u32 i = 0; i < g_wvMpN; i++) {
     WvMp &w = g_wvMp[i];
-    if (w.fb != fb || w.inst != inst || w.fkt != fkt)
+    if (w.fb != fb || w.inst != inst || w.fkt != fkt || w.node != src)
       continue;
     bool same = w.len == k;
     for (u32 j = 0; same && j < k; j++)
@@ -1232,15 +1385,43 @@ void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  
   wvDiagWrite(m);
   if (g_wvMpN < kWvMpMax && fkt != 0 && fb != 0x01) {
     WvMp &w = g_wvMp[g_wvMpN];
-    w.fb = fb, w.inst = inst, w.fkt = fkt, w.len = (u8)k, w.changes = 0;
+    w.fb = fb, w.inst = inst, w.fkt = fkt, w.node = (u16)src, w.len = (u8)k, w.changes = 0;
     for (u32 j = 0; j < k; j++)
       w.val[j] = d[j];
     g_wvMpN = g_wvMpN + 1;
   }
 }
+void wvMpMap() {  // beta.60, the probe's thread: the map, then the named vehicle functions
+  g_wvMapN = 0, g_wvVehNode = 0, g_wvC0Node = 0, g_wvC0Inst = 0, g_wvTunNode = 0;
+  g_wvMapOn = true;
+  wvDiagWrite("diag probe: the MOST map (01/00 000 of nodes 0100-013f and 1000-103f), Get only");
+  for (u32 b = 0; b < 2 && g_wvDiagOn; b++)
+    for (u32 a = 0; a < 0x40 && g_wvDiagOn; a++) {
+      wvMostGet((u16)((b ? 0x1000 : 0x0100) + a), 0x01, 0, 0x000);
+      usleep(15000);
+    }
+  usleep(800000);
+  g_wvMapOn = false;
+  char m[200];
+  snprintf(m, sizeof m, "diag probe: the MOST map: %u nodes answered; the diagnosis tunnel 06.f0 %s%04x; vehicle data 05.00 at %04x; c0 at %04x",
+           (u32)g_wvMapN, g_wvTunNode ? "at " : "not found ", (u32)g_wvTunNode, (u32)g_wvVehNode, (u32)g_wvC0Node);
+  wvDiagSay(m);
+  u32 veh = g_wvVehNode ? g_wvVehNode : g_wvVehSrc;
+  for (u32 i = 0; veh && i < sizeof kWvMpVeh / sizeof kWvMpVeh[0] && g_wvDiagOn; i++) {
+    wvMostGet((u16)veh, 0x05, 0, kWvMpVeh[i]);
+    usleep(30000);
+  }
+  if (g_wvC0Node) {
+    wvMostGet((u16)g_wvC0Node, 0xC0, (u8)g_wvC0Inst, 0x000);  // its function list
+    usleep(30000);
+    wvMostGet((u16)g_wvC0Node, 0xC0, (u8)g_wvC0Inst, 0xD09);
+  }
+  usleep(300000);
+}
 void wvMpRound() {  // the probe's thread
   g_wvMpN = 0, g_wvMpAt = 0;
   g_wvMpOn = true;
+  wvMpMap();  // beta.60
   u16 node = (u16)wvMpNode();
   char m[160];
   snprintf(m, sizeof m, "diag probe: the cluster's MOST functions (node %04x%s), Get only", node, g_wvKselSrc ? "" : ", not seen yet: 0101");
@@ -1272,7 +1453,7 @@ void wvMpStep() {  // one answered function asked again (its answer: wvDiagMost)
     g_wvMpAt = 0;
   WvMp &w = g_wvMp[g_wvMpAt];
   g_wvMpAt = g_wvMpAt + 1;
-  wvMostGet((u16)wvMpNode(), w.fb, w.inst, w.fkt);
+  wvMostGet(w.node, w.fb, w.inst, w.fkt);
 }
 // beta.37 had a read-only scan here (menu row climate_scan): gone in beta.49 (the A/C and the heating are not on MOST, 12/18)
 volatile u32 g_wvClSrc;  // the node that sends 71/00's status (222)
