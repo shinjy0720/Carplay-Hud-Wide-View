@@ -257,6 +257,14 @@ u32 adasRoundDist(u32 m) {
   if (m >= 1000) return (m + 50) / 100 * 100;
   return (m + 25) / 50 * 50;
 }
+// Wide View beta.55 (the user's video 12/18: the camera went at "50 m", before the camera): under 25 m the 50 m step made 0, and 0
+// hides the camera (rgwide.cpp: camDist 0 = none), so it went about 25 m short. The camera's own distance: 10 m steps under 100 m,
+// never below 10 m, until it is passed or out of the forward cone (rgadas.h above)
+u32 adasCamDist(u32 m) {
+  if (m >= 100) return adasRoundDist(m);
+  u32 r = (m + 5) / 10 * 10;
+  return r < 10 ? 10 : r;
+}
 
 // 스위치를 읽어 지금 그릴 값을 계산. 그릴 것이 없거나 꺼져 있으면 false.
 // MINI: 재생 시험(hud_adas_test) — cameras-test.bin 을 대신 읽는다(adasLoadDb 에 파일 이름)
@@ -532,13 +540,13 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
   v.over = (curSpeed > 0 && v.curLimit > 0 && curSpeed > v.curLimit);
   v.camFound = (h.found && h.type != 0);
   v.camLimit = (int)h.limit;
-  v.camDist = v.camFound ? adasRoundDist((u32)h.dist_m) : 0;
+  v.camDist = v.camFound ? adasCamDist((u32)h.dist_m) : 0;  // beta.55: never 0 while it is up
   {  // Wide View beta.41 (the user 12/17: the camera warning goes when the turn changes or the picture changes): when the camera that
     // was up goes, one line with why and where (40 at most): no longer in the forward cone (a turn, the heading), a reason above, or
     // the GPS gone
     static int s_upLat, s_upLon, s_upN;
     static u32 s_upDist, s_upLimit;
-    bool up = v.camFound != 0;
+    bool up = v.camFound != 0 && v.camDist != 0;  // beta.55: as drawn (rgwide.cpp shows none at 0)
     if (up && (h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
       s_upN++;
       char m[160];

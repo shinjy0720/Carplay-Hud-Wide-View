@@ -515,7 +515,7 @@ void fillAdas(wv::View &v, bool freeDrive) {
     v.cam = true;
     v.camLimit = (u32)av.camLimit;
     v.camOver = av.over != 0;
-    wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already in 50 m steps
+    wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already rounded (beta.55: 10 m steps under 100 m)
   }
   if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
     v.lim = true;
