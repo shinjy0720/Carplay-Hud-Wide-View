@@ -962,8 +962,12 @@ u32 g_wvSmLogN;
 void wvSmSet(u32 sm, int gate, int prog) {
   if (sm != g_wvSm && g_log && g_wvSmLogN++ < 80) {
     char m[160];
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: EGS 401d %02x 4025 %02x (gear %u) -> %s", gate & 0xff, prog & 0xff,
-             (u32)g_wvGear, sm == 1 ? "S" : sm == 2 ? "M" : "neither");
+    if (gate >= 0x100)  // beta.66: from the lever
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: GWS d5ad %02x (gear %u) -> %s", gate & 0xff, (u32)g_wvGear,
+               sm == 1 ? "S" : sm == 2 ? "M" : "neither");
+    else
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: EGS 401d %02x 4025 %02x (gear %u) -> %s", gate & 0xff, prog & 0xff,
+               (u32)g_wvGear, sm == 1 ? "S" : sm == 2 ? "M" : "neither");
     g_log(m);
   }
   bool chg = sm != g_wvSm;
@@ -990,14 +994,40 @@ void wvWheelAsk(u32 node) {
   }
   wvClimSet(7, v, !first);
 }
+// beta.66 (car 12/18 22:30, no paddles, EGS software 0f 23 80): 401d is refused (7f 22 31: not on that EGS), so S / M from the
+// lever (GWS d5ad, the same numbers as the paddle car's): 02 the S/M gate = S; in it 07 (M+) / 08 (M-), about 0.37 s long, = M until
+// the lever leaves the gate (01 the automatic gate; 06 a tap at P -> D). Asked every 0.2 s while in the gate, else every 0.5 s
+bool g_wvSmLever;   // the EGS has no 401d: the lever's way, for this start
+bool g_wvLeverM;    // a tap seen while in the gate
+int wvSmLever(u32 node) {  // the period to wait, ms
+  u8 d[8], nrc = 0;
+  int r = wvTunAsk22(0x5E, 0xD5AD, d, sizeof d, &nrc, node, true);
+  if (r < 1)
+    return r == WV_UDS_REFUSED ? 30000 : 500;  // (a GWS without d5ad: nothing to show, again in 30 s)
+  int v = r >= 2 ? d[1] : d[0];
+  if (v == 7 || v == 8) {
+    g_wvLeverM = true;
+    wvSmSet(2, 0x100 | v, -1);
+    return 200;
+  }
+  if (v == 2) {
+    wvSmSet(g_wvLeverM ? 2 : 1, 0x100 | v, -1);
+    return 200;
+  }
+  g_wvLeverM = false;
+  wvSmSet(0, 0x100 | v, -1);
+  return 500;
+}
 void *wvSmThread(void *) {
-  u32 fails = 0, offMs = 0, turn = 0;
+  u32 fails = 0, offMs = 0, wheelMs = 0;
+  int period = 500;
   bool off = false, said = false;
   for (;;) {
-    usleep(500000);
+    usleep((u32)period * 1000u);
+    period = 500;
     u32 now = nowMs();
-    if (++turn >= 4) {  // the steering wheel heating every 2 s (any gear)
-      turn = 0;
+    if (!wheelMs || now - wheelMs >= 2000u) {  // the steering wheel heating every 2 s (any gear)
+      wheelMs = now | 1u;
       u32 wn = wvRegHost(0x06F0);
       if (wn)
         wvWheelAsk(wn);
@@ -1016,6 +1046,7 @@ void *wvSmThread(void *) {
     if (!node)
       node = g_wvTunNode;
     if (off || !node || g < 4 || g > 14) {
+      g_wvLeverM = false;  // beta.66: out of a forward gear: the lever's M forgotten
       if (g_wvSm)
         wvSmSet(0, -1, -1);
       continue;
@@ -1026,8 +1057,19 @@ void *wvSmThread(void *) {
       snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: asked of EGS through the MOST tunnel (06.f0 at %04x) every 500 ms", node);
       g_log(m);
     }
+    if (g_wvSmLever) {  // beta.66
+      period = wvSmLever(node);
+      continue;
+    }
     u8 d[8], nrc = 0;
     int r = wvTunAsk22(0x18, 0x401D, d, sizeof d, &nrc, node, true);
+    if (r == WV_UDS_REFUSED && nrc == 0x31) {  // beta.66: this EGS has no 401d: the lever's way from now on
+      g_wvSmLever = true;
+      if (g_log)
+        g_log("CarPlayMenu: HUD: wide view: S/M: EGS 401d refused (31): from the lever (GWS d5ad: 02 S, 07 / 08 M)");
+      period = wvSmLever(node);
+      continue;
+    }
     int gate = r >= 1 ? d[0] : -1, prog = -1;
     if (gate == 0xC0) {  // beta.63 (car 12/18 20:14): the lever being tapped in the S/M gate (d5ad 07 M+ at the same time): M
       wvSmSet(2, gate, -1);
@@ -1250,12 +1292,14 @@ void wvMpStep();
 // beta.62: the gear and the steering wheel heating fast (the user 12/18: a tap of the paddle or the lever is short): these, when they
 // answered, asked twice between two of the others (each about every 0.5 s), their changes marked "(fast)"
 static const struct { u8 ecu; u16 did; } kWvDiagFast[] = {
-  { 0x18, 0x401D }, { 0x18, 0x4025 }, { 0x18, 0x403B }, { 0x5E, 0xD5AD }, { 0x40, 0xDA24 }, { 0x40, 0xD074 }, { 0x40, 0xD073 }, { 0x18, 0x4030 },
+  { 0x18, 0x401D }, { 0x18, 0x4025 }, { 0x18, 0x403B }, { 0x5E, 0xD5AD }, { 0x40, 0xDA24 }, { 0x40, 0xD074 }, { 0x40, 0xD073 },
+  // beta.66 (car 12/18 22:30, no paddles): 4030 out (a busy measured value on that EGS); the S/M candidates of that EGS in
+  { 0x18, 0x4006 }, { 0x18, 0x40C0 }, { 0x18, 0x40C1 }, { 0x18, 0x40FA },
 };
 void wvDiagWatch(WvDiagLink &l) {
   u32 start = nowMs(), changes = 0, i = 0, turn = 0, fi = 0;
-  u32 fast[8], fn = 0;
-  for (u32 x = 0; x < g_wvDgN && fn < 8; x++)
+  u32 fast[12], fn = 0;
+  for (u32 x = 0; x < g_wvDgN && fn < 12; x++)
     for (u32 k = 0; k < sizeof kWvDiagFast / sizeof kWvDiagFast[0]; k++)
       if (g_wvDg[x].ecu == kWvDiagFast[k].ecu && g_wvDg[x].did == kWvDiagFast[k].did)
         fast[fn++] = x;
