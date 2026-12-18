@@ -136,29 +136,57 @@ int wvTemp(u8 v) {  // half degrees -> tenths (0x36 -> 270); 0 and ff: LO / HI a
     return 999;
   return (int)v * 5;
 }
+// beta.58: the MOST thread (temperatures, AUTO, fan) and the menu's CDS watch (A/C, the seat heating) both change the climate: one at
+// a time; the file written only on a change
+volatile int g_wvClLock;
+void wvClimLock() {
+  while (__atomic_exchange_n(&g_wvClLock, 1, __ATOMIC_ACQUIRE))
+    usleep(1000);
+}
+void wvClimUnlock() { __atomic_store_n(&g_wvClLock, 0, __ATOMIC_RELEASE); }
+void wvClimWrite() {  // (locked)
+  char b[120];
+  const int *c = g_wvCl;
+  int k = snprintf(b, sizeof b, "clim1 %u %d %d %d %d %d %d %d %d\n", ++g_wvClSeq, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+  if (k > 0 && (u32)k < sizeof b)
+    wvFileWrite(kWvClimFile, b, (u32)k);
+}
+// beta.58 (car 12/18: iDrive's CDS has them, MOST not): one value from the menu's CDS watch, 2 the A/C (0/1), 5 / 6 the driver's /
+// passenger's seat heating (0..3). show false (the value CDS gives when the watch signs up): kept, not shown as a change
+void wvClimSet(int i, int v, bool show) {
+  if (i < 0 || i > 7)
+    return;
+  wvClimLock();
+  bool changed = g_wvCl[i] != v;
+  g_wvCl[i] = v;
+  if (changed && show)
+    wvClimWrite();
+  wvClimUnlock();
+}
 void wvClimSeen(bool passenger, const u8 *d, u32 n) {
   if (n < 11)
     return;
+  wvClimLock();
   int c[8];
   for (int i = 0; i < 8; i++)
     c[i] = g_wvCl[i];
   c[passenger ? 1 : 0] = wvTemp(d[10]);
   if (!passenger) {
-    c[2] = -1;                                  // A/C: not on MOST
+    // (the A/C, c[2], is not on MOST: beta.58 CDS's, kept)
     c[3] = d[9] == 1 ? 1 : d[9] == 0 ? 0 : -1;  // AUTO (beta.18)
     c[4] = d[8] <= 0x15 ? (int)d[8] / 3 : -1;   // fan 0..7
   }
   bool same = true;
   for (int i = 0; i < 8; i++)
     same = same && c[i] == g_wvCl[i];
-  if (same)
+  if (same) {
+    wvClimUnlock();
     return;
+  }
   for (int i = 0; i < 8; i++)
     g_wvCl[i] = c[i];
-  char b[120];
-  int k = snprintf(b, sizeof b, "clim1 %u %d %d %d %d %d %d %d %d\n", ++g_wvClSeq, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
-  if (k > 0 && (u32)k < sizeof b)
-    wvFileWrite(kWvClimFile, b, (u32)k);
+  wvClimWrite();
+  wvClimUnlock();
   if (g_log && g_wvClN++ < 40) {
     char m[160];
     snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: climate (71/00 %s): driver %d passenger %d AUTO %d fan %d", passenger ? "223" : "222",

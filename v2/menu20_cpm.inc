@@ -383,6 +383,26 @@ const char *const kProps[] = { "driving.gear", "driving.shiftIndicator", "drivin
 enum { kN = sizeof kProps / sizeof kProps[0], kText = 160 };
 char g_val[kN][kText];
 unsigned g_logged, g_dumpedRun;
+bool g_had[kN];  // beta.58: the first value (when signing up) is the state, not a change
+// beta.58 (car 12/18): the climate row's slots these fill (hud_rx.inc wvClimSet): 2 the A/C, 5 / 6 the seat heating; -1 none
+const int kClimSlot[kN] = { -1, -1, -1, 2, -1, -1, 5, 6, -1, -1 };
+int lastNumber(const char *t) {  // {"seatHeatDriver":3} -> 3; -1 when there is none
+  int k = -1;
+  for (int j = 0; t[j]; j++)
+    if (t[j] == ':')
+      k = j;
+  if (k < 0)
+    return -1;
+  const char *q = t + k + 1;
+  while (*q == ' ')
+    q++;
+  if (*q < '0' || *q > '9')
+    return -1;
+  int x = 0;
+  while (*q >= '0' && *q <= '9')
+    x = x * 10 + (*q++ - '0');
+  return x;
+}
 bmw::PluginApp *g_self;
 PostFn g_post;
 void *frameworkSym(const char *name) {
@@ -421,6 +441,12 @@ bool seen(int i, const bmw::BasicString<unsigned short> &v) {
   for (int k = 0; k <= n; k++)
     g_val[i][k] = t[k];
   say(i, t, "");
+  if (kClimSlot[i] >= 0) {  // beta.58: into the climate row (the A/C 0/1, the seats 0..3)
+    int x = lastNumber(t);
+    if (x >= 0 && x <= (kClimSlot[i] == 2 ? 1 : 3))
+      hud::wvClimSet(kClimSlot[i], x, g_had[i]);
+  }
+  g_had[i] = true;
   return true;
 }
 #define WV_CDS_STUB(k) bool on##k(void *, const bmw::BasicString<unsigned short> &v) { return seen(k, v); }
