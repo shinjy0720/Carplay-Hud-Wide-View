@@ -163,12 +163,13 @@ class WideView(T.EndToEnd):
         import threading
         import time
         gear = [3]
+        sm = [0]
         stop = [False]
 
         def feed():
             seq = 1
             while not stop[0]:
-                f.write_text('drv1 %u 0 0 %u\n' % (seq, gear[0]))
+                f.write_text('drv1 %u 0 0 %u %u\n' % (seq, gear[0], sm[0]))
                 seq += 1
                 time.sleep(0.2)
         threading.Thread(target=feed, daemon=True).start()
@@ -187,6 +188,14 @@ class WideView(T.EndToEnd):
         self.wait_rglog(lambda r: 'wide view: gear 7: forward, gear 3 engaged' in r, timeout=8)
         gear[0] = 5  # stopping: the first gear again, no D again (the gear in the log)
         self.wait_rglog(lambda r: 'wide view: gear 5: forward, gear 1 engaged' in r, timeout=8)
+        sm[0] = 1  # beta.62: S from the HMI (EGS 401d / 4025 through the tunnel), then M after a paddle, then D again
+        self.wait_rglog(lambda r: 'wide view: gear S (gear 1)' in r, timeout=8)
+        sm[0] = 2
+        self.wait_rglog(lambda r: 'wide view: gear M (gear 1)' in r, timeout=8)
+        gear[0] = 6
+        self.wait_rglog(lambda r: 'wide view: gear 6: forward, gear 2 engaged' in r, timeout=8)
+        sm[0] = 0
+        self.wait_rglog(lambda r: 'wide view: gear out of S / M (gear 2)' in r, timeout=8)
 
     def test_shift_light_threshold_from_the_menu(self):
         # the user (12/17): the menu's 5000 rpm did not flash at 5200 rpm. hud_shift "1" = 5000 rpm: 5200 rpm flashes
