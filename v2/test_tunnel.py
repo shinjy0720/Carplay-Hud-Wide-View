@@ -65,6 +65,12 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
     report(ecu, a, 8);
     return true;
   }
+  if (ecu == 0x18 && hi == 0x40 && (lo == 0x1d || lo == 0x25)) {  // beta.62: EGS, the S/M gate and S (02) / M (00)
+    bool m = access(FLAG2, 0) == 0;
+    u8 a[4] = { 0x62, hi, lo, (u8)(lo == 0x1d ? (flagOn() ? 0x80 : 0x00) : (m ? 0x00 : 0x02)) };
+    report(ecu, a, 4);
+    return true;
+  }
   u8 no[3] = { 0x7f, 0x22, 0x31 };
   report(ecu, no, 3);
   return true;
@@ -93,7 +99,58 @@ int main() {
 '''
 
 
+# beta.62: the gear's S / M (wvSmThread): the tunnel's node from the registry, a forward gear in, then the lever into the S/M gate (S),
+# then M (4025 00), then out again; the drive file's fifth field 0 / 1 / 2 / 0, and nothing in the probe's record
+MAIN_SM = r'''
+static int smNow() {
+  char b[80] = { 0 }; FILE *x = fopen(DRIVE, "r"); if (!x) return -1; size_t k = fread(b, 1, sizeof b - 1, x); fclose(x); b[k] = 0;
+  unsigned a, c, e, g, sm; int mo;
+  return sscanf(b, "drv1 %u %d %u %u %u", &a, &mo, &e, &g, &sm) == 5 ? (int)sm : -1;
+}
+static bool waitSm(int want) {
+  for (int i = 0; i < 60; i++) { if (smNow() == want) return true; usleep(100000); }
+  return false;
+}
+int main() {
+  g_testFlag = FLAG;
+  wvRegSeen(TUN_NODE, 0x06F0);
+  g_wvVehSrc = 0x5000;
+  g_wvGear = 5;  // the first gear
+  wvSmStart();
+  wvDriveWrite();
+  usleep(1500000);
+  if (smNow() != 0) return 3;                                     // D: neither
+  FILE *f = fopen(FLAG, "w"); fclose(f);
+  if (!waitSm(1)) return 4;                                       // S
+  f = fopen(FLAG2, "w"); fclose(f);
+  if (!waitSm(2)) return 5;                                       // M
+  unlink(FLAG);
+  if (!waitSm(0)) return 6;                                       // back in D
+  fprintf(stderr, "sets %d bad %d\n", g_testSets, g_testBadSets);
+  return g_testBadSets ? 2 : 0;
+}
+'''
+
+
 class Tunnel(unittest.TestCase):
+    def test_gear_s_and_m(self):
+        d = tempfile.mkdtemp(prefix='wv-sm-')
+        code = P.HUD_RX
+        code = code[:code.index('// MOST capture (switch most_capture')]
+        for f in ('climate', 'drive', 'pos', 'gps'):
+            code = code.replace('"/dev/shmem/carplaymenu-%s"' % f, '"%s/%s"' % (d, f))
+        code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
+        code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/hud_gear_off"', '"%s/gear_off"' % d)
+        stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
+        main = MAIN_SM.replace('DRIVE', '"%s/drive"' % d).replace('FLAG', '"%s/flag"' % d).replace('"%s/flag"2' % d, '"%s/flag2"' % d)
+        open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + main)
+        subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
+        p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout[-2000:] + p.stderr[-2000:])
+        self.assertIn('S/M: asked of EGS through the MOST tunnel (06.f0 at 1002)', p.stdout + p.stderr)
+        diag = os.path.join(d, 'diag.log')
+        self.assertFalse(os.path.exists(diag) and 'tx 0650' in open(diag).read())  # quiet: not in the probe's record
+
     def run_probe(self, defs):
         d = tempfile.mkdtemp(prefix='wv-tun-')
         code = P.HUD_RX
@@ -102,7 +159,7 @@ class Tunnel(unittest.TestCase):
             code = code.replace('"/dev/shmem/carplaymenu-%s"' % f, '"%s/%s"' % (d, f))
         code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
         code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/diag_probe"', '"%s/sw"' % d)
-        stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING
+        stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
         rd = ('static const char *rd() { static char b[1 << 20]; b[0] = 0; FILE *x = fopen("%s/diag.log", "r"); '
               'if (x) { size_t k = fread(b, 1, sizeof b - 1, x); b[k] = 0; fclose(x); } return b; }\n' % d)
         main = MAIN.replace('SW', '"%s/sw"' % d).replace('FLAG', '"%s/flag"' % d)

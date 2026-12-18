@@ -120,15 +120,18 @@ void wvIgnSeen(const u8 *d, u32 n) {  // e0 543: [1] 01 on, 00 off
 // /dev/shmem/carplaymenu-climate "clim1 <seq> <driver t> <passenger t> <A/C> <AUTO> <fan> <seat L> <seat R> <wheel>" (tenths; seq up when
 // one of them changes) and /dev/shmem/carplaymenu-drive "drv1 <seq> <mode 1 Sport 2 Green 0 Mid -1> <rpm>" (again every 500 ms: mm-ipod
 // takes it as not known after 2 s; rpm 0 = not known). beta.24: the revs are on MOST after all (05/00 0cd0, wvEngineSpeedSeen below).
-// beta.35: a fourth field, the gear's raw byte (05/00 228, wvGearSeen below), 0 = not known.
+// beta.35: a fourth field, the gear's raw byte (05/00 228, wvGearSeen below), 0 = not known. beta.62: a fifth, S / M (1 S, 2 M, 0 neither
+// or not known; wvSmThread below).
 const char *const kWvClimFile = "/dev/shmem/carplaymenu-climate", *const kWvDriveFile = "/dev/shmem/carplaymenu-drive";
 int g_wvCl[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 u32 g_wvClSeq, g_wvClN, g_wvDrSeq, g_wvDrMs, g_wvDrN;
 volatile int g_wvMode = -1;  // the MOST thread writes it, the revs thread reads it
 volatile u32 g_wvRpm, g_wvRpmMs;  // the revs from the DME (wvRpmThread below), when last read
 volatile u32 g_wvGear;            // beta.35: 05/00 228's raw byte (0 not known)
+volatile u32 g_wvSm, g_wvSmMs;    // beta.62: 1 S, 2 M (0 neither or not known), when last known (wvSmThread)
 void wvRpmStart();
 void wvGearTick();
+void wvSmStart();
 int wvTemp(u8 v) {  // half degrees -> tenths (0x36 -> 270); 0 and ff: LO / HI as the climate row reads them
   if (v == 0)
     return 0;
@@ -201,7 +204,8 @@ void wvDriveWrite() {
   char b[64];
   u32 rpm = g_wvRpmMs && (int)(nowMs() - g_wvRpmMs) < 1500 ? g_wvRpm : 0;  // the DME's revs (beta.17), 0 = not known
   // (signed: the stamp has bit 0 set, so it may be 1 ms ahead of the clock)
-  int k = snprintf(b, sizeof b, "drv1 %u %d %u %u\n", ++g_wvDrSeq, g_wvMode, rpm, (u32)g_wvGear);
+  u32 sm = g_wvSmMs && (int)(nowMs() - g_wvSmMs) < 2000 ? g_wvSm : 0;  // beta.62: S / M (wvSmThread), 0 not known
+  int k = snprintf(b, sizeof b, "drv1 %u %d %u %u %u\n", ++g_wvDrSeq, g_wvMode, rpm, (u32)g_wvGear, sm);
   if (k > 0 && (u32)k < sizeof b)
     wvFileWrite(kWvDriveFile, b, (u32)k);
   g_wvDrMs = nowMs() | 1u;
@@ -580,6 +584,7 @@ void wvGearSeen(const u8 *d, u32 n) {
 void wvGearTick() {  // every vehicle message (the MOST thread): a Get of 05/00 228 every second once its provider is known
   if (!g_wvVehSrc)
     return;
+  wvSmStart();  // beta.62
   u32 now = nowMs();
   if (g_wvGearAskMs && now - g_wvGearAskMs < 1000u)
     return;
@@ -836,8 +841,10 @@ u8 g_wvTunEcu, g_wvTunCode, g_wvTunAns[64];
 u16 g_wvTunDid;
 u32 g_wvTunAnsN, g_wvTunErrs;
 u32 g_wvTunHeard;
+volatile bool g_wvTunQuiet;  // beta.62: the gear's asks (wvSmThread): nothing in the probe's record
 void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiagMost)
-  if (g_wvTunHeard++ < 24) {  // beta.61: every 06.f0 050 message heard, raw (is the tunnel's report reaching us at all?)
+  bool quiet = g_wvTunQuiet;
+  if (!quiet && g_wvDiagOn && g_wvTunHeard++ < 24) {  // beta.61: every 06.f0 050 message heard, raw (is the tunnel's report reaching us at all?)
     char m[240], hx[180];
     wvHex(hx, sizeof hx, d, n);
     snprintf(m, sizeof m, "tunnel heard %04x op %x (%u bytes): %s", src, op, n, hx);
@@ -847,7 +854,7 @@ void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiag
   if (st != 1 && st != 5)  // waiting (or told 'still working')
     return;
   if (op == 0xF) {
-    if (g_wvTunErrs++ < 8) {
+    if (!quiet && g_wvTunErrs++ < 8) {
       char m[200], hx[120];
       wvHex(hx, sizeof hx, d, n);
       snprintf(m, sizeof m, "tunnel %04x: error %s", src, hx);
@@ -862,7 +869,8 @@ void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiag
       u32 len = (u32)d[k + 5] << 8 | d[k + 6], an = n - k - 7 < len ? n - k - 7 : len;
       const u8 *a = d + k + 7;
       bool ok = an >= 3 && a[0] == 0x62 && a[1] == (u8)(g_wvTunDid >> 8) && a[2] == (u8)g_wvTunDid;
-      wvDiagRawLine("rx", 0x0650, d, n, ok);
+      if (!quiet)
+        wvDiagRawLine("rx", 0x0650, d, n, ok);
       if (ok) {
         g_wvTunAnsN = an - 3 < sizeof g_wvTunAns ? an - 3 : sizeof g_wvTunAns;
         for (u32 i = 0; i < g_wvTunAnsN; i++)
@@ -875,26 +883,39 @@ void wvTunSeen(u32 src, u8 op, const u8 *d, u32 n) {  // the MOST thread (wvDiag
       return;
     }
     if (d[k] == 0x7F && d[k + 1] == 0x31) {
-      wvDiagRawLine("rx", 0x0650, d, n, false);
+      if (!quiet)
+        wvDiagRawLine("rx", 0x0650, d, n, false);
       g_wvTunCode = d[k + 2];
       __atomic_store_n(&g_wvTunState, d[k + 2] == 0x78 ? 5u : 4u, __ATOMIC_RELEASE);
       return;
     }
   }
 }
-int wvTunAsk22(u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {  // the probe's thread
-  u32 node = g_wvTunNode;
+// beta.62: the probe and the gear (wvSmThread) share the tunnel: one ask at a time (its state is one); node 0: the probe's g_wvTunNode
+volatile int g_wvTunLock;
+int wvTunAsk22In(u32 node, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc, bool quiet);
+int wvTunAsk22(u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc, u32 node = 0, bool quiet = false) {
+  while (__atomic_exchange_n(&g_wvTunLock, 1, __ATOMIC_ACQUIRE))
+    usleep(2000);
+  g_wvTunQuiet = quiet;
+  int r = wvTunAsk22In(node ? node : g_wvTunNode, ecu, did, d, n, nrc, quiet);
+  g_wvTunQuiet = false;
+  __atomic_store_n(&g_wvTunLock, 0, __ATOMIC_RELEASE);
+  return r;
+}
+int wvTunAsk22In(u32 node, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc, bool quiet) {  // the probe's thread or the gear's
   if (!node)
     return WV_UDS_GONE;
   u8 f[12] = { 0x63, 0xF0, 0x31, 0x01, 0x0F, 0x0B, ecu, 0, 3, 0x22, (u8)(did >> 8), (u8)did };
   g_wvTunEcu = ecu, g_wvTunDid = did;
   __atomic_store_n(&g_wvTunState, 1u, __ATOMIC_RELEASE);
-  wvDiagRawLine("tx", 0x0650, f, sizeof f, false);
+  if (!quiet)
+    wvDiagRawLine("tx", 0x0650, f, sizeof f, false);
   if (!wvMostSet((u16)node, 0x06, 0xF0, 0x050, f, sizeof f)) {
     __atomic_store_n(&g_wvTunState, 0u, __ATOMIC_RELEASE);
     return WV_UDS_GONE;
   }
-  u32 until = nowMs() + (g_wvDiagRaw ? 2000u : 700u), more = 0;  // the list's own: 2 s; the ranges: 0.7 s
+  u32 until = nowMs() + (g_wvDiagRaw && !quiet ? 2000u : 700u), more = 0;  // the list's own: 2 s; the ranges and the gear: 0.7 s
   int r = WV_UDS_SILENT;
   for (;;) {
     u32 s = __atomic_load_n(&g_wvTunState, __ATOMIC_ACQUIRE);
@@ -917,13 +938,99 @@ int wvTunAsk22(u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc) {  // the probe's thread
         until = nowMs() + 2000u;
     }
     if ((int)(until - nowMs()) <= 0) {
-      wvDiagRawLine("rx", 0xffff, f, 0, false);  // (nothing in time)
+      if (!quiet)
+        wvDiagRawLine("rx", 0xffff, f, 0, false);  // (nothing in time)
       break;
     }
     usleep(5000);
   }
   __atomic_store_n(&g_wvTunState, 0u, __ATOMIC_RELEASE);
   return r;
+}
+// beta.62: S and M (the user 12/18: "S로 넣으면 S1, M은 패들이나 레버를 앞뒤로 해야 뜬다"; the car's log 19:30 through the tunnel, the
+// lever in D, then S, then paddle +, paddle -): EGS 401d 80 = the lever in the S/M gate (00 in the automatic gate), and in that gate
+// EGS 4025 02 = S, 00 = M (00 also in P and D; it went 02 -> 00 at paddle + and stayed 00 at paddle -, when the cluster showed M).
+// Asked through the head unit's MOST tunnel (06.f0, its node from the registry, 1002 on that car) every 500 ms while a forward gear
+// is in (05/00 228 4..14), quietly (not in the probe's record); the menu's hud_gear_off stops it. No answers: again after 30 s.
+u32 wvRegHost(u16 key);  // beta.61, below
+const char *const kWvGearOff = "/var/opt/hmi/data/rw/carplaymenu/hud_gear_off";
+volatile bool g_wvSmThread;
+u32 g_wvSmLogN;
+void wvSmSet(u32 sm, int gate, int prog) {
+  if (sm != g_wvSm && g_log && g_wvSmLogN++ < 80) {
+    char m[160];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: EGS 401d %02x 4025 %02x (gear %u) -> %s", gate & 0xff, prog & 0xff,
+             (u32)g_wvGear, sm == 1 ? "S" : sm == 2 ? "M" : "neither");
+    g_log(m);
+  }
+  bool chg = sm != g_wvSm;
+  g_wvSm = sm;
+  g_wvSmMs = nowMs() | 1u;
+  if (chg)
+    wvDriveWrite();
+}
+void *wvSmThread(void *) {
+  u32 fails = 0, offMs = 0;
+  bool off = false, said = false;
+  for (;;) {
+    usleep(500000);
+    u32 now = nowMs();
+    if (!offMs || now - offMs >= 5000u) {
+      offMs = now | 1u;
+      int f = open(kWvGearOff, 0);
+      off = f >= 0;
+      if (f >= 0)
+        close(f);
+    }
+    u32 g = g_wvGear;
+    u32 node = wvRegHost(0x06F0);
+    if (!node)
+      node = g_wvTunNode;
+    if (off || !node || g < 4 || g > 14) {
+      if (g_wvSm)
+        wvSmSet(0, -1, -1);
+      continue;
+    }
+    if (!said && g_log) {
+      said = true;
+      char m[140];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: asked of EGS through the MOST tunnel (06.f0 at %04x) every 500 ms", node);
+      g_log(m);
+    }
+    u8 d[8], nrc = 0;
+    int r = wvTunAsk22(0x18, 0x401D, d, sizeof d, &nrc, node, true);
+    int gate = r >= 1 ? d[0] : -1, prog = -1;
+    if (gate == 0x80) {
+      int r2 = wvTunAsk22(0x18, 0x4025, d, sizeof d, &nrc, node, true);
+      prog = r2 >= 1 ? d[0] : -1;
+      if (prog >= 0)
+        wvSmSet(prog == 0x02 ? 1 : 2, gate, prog);
+    } else if (gate >= 0) {
+      wvSmSet(0, gate, -1);
+    }
+    if (gate < 0 || (gate == 0x80 && prog < 0)) {
+      if (++fails >= 6) {
+        if (g_log && g_wvSmLogN++ < 80)
+          g_log("CarPlayMenu: HUD: wide view: S/M: EGS does not answer through the tunnel: again in 30 s");
+        fails = 0;
+        if (g_wvSm)
+          wvSmSet(0, -1, -1);
+        for (int i = 0; i < 60; i++)  // (usleep: the HMI's imports have no sleep)
+          usleep(500000);
+      }
+    } else {
+      fails = 0;
+    }
+  }
+  return 0;
+}
+void wvSmStart() {  // the MOST thread
+  if (g_wvSmThread)
+    return;
+  g_wvSmThread = true;
+  int t;
+  if (pthread_create(&t, 0, wvSmThread, 0) != 0 && g_log)
+    g_log("CarPlayMenu: HUD: wide view: S/M: thread failed");
 }
 // one 22 of an identifier: the data's length (into d, at most n), or WV_UDS_GONE (the connection), WV_UDS_REFUSED (its code in
 // *nrc), WV_UDS_SILENT (no answer in 400 ms; 2 s after a 'pending'). fd WV_TUN_FD: through the MOST tunnel (beta.60)
@@ -1014,7 +1121,7 @@ bool wvDiagLink(WvDiagLink &l, bool *gone) {
   return true;
 }
 // what was answered, read again in turn while watching
-enum { kWvDiagMax = 160, kWvDiagVal = 24 };
+enum { kWvDiagMax = 256, kWvDiagVal = 24 };  // beta.62: 256 (12/18: the 160 were all taken)
 struct WvDiagSeen {
   u8 ecu, len, val[kWvDiagVal];
   u16 did;
@@ -1109,8 +1216,23 @@ bool wvDiagFirstRound(WvDiagLink &l) {
 // then the answered ones again in turn, every change in the record (15 min or 3000 changes at most)
 void wvMpRound();  // beta.59: the cluster's MOST functions (below, after the cluster selection)
 void wvMpStep();
+// beta.62: the gear and the steering wheel heating fast (the user 12/18: a tap of the paddle or the lever is short): these, when they
+// answered, asked twice between two of the others (each about every 0.5 s), their changes marked "(fast)"
+static const struct { u8 ecu; u16 did; } kWvDiagFast[] = {
+  { 0x18, 0x401D }, { 0x18, 0x4025 }, { 0x18, 0x403B }, { 0x5E, 0xD5AD }, { 0x40, 0xDA24 }, { 0x40, 0xD074 }, { 0x40, 0xD073 }, { 0x18, 0x4030 },
+};
 void wvDiagWatch(WvDiagLink &l) {
-  u32 start = nowMs(), changes = 0, i = 0;
+  u32 start = nowMs(), changes = 0, i = 0, turn = 0, fi = 0;
+  u32 fast[8], fn = 0;
+  for (u32 x = 0; x < g_wvDgN && fn < 8; x++)
+    for (u32 k = 0; k < sizeof kWvDiagFast / sizeof kWvDiagFast[0]; k++)
+      if (g_wvDg[x].ecu == kWvDiagFast[k].ecu && g_wvDg[x].did == kWvDiagFast[k].did)
+        fast[fn++] = x;
+  {
+    char m[120];
+    snprintf(m, sizeof m, "diag probe: the gear and the steering wheel heating fast: %u of them, each about every 0.5 s", fn);
+    wvDiagWrite(m);
+  }
   g_wvDiagWatching = true;
   while (g_wvDiagOn && g_wvDgN && nowMs() - start < kWvDiagWatchMs && changes < kWvDiagChangesMax) {
     bool gone;
@@ -1118,9 +1240,14 @@ void wvDiagWatch(WvDiagLink &l) {
       usleep(gone ? 1000000 : 200000);
       continue;
     }
+    if (++turn >= 3)  // (no %: the unit's libc has no division helper)
+      turn = 0;
+    bool isFast = fn && turn != 2;
     if (i >= g_wvDgN)
       i = 0;
-    WvDiagSeen &w = g_wvDg[i++];
+    if (fi >= fn)
+      fi = 0;
+    WvDiagSeen &w = isFast ? g_wvDg[fast[fi++]] : g_wvDg[i++];
     u8 d[64], nrc = 0;
     int r = wvAsk22(l.tun ? (int)WV_TUN_FD : l.fd, w.ecu, w.did, d, sizeof d, &nrc);
     if (r >= 0) {
@@ -1132,7 +1259,7 @@ void wvDiagWatch(WvDiagLink &l) {
         char m[300], was[100], now[100];
         wvHex(was, sizeof was, w.val, w.len);
         wvHex(now, sizeof now, d, k);
-        snprintf(m, sizeof m, "change ecu %02x %04x: %s-> %s", w.ecu, w.did, was, now);
+        snprintf(m, sizeof m, "change ecu %02x %04x: %s-> %s%s", w.ecu, w.did, was, now, isFast ? " (fast)" : "");
         wvDiagWrite(m);
         changes++;
         w.len = (u8)k;
@@ -1142,6 +1269,10 @@ void wvDiagWatch(WvDiagLink &l) {
     } else if (r != WV_UDS_REFUSED) {
       wvDiagDrop(l);
       usleep(100000);
+      continue;
+    }
+    if (isFast) {
+      usleep(5000);
       continue;
     }
     wvMpStep();  // beta.59: the cluster's functions in turn too
@@ -1378,7 +1509,7 @@ void wvHeard(u32 src) {
 void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  // the MOST thread, every message
   if (g_wvDiagOn)
     wvHeard(src);
-  if (g_wvDiagOn && fb == 0x06 && inst == 0xF0 && fkt == 0x050 && op != 0) {  // beta.60: the tunnel's reports
+  if (fb == 0x06 && inst == 0xF0 && fkt == 0x050 && op != 0) {  // beta.60: the tunnel's reports (beta.62: the gear's too)
     wvTunSeen(src, op, d, n);
     return;
   }

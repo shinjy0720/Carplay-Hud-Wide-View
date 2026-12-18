@@ -234,6 +234,7 @@ bool climNow(u32 now) {  // the climate row up (read at most every 300 ms)
 // driving mode and the revs come from: the MOST capture). Read at most every 100 ms; older than 2 s = not known (no rev counter).
 const char *const kDriveFile = "/dev/shmem/carplaymenu-drive";
 u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm, g_drGear;  // g_drGear (beta.35): 05/00 228's raw byte, 0 not known
+u32 g_drSm;  // beta.62: the fifth field, 1 S, 2 M (0 neither or not known; an older HMI writes none)
 int g_drSport = -1;
 bool sportNow(u32 now) {
   if (!g_drMs || now - g_drMs >= 100u) {
@@ -243,9 +244,10 @@ bool sportNow(u32 now) {
     if (n > 6 && b[0] == 'd' && b[1] == 'r' && b[2] == 'v' && b[3] == '1' && b[n - 1] == '\n') {
       const char *q = b + 4;
       u32 seq = (u32)sNum(q);
-      int sp = sNum(q), r = sNum(q), gr = sNum(q);  // an older HMI writes no gear: 0
+      int sp = sNum(q), r = sNum(q), gr = sNum(q), sm = sNum(q);  // an older HMI writes no gear (nor S / M): 0
       if (seq != g_drSeq) {
         g_drSeq = seq, g_drSport = sp, g_drRpm = r > 0 ? (u32)r : 0, g_drGear = gr > 0 && gr < 255 ? (u32)gr : 0;
+        g_drSm = sm == 1 || sm == 2 ? (u32)sm : 0;
         g_drSeenMs = now ? now : 1;
       }
     }
@@ -260,11 +262,27 @@ bool sportNow(u32 now) {
 // never again while driving: beta.47 (the user 12/17: "D came again every time the car stopped": beta.46 tied D to the first gear,
 // which comes back at every stop). The gears themselves show nothing in D (until 0.2.0-beta.45 grey numbers), their number is kept for
 // S n / M n once S and M are found. The gear itself in the log.
-u32 g_gearLast, g_gearMs;
+// beta.62 (the user 12/18; the car's log 19:30 through the MOST tunnel): S and M from the HMI (EGS 401d / 4025, drv1's fifth field):
+// in S or M the letter and the gear (05/00 228 - 4) stay while selected; M's triangle lit 1.5 s after a shift up / down; out of S / M
+// into D: D for 4 s (a change of the lever).
+u32 g_gearLast, g_gearMs, g_smLast, g_smNumLast, g_smShiftMs;
+bool g_smUp;
 void gearView(wv::View &v, u32 now) {
   v.gear = 0, v.gearNum = 0, v.gearRaw = 0, v.gearUp = v.gearDown = false;
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
   bool fwd = g >= 4 && g <= 14;
+  u32 sm = fwd && g_drSeenMs && now - g_drSeenMs < 2000u ? g_drSm : 0;
+  if (sm != g_smLast) {
+    static u32 n;
+    if (n++ < 60) {
+      char m[80];
+      snprintf(m, sizeof m, "wide view: gear %s (gear %u)", sm == 1 ? "S" : sm == 2 ? "M" : "out of S / M", fwd ? g - 4 : 0);
+      say(m);
+    }
+    if (!sm && fwd)
+      g_gearMs = now ? now : 1;  // S / M -> D: D for 4 s
+    g_smLast = sm, g_smNumLast = fwd ? g - 4 : 0, g_smShiftMs = 0;
+  }
   if (g != g_gearLast) {
     static u32 n;
     if (n++ < 60) {
@@ -283,6 +301,19 @@ void gearView(wv::View &v, u32 now) {
   }
   if (!g)
     return;
+  if (sm) {
+    u32 num = g - 4;
+    if (sm == 2 && num != g_smNumLast && g_smNumLast) {
+      g_smUp = num > g_smNumLast;
+      g_smShiftMs = now ? now : 1;
+    }
+    g_smNumLast = num;
+    v.gear = sm == 1 ? wv::kGearS : wv::kGearM;
+    v.gearNum = (u8)num;
+    if (sm == 2 && g_smShiftMs && now - g_smShiftMs < 1500u)
+      (g_smUp ? v.gearUp : v.gearDown) = true;
+    return;
+  }
 #ifdef WV_SIM  // the simulator only (S and M are not known from the car yet): 0x40 + n = S (gear n, 0 none), 0x60 + n = M
   if (g >= 0x40 && g < 0x80) {
     v.gear = g < 0x60 ? wv::kGearS : wv::kGearM;

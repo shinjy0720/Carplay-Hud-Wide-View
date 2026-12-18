@@ -94,17 +94,17 @@ class HmiRx(unittest.TestCase):
 
     def test_drive(self):
         o = self.out
-        self.assertEqual(o[8], 'drv1 1 0 0 0')
-        self.assertEqual(o[9], 'drv1 2 1 0 0')
+        self.assertEqual(o[8], 'drv1 1 0 0 0 0')
+        self.assertEqual(o[9], 'drv1 2 1 0 0 0')
         self.assertEqual(o[10], o[9])
-        self.assertEqual(o[11], 'drv1 3 1 0 0')
-        self.assertEqual(o[12], 'drv1 4 2 0 0')
+        self.assertEqual(o[11], 'drv1 3 1 0 0 0')
+        self.assertEqual(o[12], 'drv1 4 2 0 0 0')
 
     def test_gear(self):  # beta.35: 05/00 228's raw byte as the fourth field
         o = self.out
-        self.assertEqual(o[13], 'drv1 5 2 0 3')
+        self.assertEqual(o[13], 'drv1 5 2 0 3 0')
         self.assertEqual(o[14], o[13])
-        self.assertEqual(o[15], 'drv1 6 2 0 2')
+        self.assertEqual(o[15], 'drv1 6 2 0 2 0')
         self.assertEqual(o[16], o[15])
 
 
