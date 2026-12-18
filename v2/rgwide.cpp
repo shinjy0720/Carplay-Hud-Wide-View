@@ -1089,6 +1089,9 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   // beta.56 (the user 12/18, Android Auto: AA gives no next turn, so its row stays empty): with a route, the row under the divider
   // shows the song playing now all the time when nothing else is there (no next turn, not Sport's rev counter, no climate change,
   // no new song's 5 s); the menu's song switch still turns it off. Only the Android Auto build (build-aa.sh: -DWV_SONG_ALWAYS)
+  // beta.57 (the user 12/18: "a song change must not cover it"): in Sport the rev counter keeps the row, a new song's 5 s included
+  if (g_v.tacho)
+    g_v.song[0] = 0;
   if (route && have && o.song && !g_v.next && !g_v.tacho && !g_v.clim && !g_v.song[0] && g_w.song_known && g_w.title[0]) {
     char tt[128], aa[128];
     tidy(g_w.title, tt, sizeof tt);
