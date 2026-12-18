@@ -256,6 +256,7 @@ HUD = [
      "      g_wvClSrc = src;\n"
      "    wvKselTick();\n"
      "    wvDiagTick();  // Wide View beta.50: the diagnostic probe (menu row diag_probe)\n"
+     "    wvDiagMost(src, fb, inst, fkt, op, p + 32, an);  // Wide View beta.59: the cluster's answers during the probe\n"
      "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
 ]

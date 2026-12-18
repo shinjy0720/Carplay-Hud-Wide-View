@@ -64,7 +64,7 @@ int main() {
   if (access(SW, 0) == 0 || strstr(rd(), "diag probe: on")) { fprintf(stderr, "stale switch kept\n"); return 1; }
   g_wvDiagChkMs = 1;                                             // (the next tick at once)
   s = fopen(SW, "w"); fclose(s);
-  for (int i = 0; i < 1200 && !strstr(rd(), "first round done"); i++) { wvDiagTick(); usleep(100000); }
+  for (int i = 0; i < 2400 && !strstr(rd(), "first round done"); i++) { wvDiagTick(); usleep(100000); }
   FILE *f = fopen(FLAG, "w"); fclose(f);                         // the seat heating goes to level 2
   for (int i = 0; i < 100 && !strstr(rd(), "change ecu 40 d731"); i++) { wvDiagTick(); usleep(100000); }
   unlink(SW);
@@ -92,7 +92,7 @@ class Diag(unittest.TestCase):
         gw.flag = os.path.join(d, 'flag')
         gw.start()
         try:
-            subprocess.run([os.path.join(d, 't')], check=True, capture_output=True, text=True, timeout=200)
+            subprocess.run([os.path.join(d, 't')], check=True, capture_output=True, text=True, timeout=400)
         finally:
             gw.stop()
         log = open(os.path.join(d, 'diag.log')).read()
@@ -105,6 +105,7 @@ class Diag(unittest.TestCase):
         self.assertIn('change ecu 40 d731: 00 -> 02', log)
         self.assertEqual(len(__import__('re').findall(r'\d+ ecu 40 d731: 00 ', log)), 1, 'the named one not again in the range')
         self.assertIn('diag probe: off', log)
+        self.assertIn("the cluster's MOST functions: 2816 asked", log)          # beta.59: Get only, E0/00 + E0/01 ranges
         self.assertEqual(log.count('diag probe: off'), 1)
         self.assertEqual(log.count('diag probe: on'), 1)
         watch = log.split('first round done')[1]
