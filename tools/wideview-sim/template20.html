@@ -287,15 +287,20 @@ const show = (shown) => {
   const sli = $('sliBtn').getAttribute('aria-pressed') === 'true', ink = '#f4f4f2';
   cx.globalCompositeOperation = 'source-over';
   cx.fillStyle = '#000'; cx.fillRect(0, 0, 410, 119);
-  if (sli) {  // the car's SLI: a white face in a red ring, the limit in dark
-    const x = PX - 130, y = 86;
-    cx.beginPath(); cx.arc(x, y, 25, 0, 2 * Math.PI); cx.fillStyle = '#f2efe9'; cx.fill();
-    cx.lineWidth = 5; cx.strokeStyle = '#e8502f'; cx.stroke();
-    cx.fillStyle = '#2b2b2b'; cx.font = '700 20px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('30', x, y + 7);
+  // the car's own speed and SLI, measured on the HUD photos (12/16 night a/c, day e/f) in picture pixels from our picture's left edge:
+  // no SLI: digits ~29 px tall ending 17 px left, "km/h" from 11 px left to 30 px in (over our black); baseline 112
+  // SLI: the sign (r 27) centred 130 px left at y 85, digits ~33 px tall ending 43 px left, only the "k" shows (our picture covers the rest)
+  if (sli) {
+    const x = PX - 130, y = 85;
+    cx.beginPath(); cx.arc(x, y, 24, 0, 2 * Math.PI); cx.fillStyle = '#f2efe9'; cx.fill();
+    cx.lineWidth = 6; cx.strokeStyle = '#e8502f'; cx.stroke();
+    cx.fillStyle = '#2b2b2b'; cx.font = '700 21px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('30', x, y + 7.5);
   }
   cx.fillStyle = ink; cx.textAlign = 'right';
-  cx.font = '500 37px Inter, sans-serif'; cx.fillText(String(n('spd')), PX - (sli ? 44 : 14), 110);
-  cx.textAlign = 'left'; cx.font = '700 14px Inter, sans-serif'; cx.fillText('km/h', PX - (sli ? 7 : 10), 110);
+  cx.font = (sli ? '500 46px' : '500 40px') + ' Inter, sans-serif'; cx.fillText(String(n('spd')), PX - (sli ? 43 : 17), 112);
+  cx.textAlign = 'left'; cx.font = '700 17px Inter, sans-serif';
+  if (sli) { cx.save(); cx.beginPath(); cx.rect(0, 0, PX - 1, 119); cx.clip(); cx.fillText('km/h', PX - 9, 112); cx.restore(); }
+  else cx.fillText('km/h', PX - 11, 112);
   if (shown) {
     pic.getContext('2d').putImageData(shown, 0, 0);
     cx.globalCompositeOperation = 'lighten'; cx.drawImage(pic, PX, 0); cx.globalCompositeOperation = 'source-over';
