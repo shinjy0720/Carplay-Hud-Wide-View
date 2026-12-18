@@ -259,6 +259,11 @@ HUD = [
      "    wvDiagMost(src, fb, inst, fkt, op, p + 32, an);  // Wide View beta.59: the cluster's answers during the probe\n"
      "    wvStatusTick();  // Wide View beta.18: one status line every 30 s\n"
      "    if (fb != kFBlock) {\n      // 1.5.1: answers"),
+    # beta.61: every registry entry (device, FBlock.instance) to the probe: the MOST map without asking anyone (the car 12/18: no node
+    # answers 01/00 000; the registry lists them all, 06.f0 the diagnosis tunnel included)
+    ("      if (key == ((kAudioMaster << 8) | 0) && !am)\n        am = rd16(p + 4 + i * 4);\n",
+     "      if (key == ((kAudioMaster << 8) | 0) && !am)\n        am = rd16(p + 4 + i * 4);\n"
+     "      wvRegSeen(rd16(p + 4 + i * 4), key);  // Wide View beta.61\n"),
 ]
 
 CPM = [

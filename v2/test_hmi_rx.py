@@ -21,6 +21,7 @@ STUBS = r'''
 #include <fcntl.h>
 #include <unistd.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32;
+volatile u16 g_self, g_amHost;  // hud.h's (beta.61)
 static unsigned g_now = 1000;
 static unsigned nowMs() { return g_now; }
 static void logLine(const char *s) { fprintf(stderr, "%s\n", s); }

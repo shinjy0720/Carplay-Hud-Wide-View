@@ -25,6 +25,7 @@ STUBS = r'''
 #include <dlfcn.h>
 #include <pthread.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32;
+volatile u16 g_self, g_amHost;  // hud.h's (beta.61: the tunnel's candidates)
 static unsigned nowMs() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 static void logLine(const char *s) { fprintf(stderr, "%s\n", s); }
 static void (*g_log)(const char *) = logLine;
