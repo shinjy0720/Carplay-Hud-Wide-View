@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""0.2.0-beta.60: the diagnostic probe through the head unit's MOST diagnosis tunnel (v2/hud_rx.inc wvTunAsk22, wvMpMap) when no
+gateway answers on 6801 (nothing listens on 127.0.0.1:6801 here). A fake MOST ring in the stubs: node 1002 answers the map with
+05.00 06.f0 c0.01; a Set of 06.f0 050 is answered as the tunnel does (71 01 0f 0b <ecu> <len> <answer>); the GWS (5e) is 'still
+working' first, then answers its lever position, which changes later (a change line); the IHKA (78) refuses (7f 22 31); the SZL (02)
+never answers (left out after three); 05/00 229 (DrivingCondition) answers and changes too.
+
+    python3 v2/test_tunnel.py
+"""
+import os
+import subprocess
+import tempfile
+import unittest
+
+from test_hmi_rx import P
+from test_rpm import STUBS
+
+RING = r'''
+void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n);
+static const char *g_testFlag;
+static int g_testSets, g_testBadSets;
+static bool flagOn() { return access(g_testFlag, 0) == 0; }
+static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
+  if (fb == 0x01 && fkt == 0x000 && dst == 0x1002) {
+    u8 l[8] = { 0x01, 0x00, 0x05, 0x00, 0x06, 0xf0, 0xc0, 0x01 };
+    wvDiagMost(0x1002, 0x01, 0, 0x000, 0xC, l, 8);
+  }
+  if (fb == 0x05 && fkt == 0x229 && dst == 0x1002) {
+    u8 v[2] = { 0x01, (u8)(flagOn() ? 0x22 : 0x11) };
+    wvDiagMost(0x1002, 0x05, 0, 0x229, 0xC, v, 2);
+  }
+  return true;
+}
+static void report(u8 ecu, const u8 *a, u32 an) {
+  u8 r[80] = { 0xf0, 0x63, 0x71, 0x01, 0x0f, 0x0b, ecu, 0, (u8)an };
+  memcpy(r + 9, a, an);
+  wvDiagMost(0x1002, 0x06, 0xf0, 0x050, 0xC, r, 9 + an);
+}
+static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
+  if (fb != 0x06 || inst != 0xf0 || fkt != 0x050)
+    return false;
+  g_testSets++;
+  if (dst != 0x1002 || n != 12 || d[0] != 0x63 || d[1] != 0xf0 || d[2] != 0x31 || d[3] != 0x01 || d[4] != 0x0f || d[5] != 0x0b ||
+      d[7] != 0 || d[8] != 3 || d[9] != 0x22)
+    g_testBadSets++;
+  u8 ecu = d[6], hi = d[10], lo = d[11];
+  if (ecu == 0x02)
+    return true;  // the SZL: silent
+  if (ecu == 0x5e && hi == 0xd5 && lo == 0xad) {
+    u8 busy[5] = { 0xf0, 0x63, 0x7f, 0x31, 0x78 };
+    wvDiagMost(0x1002, 0x06, 0xf0, 0x050, 0xC, busy, 5);  // the tunnel still working
+    u8 a[4] = { 0x62, 0xd5, 0xad, (u8)(flagOn() ? 2 : 1) };
+    report(ecu, a, 4);
+    return true;
+  }
+  if (ecu == 0x40 && hi == 0xf1 && lo == 0x90) {
+    u8 a[8] = { 0x62, 0xf1, 0x90, 'W', 'M', 'W', 'X', 'R' };
+    report(ecu, a, 8);
+    return true;
+  }
+  u8 no[3] = { 0x7f, 0x22, 0x31 };
+  report(ecu, no, 3);
+  return true;
+}
+'''
+
+MAIN = r'''
+int main() {
+  g_wvGateway = "127.0.0.1";
+  g_testFlag = FLAG;
+  g_wvDiagChkMs = 1;
+  FILE *s = fopen(SW, "w"); fclose(s);
+  for (int i = 0; i < 3000 && !strstr(rd(), "first round done"); i++) { wvDiagTick(); usleep(100000); }
+  FILE *f = fopen(FLAG, "w"); fclose(f);                         // the lever into the M/S gate
+  for (int i = 0; i < 200 && !(strstr(rd(), "change ecu 5e d5ad") && strstr(rd(), "change most 1002 05.00 229")); i++) {
+    wvDiagTick(); usleep(100000);
+  }
+  unlink(SW);
+  for (int i = 0; i < 60 && !strstr(rd(), "diag probe: off"); i++) { wvDiagTick(); usleep(100000); }
+  fprintf(stderr, "sets %d bad %d\n", g_testSets, g_testBadSets);
+  return g_testBadSets ? 2 : 0;
+}
+'''
+
+
+class Tunnel(unittest.TestCase):
+    def test_probe_through_the_tunnel(self):
+        d = tempfile.mkdtemp(prefix='wv-tun-')
+        code = P.HUD_RX
+        code = code[:code.index('// MOST capture (switch most_capture')]
+        for f in ('climate', 'drive', 'pos', 'gps'):
+            code = code.replace('"/dev/shmem/carplaymenu-%s"' % f, '"%s/%s"' % (d, f))
+        code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
+        code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/diag_probe"', '"%s/sw"' % d)
+        stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING
+        rd = ('static const char *rd() { static char b[1 << 20]; b[0] = 0; FILE *x = fopen("%s/diag.log", "r"); '
+              'if (x) { size_t k = fread(b, 1, sizeof b - 1, x); b[k] = 0; fclose(x); } return b; }\n' % d)
+        main = MAIN.replace('SW', '"%s/sw"' % d).replace('FLAG', '"%s/flag"' % d)
+        open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + rd + main)
+        subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
+        p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=500)
+        log = open(os.path.join(d, 'diag.log')).read()
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:] + log[-3000:])
+        self.assertIn('map 1002: 01.00 05.00 06.f0 c0.01', log)
+        self.assertIn('the diagnosis tunnel 06.f0 at 1002', log)
+        self.assertIn('through the MOST tunnel (06.f0 at node 1002)', log)
+        self.assertIn('ecu 40 f190: 57 4d 57 58 52', log)                 # the VIN's first bytes through the tunnel
+        self.assertIn('ecu 5e d5ad: 01  | GWS lever position', log)       # after 'still working'
+        self.assertIn('ecu 78 d160: refused 31', log)
+        self.assertIn('ecu 02: no answer three times: left out', log)
+        self.assertIn('most 1002 05.00 229: 01 11', log)                  # DrivingCondition
+        self.assertIn('change ecu 5e d5ad: 01 -> 02', log)
+        self.assertIn('change most 1002 05.00 229: 01 11 -> 01 22', log)
+        self.assertIn('  tx 0650 (12 bytes): 63 f0 31 01 0f 0b 40 00 03 22 f1 90', log)  # the raw tunnel request
+        self.assertNotIn('gateway 127.0.0.1:6801 connected', log)
+        self.assertEqual(log.count('diag probe: off'), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

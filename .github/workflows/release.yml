@@ -94,6 +94,7 @@ jobs:
           python3 v2/test_capture.py  # 0.2.0-beta.22: busy MOST messages thinned in the capture
           python3 v2/test_rpm.py      # 0.2.0-beta.17: the revs from the DME over the diagnostic gateway (a fake one), Sport only
           python3 v2/test_diag.py     # 0.2.0-beta.50: the diagnostic probe (read only) against a fake gateway, the raw traffic in its log
+          python3 v2/test_tunnel.py   # 0.2.0-beta.60: the probe through the head unit's MOST diagnosis tunnel (no gateway), the MOST map
           sh v2/test_usb20.sh         # 0.2.0-beta.18: USB update and USB logs (mksh, a fake stick and installer)
           python3 v2/test_restart.py  # 0.2.0-beta.16: Restart to apply = app reset, never a hard reboot
           python3 v2/test_layout.py   # 0.2.0-beta.14: nothing under the cluster's speed, scrolling names, the arrival time from field 5
