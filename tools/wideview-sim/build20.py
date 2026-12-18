@@ -43,6 +43,10 @@ import json  # noqa: E402  (beta.19: the paints of each model for the page's col
 paints = json.load(open(os.path.join(ROOT, 'device', 'art', 'cars_color', 'colors.json'), encoding='utf-8'))
 page = page.replace('__PAINTS_JSON__', json.dumps({m: [[p['ko'], p['code'], p['rgb']] for p in v['paints']] for m, v in paints.items()},
                                                   ensure_ascii=False))
+# 1.0.1: the car menu's tree (v2/menu20.py ROWS / GROUPS), so the page's card is the car's: [file, Korean, place] / [key, parent, Korean]
+import menu20  # noqa: E402
+page = page.replace('__MENU_JSON__', json.dumps({'rows': [[r[0], r[2], r[3]] for r in menu20.ROWS],
+                                                 'groups': [[g[0], g[1], g[8]] for g in menu20.GROUPS]}, ensure_ascii=False))
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 open(out, 'w', encoding='utf-8').write(page)
 print('%s: %d KB (wasm %d KB)' % (os.path.relpath(out), len(page) // 1024, os.path.getsize(wasm) // 1024))
