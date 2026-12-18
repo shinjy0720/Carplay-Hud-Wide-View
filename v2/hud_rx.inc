@@ -993,6 +993,8 @@ bool wvDiagFirstRound(WvDiagLink &l) {
   return true;
 }
 // then the answered ones again in turn, every change in the record (15 min or 3000 changes at most)
+void wvMpRound();  // beta.59: the cluster's MOST functions (below, after the cluster selection)
+void wvMpStep();
 void wvDiagWatch(WvDiagLink &l) {
   u32 start = nowMs(), changes = 0, i = 0;
   g_wvDiagWatching = true;
@@ -1028,9 +1030,17 @@ void wvDiagWatch(WvDiagLink &l) {
       usleep(100000);
       continue;
     }
+    wvMpStep();  // beta.59: the cluster's functions in turn too
     usleep(40000);
   }
   g_wvDiagWatching = false;
+}
+void wvMpWatch() {  // beta.59: the gateway out (or nothing it answered): the cluster's functions alone, 15 min
+  u32 start = nowMs();
+  while (g_wvDiagOn && nowMs() - start < kWvDiagWatchMs) {
+    wvMpStep();
+    usleep(150000);
+  }
 }
 void *wvDiagThread(void *) {
   for (;;) {
@@ -1041,17 +1051,22 @@ void *wvDiagThread(void *) {
     g_wvDiagRuns++;
     if (g_log)
       g_log("CarPlayMenu: HUD: diag probe: on (/dev/shmem/carplaymenu-diag.log)");
+    wvMpRound();  // beta.59: the cluster's MOST functions first (Get only)
+    bool watched = false;
     if (!wvNetLoad())
       wvDiagSay("diag probe: no socket calls in the HMI: nothing asked");
-    else {
+    else if (g_wvDiagOn) {
       WvDiagLink l = { -1, -1, 0, false };
-      if (wvDiagFirstRound(l) && g_wvDiagOn) {
+      if (wvDiagFirstRound(l) && g_wvDiagOn && g_wvDgN) {
         wvDiagWatch(l);
-        if (g_wvDiagOn)
-          wvDiagWrite("diag probe: watching done (15 min or 3000 changes): untick the row and tick it again for more");
+        watched = true;
       }
       wvDiagDrop(l);
     }
+    if (!watched && g_wvDiagOn)
+      wvMpWatch();
+    if (g_wvDiagOn)
+      wvDiagWrite("diag probe: watching done (15 min): untick the row and tick it again for more");
     while (g_wvDiagOn)  // until the row is unticked (a new tick: a new run)
       usleep(500000);
     wvDiagWrite("diag probe: off");
@@ -1164,6 +1179,100 @@ void wvKselTick() {
     if (ok)
       g_wvKsel = v;  // the next row's change starts from this (the cluster's answer corrects it)
   }
+}
+// beta.59 (the user 12/18: the steering wheel heating and the gear's S / M show on the cluster): the cluster is a MOST node (its
+// selection E0/00 702 comes from it); what it offers there is asked, read only: its NetBlock's FBlock list (01/00 000) and the
+// functions of its FBlocks E0/00, E0/01 and 82/00 by Get (200-2FF, 400-7FF, C00-CFF), every answer in the probe's record
+// ("most <node> <fb.inst> <fkt>: <hex>"), then the answered ones asked again in turn and every change written ("change most ..."),
+// so a press of the heating or a move of the lever shows which one it is (when the cluster has it on MOST at all)
+struct WvMp {
+  u8 fb, inst, len, changes;
+  u16 fkt;
+  u8 val[24];
+};
+enum { kWvMpMax = 240 };
+WvMp g_wvMp[kWvMpMax];
+volatile u32 g_wvMpN, g_wvMpAt;
+volatile bool g_wvMpOn;
+u32 wvMpNode() { return g_wvKselSrc ? g_wvKselSrc : 0x0101; }
+void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  // the MOST thread, every message
+  if (!g_wvMpOn || !g_wvDiagOn || src != wvMpNode() || (op != 0xC && op != 0xF))
+    return;
+  char m[300], hx[200];
+  wvHex(hx, sizeof hx, d, n);
+  if (op == 0xF) {  // an error: only for the lists (which FBlocks, which functions)
+    if (fkt == 0 || fb == 0x01) {
+      snprintf(m, sizeof m, "most %04x %02x.%02x %03x: error %s", src, fb, inst, fkt, hx);
+      wvDiagWrite(m);
+    }
+    return;
+  }
+  u32 k = n < 24 ? n : 24;
+  for (u32 i = 0; i < g_wvMpN; i++) {
+    WvMp &w = g_wvMp[i];
+    if (w.fb != fb || w.inst != inst || w.fkt != fkt)
+      continue;
+    bool same = w.len == k;
+    for (u32 j = 0; same && j < k; j++)
+      same = w.val[j] == d[j];
+    if (same)
+      return;
+    if (w.changes < 30) {  // a busy one (a clock, a counter): quiet after 30
+      char was[100];
+      wvHex(was, sizeof was, w.val, w.len);
+      snprintf(m, sizeof m, "change most %04x %02x.%02x %03x: %s-> %s%s", src, fb, inst, fkt, was, hx, ++w.changes == 30 ? " (busy: quiet now)" : "");
+      wvDiagWrite(m);
+    }
+    w.len = (u8)k;
+    for (u32 j = 0; j < k; j++)
+      w.val[j] = d[j];
+    return;
+  }
+  snprintf(m, sizeof m, "most %04x %02x.%02x %03x: %s", src, fb, inst, fkt, hx);
+  wvDiagWrite(m);
+  if (g_wvMpN < kWvMpMax && fkt != 0 && fb != 0x01) {
+    WvMp &w = g_wvMp[g_wvMpN];
+    w.fb = fb, w.inst = inst, w.fkt = fkt, w.len = (u8)k, w.changes = 0;
+    for (u32 j = 0; j < k; j++)
+      w.val[j] = d[j];
+    g_wvMpN = g_wvMpN + 1;
+  }
+}
+void wvMpRound() {  // the probe's thread
+  g_wvMpN = 0, g_wvMpAt = 0;
+  g_wvMpOn = true;
+  u16 node = (u16)wvMpNode();
+  char m[160];
+  snprintf(m, sizeof m, "diag probe: the cluster's MOST functions (node %04x%s), Get only", node, g_wvKselSrc ? "" : ", not seen yet: 0101");
+  wvDiagWrite(m);
+  wvMostGet(node, 0x01, 0, 0x000);  // NetBlock FBlockIDs
+  usleep(300000);
+  // E0/00 and E0/01 by range; the HUD terminal 82/00 (pictures) only its function list
+  static const u8 kFbs[3][2] = { { 0xe0, 0 }, { 0xe0, 1 }, { 0x82, 0 } };
+  static const u16 kRanges[3][2] = { { 0x200, 0x2ff }, { 0x400, 0x7ff }, { 0xc00, 0xcff } };
+  u32 asked = 0;
+  for (u32 b = 0; b < 3 && g_wvDiagOn; b++) {
+    wvMostGet(node, kFbs[b][0], kFbs[b][1], 0x000);  // FktIDs
+    usleep(100000);
+    for (u32 r = 0; r < 3 && g_wvDiagOn && kFbs[b][0] == 0xe0; r++)
+      for (u32 f = kRanges[r][0]; f <= kRanges[r][1] && g_wvDiagOn && !(kFbs[b][1] == 1 && r == 0); f++) {
+        wvMostGet(node, kFbs[b][0], kFbs[b][1], (u16)f);
+        asked++;
+        usleep(12000);
+      }
+  }
+  usleep(500000);
+  snprintf(m, sizeof m, "diag probe: the cluster's MOST functions: %u asked, %u answered (changes logged from now)", asked, (u32)g_wvMpN);
+  wvDiagSay(m);
+}
+void wvMpStep() {  // one answered function asked again (its answer: wvDiagMost)
+  if (!g_wvMpN)
+    return;
+  if (g_wvMpAt >= g_wvMpN)
+    g_wvMpAt = 0;
+  WvMp &w = g_wvMp[g_wvMpAt];
+  g_wvMpAt = g_wvMpAt + 1;
+  wvMostGet((u16)wvMpNode(), w.fb, w.inst, w.fkt);
 }
 // beta.37 had a read-only scan here (menu row climate_scan): gone in beta.49 (the A/C and the heating are not on MOST, 12/18)
 volatile u32 g_wvClSrc;  // the node that sends 71/00's status (222)

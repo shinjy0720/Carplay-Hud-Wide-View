@@ -377,15 +377,42 @@ namespace wvcds {
 typedef bmw::Delegate<bool, const bmw::BasicString<unsigned short> &, void, void, void> CdsDelegate;
 typedef void (*PostFn)(bmw::PluginApp *, void *runnable, unsigned delayMs);
 typedef void (*CdsFn)(bmw::PluginApp *, bmw::BasicString<char> &, unsigned, const CdsDelegate &);
-const char *const kProps[] = { "driving.gear", "driving.shiftIndicator", "driving.mode", "climate.ACCompressor", "climate.ACMode",
-                               "climate.airConditionerCompressor", "climate.seatHeatDriver", "climate.seatHeatPassenger",
-                               "climate.driverSettings", "climate.passengerSettings" };
-enum { kN = sizeof kProps / sizeof kProps[0], kText = 160 };
+// beta.59 (the user 12/18: the steering wheel heating and the gear's S / M show on the cluster): every car property of the climate,
+// comfort, controls, driving, engine, sensors and vehicle groups watched (BimmerGestalt IDriveConnectKit's names), not only the ten
+// of beta.54 (which stay first: the climate slots below go by their place). A busy one (speed, revs, a clock) is quiet after 30
+// changes in the record; the climate slots still follow it.
+const char *const kProps[] = {
+  "driving.gear", "driving.shiftIndicator", "driving.mode", "climate.ACCompressor", "climate.ACMode",
+  "climate.airConditionerCompressor", "climate.seatHeatDriver", "climate.seatHeatPassenger", "climate.driverSettings",
+  "climate.passengerSettings",
+  // beta.59
+  "climate.ACSystemTemperatures", "climate.residualHeat", "climate.seatHeatDRR", "climate.seatHeatPSR", "climate.seatClimate",
+  "climate.seatClimatePassenger", "climate.fondSettings", "climate.ventilation", "climate.seatAutoClimateDR",
+  "climate.seatAutoClimatePS", "climate.armRestHeating",
+  "comfort.ambientLight", "comfort.ambientColour", "comfort.seatMemory",
+  "controls.convertibleTop", "controls.cruiseControl", "controls.defrostRear", "controls.headlights", "controls.lights",
+  "controls.startStopStatus", "controls.sunroof", "controls.turnSignal", "controls.windshieldWiper", "controls.startStopLEDs",
+  "controls.tcProxy",
+  "driving.acceleration", "driving.acceleratorPedal", "driving.brakeContact", "driving.clutchPedal", "driving.DSCActive",
+  "driving.ecoTip", "driving.keyPosition", "driving.parkingBrake", "driving.speedActual", "driving.speedDisplayed",
+  "driving.steeringWheel", "driving.drivingStyle", "driving.mode35up", "driving.FDRControl", "driving.ecoRange",
+  "driving.ecoRangeWon", "driving.trafficSignInfo1", "driving.trafficSignInfoVisibility", "driving.sliTextMessage",
+  "driving.sliNextSpeedLimitRecognition", "driving.sliActualSpeedLimitInfo", "driving.laneChange", "driving.rsConfigStatus",
+  "driving.orInfo",
+  "engine.consumption", "engine.info", "engine.RPMSpeed", "engine.status", "engine.temperature", "engine.torque",
+  "engine.rangeCalc",
+  "sensors.battery", "sensors.doors", "sensors.fuel", "sensors.PDCStatus", "sensors.seatOccupiedPassenger",
+  "sensors.seatOccupiedDriver", "sensors.seatbelt", "sensors.temperatureExterior", "sensors.temperatureInterior", "sensors.trunk",
+  "sensors.lid", "sensors.tirePressureWarning", "sensors.childSafetyLock",
+  "vehicle.type", "vehicle.units", "vehicle.dayNightChangeOver", "vehicle.powerStateHeadUnit", "vehicle.statePWF",
+  "vehicle.fasStatus", "vehicle.interactionDetection", "vehicle.partType" };
+enum { kN = sizeof kProps / sizeof kProps[0], kText = 160, kBusy = 30 };
+unsigned char g_changes[kN];
 char g_val[kN][kText];
 unsigned g_logged, g_dumpedRun;
 bool g_had[kN];  // beta.58: the first value (when signing up) is the state, not a change
 // beta.58 (car 12/18): the climate row's slots these fill (hud_rx.inc wvClimSet): 2 the A/C, 5 / 6 the seat heating; -1 none
-const int kClimSlot[kN] = { -1, -1, -1, 2, -1, -1, 5, 6, -1, -1 };
+int climSlot(int i) { return i == 3 ? 2 : i == 6 ? 5 : i == 7 ? 6 : -1; }
 int lastNumber(const char *t) {  // {"seatHeatDriver":3} -> 3; -1 when there is none
   int k = -1;
   for (int j = 0; t[j]; j++)
@@ -440,19 +467,22 @@ bool seen(int i, const bmw::BasicString<unsigned short> &v) {
     return true;
   for (int k = 0; k <= n; k++)
     g_val[i][k] = t[k];
-  say(i, t, "");
-  if (kClimSlot[i] >= 0) {  // beta.58: into the climate row (the A/C 0/1, the seats 0..3)
+  if (g_changes[i] < kBusy)
+    say(i, t, ++g_changes[i] == kBusy ? " (busy: quiet now)" : "");
+  int slot = climSlot(i);
+  if (slot >= 0) {  // beta.58: into the climate row (the A/C 0/1, the seats 0..3)
     int x = lastNumber(t);
-    if (x >= 0 && x <= (kClimSlot[i] == 2 ? 1 : 3))
-      hud::wvClimSet(kClimSlot[i], x, g_had[i]);
+    if (x >= 0 && x <= (slot == 2 ? 1 : 3))
+      hud::wvClimSet(slot, x, g_had[i]);
   }
   g_had[i] = true;
   return true;
 }
-#define WV_CDS_STUB(k) bool on##k(void *, const bmw::BasicString<unsigned short> &v) { return seen(k, v); }
-WV_CDS_STUB(0) WV_CDS_STUB(1) WV_CDS_STUB(2) WV_CDS_STUB(3) WV_CDS_STUB(4) WV_CDS_STUB(5) WV_CDS_STUB(6) WV_CDS_STUB(7)
-WV_CDS_STUB(8) WV_CDS_STUB(9)
-#undef WV_CDS_STUB
+// one handler for all: the delegate's object is the property's place (beta.59)
+bool onAny(void *o, const bmw::BasicString<unsigned short> &v) {
+  long i = (long)o;
+  return i >= 0 && i < kN ? seen((int)i, v) : true;
+}
 // bmw::Runnable: a vtable pointer only (its destructors and run() ours; the object is ours, never freed). Posted once, as the
 // iDrive apps do: run() signs up for the properties on the app thread. A small thread of ours (file writes only, no framework
 // calls) puts the current values into the probe's record whenever it starts a new run.
@@ -465,18 +495,18 @@ void noop(void *) {}
 void run(void *) {
   CdsFn cds = reinterpret_cast<CdsFn>(
       frameworkSym("_ZN3bmw9PluginApp33cdsAddPropertyChangedEventHandlerERNS_11BasicStringIcEEjRKNS_8DelegateIbRKNS1_ItEEvvvEE"));
-  typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
-  static const Stub stubs[kN] = { on0, on1, on2, on3, on4, on5, on6, on7, on8, on9 };
   if (cds)
     for (int i = 0; i < kN; i++) {
       bmw::BasicString<char> name(kProps[i]);
       CdsDelegate d;
-      d.object = g_self;
-      d.stub = stubs[i];
+      d.object = (void *)(long)i;
+      d.stub = onAny;
       cds(g_self, name, 0, d);
     }
-  logLine(cds ? "CarPlayMenu: HUD: cds: driving.gear, .shiftIndicator, .mode, climate (A/C, seat heating) watched (read only)"
-              : "CarPlayMenu: HUD: cds: no cdsAddPropertyChangedEventHandler in the framework: not watched");
+  char m[160];
+  snprintf(m, sizeof m, cds ? "CarPlayMenu: HUD: cds: %d car properties watched (read only: climate, comfort, controls, driving, engine, sensors, vehicle)"
+                            : "CarPlayMenu: HUD: cds: no cdsAddPropertyChangedEventHandler in the framework: not watched (%d)", (int)kN);
+  logLine(m);
 }
 void *dumper(void *) {
   for (;;) {
@@ -484,7 +514,8 @@ void *dumper(void *) {
     if (hud::g_wvDiagOn && hud::g_wvDiagRuns != g_dumpedRun) {
       g_dumpedRun = hud::g_wvDiagRuns;
       for (int i = 0; i < kN; i++)
-        say(i, g_val[i][0] ? g_val[i] : "(nothing yet)", " (now)");
+        if (g_val[i][0] || i < 10)  // beta.59: the ones this car has (and beta.54's ten)
+          say(i, g_val[i][0] ? g_val[i] : "(nothing yet)", " (now)");
     }
   }
   return 0;
