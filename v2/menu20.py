@@ -17,30 +17,49 @@ import json
 import os
 import re
 
-ROWS = [  # (file, label in English, label in Korean); ticked = the file absent ("+file": present)
-    ('wideview_off', 'Wide View picture', 'Wide View 화면'),
-    ('hud_eta_off', 'Arrival time and distance', '도착시간·남은거리'),
-    ('hud_lanes_off', 'Lane guidance', '차로 안내'),
-    ('hud_offnavi_off', 'Street and drive time (no route)', '경로 없을 때 동·도로·주행시간'),
-    ('hud_song_off', 'Song title on a change', '곡이 바뀌면 가수 - 제목 5초'),
-    ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임'),
-    ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라'),
-    ('hud_car_move_off', 'Car moves (no route)', '경로 없을 때 차 움직이기'),
-    ('hud_climate_off', 'Climate on a change', '공조 바뀔 때 표시'),
-    ('hud_tacho_off', 'Rev counter in Sport mode', 'Sport 모드에서 회전수 막대'),
-    ('hud_gear_off', 'Gear (S and M always, others 4 s)', '기어 표시 (S·M 상시, 나머지 4초)'),  # beta.35
-    ('hud_mode_word_off', 'Mode word on the divider (mid / green / sports)', '구분선 모드 글씨 (mid·green·sports)'),  # beta.42
-    # 0.2.0-beta.31 (12/17, the user's video): on the MINI digital cluster the service set the cluster's selection to navigation only
-    # (E0/0 702 Set 0400) before pictures and every 30 s: the iDrive 계기판 ticks (GREEN, 평균 연비, 날짜 ...) went. Off by default
-    # (clusterhud switch kombi_nav 0): tick 계기판 > 내비게이션 yourself, with the others.
-    # beta.63 (the user 12/18: "필요없는거 빼"): the row '계기판 내비게이션 자동 선택' gone (its file kombi_nav_auto stays honoured by
-    # menu20_cpm.inc wvKombiSync: without it the service never sets the cluster's selection)
-    # 0.2.0-beta.49: the test rows (MOST 기록, 공조·차량 번호 찾기, 계기판 숨은 항목 켜기) gone; the app's live view keeps the capture
-    # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002), ticked by default
-    # (hud_rx.inc wvKselTick puts the bit back while ticked)
-    ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시'),
-    # 0.2.0-beta.50: the diagnostic probe (hud_rx.inc wvDiagThread); beta.63 (the user 12/18): its row gone, the app's
-    # '진단 연결 시험 보기' writes its switch diag_probe itself
+# beta.64 (the user 12/18: "와이드 뷰 화면, 경로 안내중, 안심 주행중 3개의 큰 갈래로, 그 안을 상단 표시 / 하단 표시로"): every row has
+# its place: 'g' Wide View's own screen (the general rows), 'rt' / 'rb' with a route above / under the divider, 'ft' / 'fb' without a
+# route (안심 주행) above / under it. The route rows keep their old files; the no-route ones that used to share them have their own
+# (free_*: menu20_cpm.inc wvMigrate copies an old switched-off file once, so nothing switched off comes back)
+ROWS = [  # (file, label in English, label in Korean, place); ticked = the file absent ("+file": present)
+    ('wideview_off', 'Wide View picture', 'Wide View 화면', 'g'),
+    ('hud_mode_word_off', 'Mode word on the divider (mid / green / sports)', '구분선 모드 글씨 (mid·green·sports)', 'g'),  # beta.42
+    # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002),
+    # ticked by default (hud_rx.inc wvKselTick puts the bit back while ticked)
+    ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시', 'g'),
+    # with a route, above the divider
+    ('hud_lanes_off', 'Lane guidance', '차로 안내', 'rt'),
+    ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라', 'rt'),
+    ('hud_eta_off', 'Arrival time and distance', '도착시간·남은거리', 'rt'),
+    ('hud_gear_off', 'Gear (S and M always, others 4 s)', '기어 (S·M 상시, 나머지 4초)', 'rt'),  # beta.35
+    ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임', 'rt'),
+    # with a route, under the divider (in this order of precedence: the climate, a new song, Sport's revs, the next turn)
+    ('hud_next_off', 'Next turn', '다음 턴', 'rb'),  # beta.64 (was hud_eta_off's)
+    ('hud_song_off', 'Song title on a change', '곡이 바뀌면 가수 - 제목 5초', 'rb'),
+    ('hud_climate_off', 'Climate on a change', '공조 바뀔 때 (핸들열선 포함)', 'rb'),
+    ('hud_tacho_off', 'Rev counter in Sport mode', 'Sport 모드에서 회전수 막대', 'rb'),
+    # without a route (안심 주행), above the divider
+    ('free_adas_off', 'Speed cameras and zones (no route)', '과속·구간단속 카메라', 'ft'),
+    ('free_gear_off', 'Gear (no route)', '기어 (S·M 상시, 나머지 4초)', 'ft'),
+    ('hud_car_move_off', 'Car moves (no route)', '차 움직이기', 'ft'),
+    # without a route, under the divider
+    ('hud_offnavi_off', 'Street (no route)', '동·도로', 'fb'),
+    ('free_drive_off', 'Drive time (no route)', '주행시간', 'fb'),  # beta.64 (was hud_offnavi_off's)
+    ('free_song_off', 'Song title on a change (no route)', '곡이 바뀌면 가수 - 제목 5초', 'fb'),
+    ('free_climate_off', 'Climate on a change (no route)', '공조 바뀔 때 (핸들열선 포함)', 'fb'),
+    ('free_tacho_off', 'Rev counter in Sport mode (no route)', 'Sport 모드에서 회전수 막대', 'fb'),
+    # gone: beta.49 the test rows, beta.63 '계기판 내비게이션 자동 선택' (kombi_nav_auto stays honoured by wvKombiSync) and
+    # '진단 연결 시험' (the app's '진단 연결 시험 보기' writes diag_probe itself)
+]
+assert len(ROWS) <= 20, 'row_ids has room for 20 rows'
+# beta.64: the submenus: (key, its button's place, hmiAction, state, button, text model, text, English, Korean)
+GROUPS = [
+    ('r', 'g', 1700, 1701, 1702, 1703, 600, 'With a route', '경로 안내중'),
+    ('f', 'g', 1704, 1705, 1706, 1707, 601, 'Without a route (safe driving)', '안심 주행중'),
+    ('rt', 'r', 1708, 1709, 1710, 1711, 602, 'Above the divider', '상단 표시'),
+    ('rb', 'r', 1712, 1713, 1714, 1715, 603, 'Under the divider', '하단 표시'),
+    ('ft', 'f', 1716, 1717, 1718, 1719, 604, 'Above the divider', '상단 표시'),
+    ('fb', 'f', 1720, 1721, 1722, 1723, 605, 'Under the divider', '하단 표시'),
 ]
 MIDS = [  # (word or None for no file, English, Korean)
     (None, 'Song now (always)', '지금 곡 (항상)'),
@@ -184,6 +203,7 @@ def once(s, a, b, tag):
 def xml(s):
     acts = ['<hmiAction id="%d" target="%d"/>' % (ACT_SUB, ST_SUB), '<hmiAction id="%d" target="%d"/>' % (ACT_MID, ST_MID)]
     acts += ['<raAction id="%d"/>' % row_ids(k)[0] for k in range(len(ROWS))]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (g[2], g[3]) for g in GROUPS]  # beta.64
     acts += ['<raAction id="%d"/>' % mid_ids(j)[0] for j in range(len(MIDS))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_MOV, ST_MOV)] + ['<raAction id="%d"/>' % mov_ids(j)[0] for j in range(len(MOVES))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_SFT, ST_SFT)] + ['<raAction id="%d"/>' % sft_ids(j)[0] for j in range(len(SHIFTS))]
@@ -192,6 +212,7 @@ def xml(s):
     acts += ['<raAction id="%d"/>' % col_ids(m, j)[0] for m, car, j, lab in col_rows()]
     mods = ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_SUB, TXT_SUB),
             '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MID, TXT_MID)]
+    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (g[5], g[6]) for g in GROUPS]  # beta.64
     for k in range(len(ROWS)):
         a, c, m, t, x = row_ids(k)
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
@@ -223,9 +244,12 @@ def xml(s):
     ci = m.group(1)
     s = once(s, m.group(0), m.group(0) + '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_SUB, CMP_SUB, TXM_SUB), 'entry')
     si = ci[:-4] if len(ci) >= 4 else ''
-    rows = ''.join('\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + row_ids(k)[:4]) for k in range(len(ROWS)))
-    rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
-    rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MOV, CMP_MOV, TXM_MOV)  # beta.26
+    def place(key):  # beta.64: a place's rows, then its submenus' buttons
+        out = ''.join('\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + row_ids(k)[:4])
+                      for k in range(len(ROWS)) if ROWS[k][3] == key)
+        out += ''.join('\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, g[2], g[4], g[5]) for g in GROUPS if g[1] == key)
+        return out
+    rows = place('g')
     rows += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_SFT, CMP_SFT, TXM_SFT)  # beta.29
     radios = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mid_ids(j)[:4])
                      for j in range(len(MIDS)))
@@ -233,6 +257,13 @@ def xml(s):
                       for m in range(len(CAR_ORDER)))  # beta.19: the paints, a list a model
     states = ('\n%s<hmiState id="%d" text="Wide View (HUD)" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
               % (si, ST_SUB, TXM_SUB, si, rows, si, si))
+    for g in GROUPS:  # beta.64: 경로 안내중 / 안심 주행중, each with 상단 표시 / 하단 표시
+        body = place(g[0])
+        if g[0] == 'ft':  # without a route, above the divider: the middle's picture and the car's crossing time too
+            body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
+            body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MOV, CMP_MOV, TXM_MOV)  # beta.26
+        states += ('\n%s<hmiState id="%d" text="%s" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+                   % (si, g[3], g[7], g[5], si, body, si, si))
     states += ('\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                % (si, ST_MID, TXM_MID, si, radios, si, si))
     mv = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + mov_ids(j)[:4])
@@ -281,8 +312,11 @@ def xml(s):
 def texts(s, ko_path):
     add = {TXT_SUB: 'Wide View (HUD)', TXT_MID: 'Middle without a route'}
     ko = dict(KO)
-    ko.update({TXT_SUB: 'Wide View (HUD)', TXT_MID: '경로 없을 때 가운데 화면'})
-    for k, (f, en, kr) in enumerate(ROWS):
+    ko.update({TXT_SUB: 'Wide View (HUD)', TXT_MID: '가운데 화면'})  # beta.64: now under 안심 주행중 › 상단 표시
+    for g in GROUPS:  # beta.64
+        add[g[6]] = g[7]
+        ko[g[6]] = g[8]
+    for k, (f, en, kr, g) in enumerate(ROWS):
         add[row_ids(k)[4]] = en
         ko[row_ids(k)[4]] = kr
     for j, (w, en, kr) in enumerate(MIDS):
@@ -292,7 +326,7 @@ def texts(s, ko_path):
         add[x] = en
         ko[x] = kr
     add[TXT_MOV] = 'Car crossing time (no route)'
-    ko[TXT_MOV] = '경로 없을 때 차 움직이는 시간'
+    ko[TXT_MOV] = '차 움직이는 시간'
     for j, (mn, en, kr) in enumerate(MOVES):
         add[mov_ids(j)[4]] = en
         ko[mov_ids(j)[4]] = kr
@@ -325,9 +359,9 @@ def texts(s, ko_path):
 
 def cpm(s):
     rows = ',\n'.join('  { "%s", %du, %du, %s }' % (f.lstrip('+'), row_ids(k)[0], row_ids(k)[2], 'true' if f[0] == '+' else 'false')
-                      for k, (f, en, kr) in enumerate(ROWS))
+                      for k, (f, en, kr, g) in enumerate(ROWS))
     mids = ',\n'.join('  { %s, %du, %du }' % ('"%s"' % w if w else '0', mid_ids(j)[0], mid_ids(j)[2]) for j, (w, en, kr) in enumerate(MIDS))
-    labels = ', '.join('"%s"' % en for f, en, kr in ROWS)
+    labels = ', '.join('"%s"' % en for f, en, kr, g in ROWS)
     picks = [('hud_car_move_min', str(mn), mn == 5, mov_ids(j), en) for j, (mn, en, kr) in enumerate(MOVES)]
     picks += [('hud_shift', str(k), k == 3, sft_ids(j), en) for j, (k, en, kr) in enumerate(SHIFTS)]
     pick_rows = ',\n'.join('  { "%s", \'%s\', %s, %du, %du, "%s" }' % (f, c, 'true' if d else 'false', ids[0], ids[2], en)

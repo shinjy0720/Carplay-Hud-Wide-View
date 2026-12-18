@@ -956,6 +956,7 @@ int wvTunAsk22In(u32 node, u8 ecu, u16 did, u8 *d, u32 n, u8 *nrc, bool quiet) {
 // is in (05/00 228 4..14), quietly (not in the probe's record); the menu's hud_gear_off stops it. No answers: again after 30 s.
 u32 wvRegHost(u16 key);  // beta.61, below
 const char *const kWvGearOff = "/var/opt/hmi/data/rw/carplaymenu/hud_gear_off";
+const char *const kWvGearOffFree = "/var/opt/hmi/data/rw/carplaymenu/free_gear_off";  // beta.64
 volatile bool g_wvSmThread;
 u32 g_wvSmLogN;
 void wvSmSet(u32 sm, int gate, int prog) {
@@ -1003,10 +1004,12 @@ void *wvSmThread(void *) {
     }
     if (!offMs || now - offMs >= 5000u) {
       offMs = now | 1u;
-      int f = open(kWvGearOff, 0);
-      off = f >= 0;
+      int f = open(kWvGearOff, 0), f2 = open(kWvGearOffFree, 0);  // beta.64: off only when off with and without a route
+      off = f >= 0 && f2 >= 0;
       if (f >= 0)
         close(f);
+      if (f2 >= 0)
+        close(f2);
     }
     u32 g = g_wvGear;
     u32 node = wvRegHost(0x06F0);

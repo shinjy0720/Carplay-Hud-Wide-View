@@ -119,6 +119,9 @@ u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
 
 struct Opts {
   bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear, modeWord;
+  // beta.64 (the user 12/18: the menu in 경로 안내중 / 안심 주행중, each 상단 / 하단): the no-route ones (rgw_step puts them in place of
+  // song / clim / tacho / gear without a route), the next turn (was eta's), the cameras with and without a route, the drive time
+  bool songF, climF, tachoF, gearF, next, adasR, adasF, drive;
   u8 car, paint;  // car 1..5 f56 f55 f57 f54 f60; paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>)
   u8 mid;          // no car: 0 the song always, 1 on a change, 2 nothing
   u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
@@ -143,6 +146,9 @@ const Opts &opts(u32 now) {
     g_o.tacho = !has("hud_tacho_off");
     g_o.gear = !has("hud_gear_off");  // beta.35
     g_o.modeWord = !has("hud_mode_word_off");  // beta.42
+    g_o.songF = !has("free_song_off"), g_o.climF = !has("free_climate_off"), g_o.tachoF = !has("free_tacho_off");  // beta.64
+    g_o.gearF = !has("free_gear_off"), g_o.next = !has("hud_next_off"), g_o.drive = !has("free_drive_off");
+    g_o.adasR = !has("hud_adas_off"), g_o.adasF = !has("free_adas_off");
     char z[12] = { 0 };
     int zn = cfgRead("hud_tz", z, sizeof z - 1);
     g_o.tz = 540;
@@ -672,8 +678,9 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
     v.laneBits[i] = (u8)bits;
     v.laneRec[i] = g.lanes[i].status >= 1;
   }
-  fillAdas(v, false);
-  if (w.has_next && o.eta) {
+  if (o.adasR)  // beta.64: the cameras with a route (경로 안내중 › 상단)
+    fillAdas(v, false);
+  if (w.has_next && o.next) {  // beta.64: its own switch (was eta's)
     v.next = true;
     v.nKind = wv::kindOf(w.next_type, w.next_angle, w.next_side);
     wv::fmtDist(w.next_step, v.nNum, sizeof v.nNum, &v.nUnit);
@@ -686,9 +693,11 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
 
 void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   v.free = true;
-  fillAdas(v, true);
-  if (o.addr) {  // the row under the divider: "동 · 도로" and the driving time (since CarPlay connected or the engine started)
+  if (o.adasF)  // beta.64: the cameras without a route (안심 주행중 › 상단)
+    fillAdas(v, true);
+  if (o.addr)  // the row under the divider: "동 · 도로" and the driving time (since CarPlay connected or the engine started)
     wv::scopy(v.road, sizeof v.road, addrLine());
+  if (o.drive) {  // beta.64: the drive time its own row switch (was the street's)
     u32 min = udiv(now - g_t0, 60000u);
     char m[4];
     wv::utoa(v.drive, sizeof v.drive, udiv(min, 60u));
@@ -986,7 +995,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
       ign = hg.ign;
     }
   }
-  const Opts &o = opts(now);
+  Opts o = opts(now);  // beta.64: a copy, the no-route switches put in place below
   {  // beta.18: one line every 30 s with what came from the HMI (car 12/16: no camera, no rev counter, and nothing said why)
     static u32 s_ms;
     if (!s_ms || now - s_ms >= 30000u) {
@@ -1068,6 +1077,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   // the picture of this cycle, as the 1.6 glue made it (device/wideview.h wideRound / wideFree)
   zero(&g_v, sizeof g_v);
   rg_wide_get(&g_w);
+  if (!(route && have))  // beta.64: without a route (안심 주행) its own rows for the song, the climate, the revs and the gear
+    o.song = o.songF, o.clim = o.climF, o.tacho = o.tachoF, o.gear = o.gearF;
   if (route && have) {  // for the camera query: no camera past the destination
     g_remM = remMetres(g_w.rem_s, g_w.rem_units);
     g_remMs = now;
