@@ -166,6 +166,13 @@ bool onWvMid(void *, const bmw::Parcel &) {
 #include "hudcpa20.h"
 namespace usbup {
 const unsigned kAct = @UA@u, kModel = @UM@u, kActLogs = @LA@u, kModelLogs = @LM@u, kActRm = @RA@u, kModelRm = @RM@u;
+// beta.67 (the user 12/18): the update's labels under its row (menu20.py USB_LABELS): 0 "업데이트 중입니다...", 1 "업데이트 완료.
+// 재시작하여 적용을 눌러주세요.", 2 "업데이트 실패..."; status(-1) hides them all (at start)
+const unsigned kLabels[3] = { @USBLBL@ };
+void status(int k) {
+  for (int j = 0; j < 3; j++)
+    rowsShow(&kLabels[j], 1, j == k);
+}
 const char *const kCpa = "/dev/shmem/carplaymenu-cpa.sh";
 const char *volatile g_act = "update";
 volatile unsigned g_model = kModel;
@@ -207,9 +214,14 @@ bool writeScript() {
 void *thread(void *) {
   unsigned run = __atomic_add_fetch(&g_runs, 1, __ATOMIC_ACQ_REL);
   char m[220], line[180];
+  const bool update = g_act[0] == 'u' && g_act[1] == 'p';
+  if (update)
+    status(0);  // beta.67: "업데이트 중입니다..."
   unlink(kRes);
   if (!writeScript()) {
     logLine("CarPlayMenu: USB: the script could not be written to /dev/shmem");
+    if (update)
+      status(2);
     g_busy = 0;
     return 0;
   }
@@ -236,6 +248,8 @@ void *thread(void *) {
     logLine(m);
     if (pid == -1) {
       logLine("CarPlayMenu: USB: the menu may not start it: connect CarPlay and press it again");
+      if (update)
+        status(2);
       g_busy = 0;
       return 0;
     }
@@ -249,6 +263,8 @@ void *thread(void *) {
   }
   snprintf(m, sizeof m, "CarPlayMenu: USB: %s", st >= 2 ? line : "no answer from usb20.sh in 3 min (see /dev/shmem/carplaymenu-usb.log)");
   logLine(m);
+  if (update)  // beta.67: done (it stays until the restart) or failed
+    status(st == 2 ? 1 : 2);
   g_busy = 0;
   if (st == 2 && g_app) {
     unsigned md = g_model;
@@ -602,6 +618,7 @@ void wvRegister(bmw::PluginApp *self) {
 }
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
+  usbup::status(-1);  // beta.67: the update's labels hidden until it runs
   wvColTicks(self);  // beta.19
   self->updateModel(usbup::kModelLogs, false);
   self->updateModel(usbup::kModelRm, false);  // beta.48

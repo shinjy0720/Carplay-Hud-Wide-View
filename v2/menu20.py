@@ -123,6 +123,15 @@ USB_ROWS = [  # (action, component, bool model, text model, text, English, Korea
     (1600, 1601, 1602, 1603, 362, 'Remove the plugin (press twice in 10 s)', '플러그인 삭제 (10초 안에 두 번 누르기)'),
 ]
 
+# beta.67 (the user 12/18: "업데이트 중인지 완료가 된건지 안뜨니까 헷갈려"): what the USB update is doing, as labels under its row, hidden
+# but for the one that fits (menu20_cpm.inc usbup::status, setProperty VISIBLE as cpm.cpp rowsShow): (component, text model, text, English,
+# Korean)
+USB_LABELS = [
+    (1730, 1733, 606, 'Updating from USB...', '업데이트 중입니다...'),
+    (1731, 1734, 607, 'Update done: press Restart to apply', '업데이트 완료. 재시작하여 적용을 눌러주세요.'),
+    (1732, 1735, 608, 'Update failed: Copy logs to USB to see why', '업데이트 실패. 로그 USB에 옮기기로 확인하세요.'),
+]
+
 
 def row_ids(k):  # action, component, bool model, text model, text
     return 900 + k, 920 + k, 940 + k, 960 + k, 340 + k  # ids 900..979, texts 340..359: up to 20 rows
@@ -221,6 +230,7 @@ def xml(s):
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for a, c, m, t, x, en, kr in USB_ROWS:
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x) for c, t, x, en, kr in USB_LABELS]  # beta.67
     mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MOV, TXT_MOV)]
     for j in range(len(MOVES)):
         a, c, m, t, x = mov_ids(j)
@@ -305,6 +315,12 @@ def xml(s):
     m = re.search(r'\n([ \t]*)<button action="9" id="25" [^>]*/>', s)
     assert m, 'Restart to apply'
     usb = ''.join('\n%s<checkbox action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((m.group(1),) + r[:4]) for r in USB_ROWS)
+    # beta.67: the update's labels right under its row (not selectable; wvTicks hides them at start, as cpm.cpp's own rows)
+    first = '\n%s<checkbox action="%d" ' % (m.group(1), USB_ROWS[0][0])
+    i = usb.index('\n', len(first))
+    lbl = ''.join('\n%s<label id="%d" model="%d" text=""><properties><property id="2" value="false"/>'
+                  '</properties></label>' % (m.group(1), c, t) for c, t, x, en, kr in USB_LABELS)  # (hidden at start by wvTicks)
+    usb = usb[:i] + lbl + usb[i:]
     s = s[:m.start()] + usb + s[m.start():]
     return s
 
@@ -323,6 +339,9 @@ def texts(s, ko_path):
         add[mid_ids(j)[4]] = en
         ko[mid_ids(j)[4]] = kr
     for a, c, m, t, x, en, kr in USB_ROWS:
+        add[x] = en
+        ko[x] = kr
+    for c, t, x, en, kr in USB_LABELS:  # beta.67
         add[x] = en
         ko[x] = kr
     add[TXT_MOV] = 'Car crossing time (no route)'
@@ -375,6 +394,7 @@ def cpm(s):
     code = code.replace('@UA@', '%d' % USB_ROWS[0][0]).replace('@UM@', '%d' % USB_ROWS[0][2])
     code = code.replace('@LA@', '%d' % USB_ROWS[1][0]).replace('@LM@', '%d' % USB_ROWS[1][2])
     code = code.replace('@RA@', '%d' % USB_ROWS[2][0]).replace('@RM@', '%d' % USB_ROWS[2][2])
+    code = code.replace('@USBLBL@', ', '.join('%du' % c for c, t, x, en, kr in USB_LABELS))  # beta.67
     code = code.replace('@ROWSTUBS@', ', '.join('onWvRow<%d>' % k for k in range(len(ROWS))))
     code = code.replace('@MIDSTUBS@', ', '.join('onWvMid<%d>' % k for k in range(len(MIDS))))
     code = code.replace('@PICKSTUBS@', ', '.join('onWvPick<%d>' % k for k in range(len(picks))))

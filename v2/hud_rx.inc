@@ -977,13 +977,25 @@ void wvSmSet(u32 sm, int gate, int prog) {
     wvDriveWrite();
 }
 // beta.63 (car 12/18 20:15: BDC d074 00 00 ff ff 01 off, 01 01 ff ff 01 on, at once both ways): the steering wheel heating, asked
-// every 2 s through the same tunnel, into the climate row's wheel (g_wvCl[7]: 1 on, 0 off); the first answer is kept, not shown
-u32 g_wvWheelN, g_wvWheelLogN;
+// every 2 s through the same tunnel, into the climate row's wheel (g_wvCl[7]: 1 on, 0 off); the first answer is kept, not shown.
+// beta.67: a car without it (12/18 22:20: 7f 22 22) is not asked again after three refusals in a row
+u32 g_wvWheelN, g_wvWheelLogN, g_wvWheelNo;
 void wvWheelAsk(u32 node) {
+  if (g_wvWheelNo >= 3)
+    return;
   u8 d[8], nrc = 0;
   int r = wvTunAsk22(0x40, 0xD074, d, sizeof d, &nrc, node, true);
+  if (r == WV_UDS_REFUSED) {
+    if (++g_wvWheelNo == 3 && g_log) {
+      char m[120];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating: BDC d074 refused (%02x) three times: not asked again", nrc);
+      g_log(m);
+    }
+    return;
+  }
   if (r < 1)
     return;
+  g_wvWheelNo = 0;
   int v = d[0] == 1 ? 1 : d[0] == 0 ? 0 : -1;
   bool first = g_wvWheelN++ == 0;
   if (v != g_wvCl[7] && g_log && g_wvWheelLogN++ < 40) {
@@ -994,105 +1006,111 @@ void wvWheelAsk(u32 node) {
   }
   wvClimSet(7, v, !first);
 }
-// beta.66 (car 12/18 22:30, no paddles, EGS software 0f 23 80): 401d is refused (7f 22 31: not on that EGS), so S / M from the
-// lever (GWS d5ad, the same numbers as the paddle car's): 02 the S/M gate = S; in it 07 (M+) / 08 (M-), about 0.37 s long, = M until
-// the lever leaves the gate (01 the automatic gate; 06 a tap at P -> D). Asked every 0.2 s while in the gate, else every 0.5 s
+// The S / M of one round: the answer's period to the next round (ms), or 0 when nothing answered (wvSmThread counts those)
+//   wvSmEgs   (beta.62, the paddle car): EGS 401d 80 the S/M gate (c0: the lever tapped in it, beta.63 = M), in it 4025 02 S / 00 M
+//   wvSmLever (beta.66, 12/18 22:30, no paddles, EGS 0f 23 80 without 401d): GWS d5ad 02 the S/M gate = S; in it 07 (M+) / 08 (M-),
+//             about 0.37 s long, = M until the lever leaves the gate (01 the automatic gate; 06 a tap at P -> D); every 0.2 s in the gate
+// beta.67: the lever's way only after 401d was refused (31) three times in a row (one odd refusal on a paddle car would have lost
+// its paddles' M for the whole drive: the paddles do not move d5ad)
 bool g_wvSmLever;   // the EGS has no 401d: the lever's way, for this start
 bool g_wvLeverM;    // a tap seen while in the gate
-int wvSmLever(u32 node) {  // the period to wait, ms
+u32 g_wvNo401d;     // 401d refused (31) in a row
+int wvSmLever(u32 node) {
   u8 d[8], nrc = 0;
   int r = wvTunAsk22(0x5E, 0xD5AD, d, sizeof d, &nrc, node, true);
   if (r < 1)
-    return r == WV_UDS_REFUSED ? 30000 : 500;  // (a GWS without d5ad: nothing to show, again in 30 s)
+    return r == WV_UDS_REFUSED ? 30000 : 0;  // (a GWS without d5ad: nothing to show, again in 30 s)
   int v = r >= 2 ? d[1] : d[0];
-  if (v == 7 || v == 8) {
+  if (v == 7 || v == 8)
     g_wvLeverM = true;
-    wvSmSet(2, 0x100 | v, -1);
-    return 200;
+  else if (v != 2)
+    g_wvLeverM = false;
+  wvSmSet(v == 2 || v == 7 || v == 8 ? (g_wvLeverM ? 2 : 1) : 0, 0x100 | v, -1);
+  return v == 2 || v == 7 || v == 8 ? 200 : 500;
+}
+int wvSmEgs(u32 node) {
+  u8 d[8], nrc = 0;
+  int r = wvTunAsk22(0x18, 0x401D, d, sizeof d, &nrc, node, true);
+  if (r == WV_UDS_REFUSED && nrc == 0x31) {
+    if (++g_wvNo401d >= 3) {
+      g_wvSmLever = true;
+      if (g_log)
+        g_log("CarPlayMenu: HUD: wide view: S/M: EGS 401d refused (31) three times: from the lever (GWS d5ad: 02 S, 07 / 08 M)");
+      return wvSmLever(node);
+    }
+    return 500;
   }
-  if (v == 2) {
-    wvSmSet(g_wvLeverM ? 2 : 1, 0x100 | v, -1);
-    return 200;
+  if (r < 1)
+    return 0;
+  g_wvNo401d = 0;
+  int gate = d[0];
+  if (gate == 0xC0) {
+    wvSmSet(2, gate, -1);
+  } else if (gate == 0x80) {
+    int r2 = wvTunAsk22(0x18, 0x4025, d, sizeof d, &nrc, node, true);
+    if (r2 < 1)
+      return 0;
+    wvSmSet(d[0] == 0x02 ? 1 : 2, gate, d[0]);
+  } else {
+    wvSmSet(0, gate, -1);
   }
-  g_wvLeverM = false;
-  wvSmSet(0, 0x100 | v, -1);
   return 500;
 }
-void *wvSmThread(void *) {
-  u32 fails = 0, offMs = 0, wheelMs = 0;
+bool wvSmOff() {  // the menu's gear switched off both with and without a route (beta.64), read every 5 s
+  static u32 s_ms;
+  static bool s_off;
+  u32 now = nowMs();
+  if (!s_ms || now - s_ms >= 5000u) {
+    s_ms = now | 1u;
+    int f = open(kWvGearOff, 0), f2 = open(kWvGearOffFree, 0);
+    s_off = f >= 0 && f2 >= 0;
+    if (f >= 0)
+      close(f);
+    if (f2 >= 0)
+      close(f2);
+  }
+  return s_off;
+}
+void *wvSmThread(void *) {  // the S / M and the steering wheel heating, through the tunnel (its node: the registry's 06.f0)
+  u32 fails = 0, wheelMs = 0;
   int period = 500;
-  bool off = false, said = false;
+  bool said = false;
   for (;;) {
-    usleep((u32)period * 1000u);
+    for (int left = period; left > 0; left -= 500)  // (usleep under a second at a time: POSIX allows no more)
+      usleep((u32)(left < 500 ? left : 500) * 1000u);
     period = 500;
     u32 now = nowMs();
-    if (!wheelMs || now - wheelMs >= 2000u) {  // the steering wheel heating every 2 s (any gear)
-      wheelMs = now | 1u;
-      u32 wn = wvRegHost(0x06F0);
-      if (wn)
-        wvWheelAsk(wn);
-    }
-    if (!offMs || now - offMs >= 5000u) {
-      offMs = now | 1u;
-      int f = open(kWvGearOff, 0), f2 = open(kWvGearOffFree, 0);  // beta.64: off only when off with and without a route
-      off = f >= 0 && f2 >= 0;
-      if (f >= 0)
-        close(f);
-      if (f2 >= 0)
-        close(f2);
-    }
-    u32 g = g_wvGear;
     u32 node = wvRegHost(0x06F0);
     if (!node)
       node = g_wvTunNode;
-    if (off || !node || g < 4 || g > 14) {
-      g_wvLeverM = false;  // beta.66: out of a forward gear: the lever's M forgotten
+    if (node && (!wheelMs || now - wheelMs >= 2000u)) {  // the steering wheel heating every 2 s (any gear)
+      wheelMs = now | 1u;
+      wvWheelAsk(node);
+    }
+    u32 g = g_wvGear;
+    if (wvSmOff() || !node || g < 4 || g > 14) {  // a forward gear only
+      g_wvLeverM = false;
       if (g_wvSm)
         wvSmSet(0, -1, -1);
       continue;
     }
     if (!said && g_log) {
       said = true;
-      char m[140];
-      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: asked of EGS through the MOST tunnel (06.f0 at %04x) every 500 ms", node);
+      char m[120];
+      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: S/M: asked through the MOST tunnel (06.f0 at %04x)", node);
       g_log(m);
     }
-    if (g_wvSmLever) {  // beta.66
-      period = wvSmLever(node);
-      continue;
-    }
-    u8 d[8], nrc = 0;
-    int r = wvTunAsk22(0x18, 0x401D, d, sizeof d, &nrc, node, true);
-    if (r == WV_UDS_REFUSED && nrc == 0x31) {  // beta.66: this EGS has no 401d: the lever's way from now on
-      g_wvSmLever = true;
-      if (g_log)
-        g_log("CarPlayMenu: HUD: wide view: S/M: EGS 401d refused (31): from the lever (GWS d5ad: 02 S, 07 / 08 M)");
-      period = wvSmLever(node);
-      continue;
-    }
-    int gate = r >= 1 ? d[0] : -1, prog = -1;
-    if (gate == 0xC0) {  // beta.63 (car 12/18 20:14): the lever being tapped in the S/M gate (d5ad 07 M+ at the same time): M
-      wvSmSet(2, gate, -1);
-    } else if (gate == 0x80) {
-      int r2 = wvTunAsk22(0x18, 0x4025, d, sizeof d, &nrc, node, true);
-      prog = r2 >= 1 ? d[0] : -1;
-      if (prog >= 0)
-        wvSmSet(prog == 0x02 ? 1 : 2, gate, prog);
-    } else if (gate >= 0) {
-      wvSmSet(0, gate, -1);
-    }
-    if (gate < 0 || (gate == 0x80 && prog < 0)) {  // (no answer: the last S / M stays 10 s, wvDriveWrite)
-      if (++fails >= 6) {
-        if (g_log && g_wvSmLogN++ < 80)
-          g_log("CarPlayMenu: HUD: wide view: S/M: EGS does not answer through the tunnel: again in 30 s");
-        fails = 0;
-        if (g_wvSm)
-          wvSmSet(0, -1, -1);
-        for (int i = 0; i < 60; i++)  // (usleep: the HMI's imports have no sleep)
-          usleep(500000);
-      }
-    } else {
+    int p = g_wvSmLever ? wvSmLever(node) : wvSmEgs(node);
+    if (p) {
       fails = 0;
+      period = p;
+    } else if (++fails >= 6) {  // nothing answered six times: the last S / M has gone stale (10 s, wvDriveWrite); again in 30 s
+      fails = 0;
+      if (g_log && g_wvSmLogN++ < 80)
+        g_log("CarPlayMenu: HUD: wide view: S/M: no answer through the tunnel: again in 30 s");
+      if (g_wvSm)
+        wvSmSet(0, -1, -1);
+      period = 30000;
     }
   }
   return 0;
@@ -1529,29 +1547,9 @@ bool wvMpExtra(u8 fb, u16 fkt) {
       return true;
   return false;
 }
-// beta.60: the MOST map: which node has which FBlocks (01/00 000 of every node address asked once a run), "map <node>: fb.inst ..."
-volatile bool g_wvMapOn;
-volatile u32 g_wvMapN, g_wvVehNode, g_wvC0Node, g_wvC0Inst;
-u16 g_wvMapSeen[64];
-void wvMapSeen(u32 src, const u8 *d, u32 n) {
-  for (u32 i = 0; i < g_wvMapN; i++)
-    if (g_wvMapSeen[i] == src)
-      return;
-  if (g_wvMapN < 64)
-    g_wvMapSeen[g_wvMapN] = (u16)src, g_wvMapN = g_wvMapN + 1;
-  char m[400];
-  u32 j = (u32)snprintf(m, sizeof m, "map %04x:", src);
-  for (u32 i = 0; i + 1 < n && j + 8 < sizeof m; i += 2) {
-    j += (u32)snprintf(m + j, sizeof m - j, " %02x.%02x", d[i], d[i + 1]);
-    if (d[i] == 0x06 && d[i + 1] == 0xF0 && !g_wvTunNode)
-      g_wvTunNode = src;
-    if (d[i] == 0x05 && d[i + 1] == 0 && !g_wvVehNode)
-      g_wvVehNode = src;
-    if (d[i] == 0xC0 && !g_wvC0Node)
-      g_wvC0Node = src, g_wvC0Inst = d[i + 1];
-  }
-  wvDiagWrite(m);
-}
+// beta.67: the MOST map of beta.60 (01/00 000 of every node address) is gone: no node answered it on either car (12/18), the registry
+// below lists them all
+volatile u32 g_wvVehNode, g_wvC0Node, g_wvC0Inst;
 // beta.61: the MOST registry as the HMI's DSYSMOSTServer hands it to every client (hud.h's registry attribute): device + FBlock.inst,
 // kept here (up to 160 entries, the newest per key); the probe lists it and takes 06.f0's device as the tunnel's
 u16 g_wvRegDev[160], g_wvRegKey[160];
@@ -1586,10 +1584,6 @@ void wvDiagMost(u32 src, u8 fb, u8 inst, u16 fkt, u8 op, const u8 *d, u32 n) {  
     wvHeard(src);
   if (fb == 0x06 && inst == 0xF0 && fkt == 0x050 && op != 0) {  // beta.60: the tunnel's reports (beta.62: the gear's too)
     wvTunSeen(src, op, d, n);
-    return;
-  }
-  if (g_wvMapOn && fb == 0x01 && fkt == 0x000 && op == 0xC) {  // beta.60: the map
-    wvMapSeen(src, d, n);
     return;
   }
   bool extra = wvMpExtra(fb, fkt);
@@ -1670,22 +1664,18 @@ void wvTunFind() {
   g_wvDiagRaw = raw;
   wvDiagSay("diag probe: no node answers the MOST tunnel (06.f0)");
 }
-void wvMpMap() {  // beta.60, the probe's thread: the map, then the named vehicle functions
-  g_wvMapN = 0, g_wvVehNode = 0, g_wvC0Node = 0, g_wvC0Inst = 0, g_wvTunNode = 0, g_wvTunHeard = 0;
-  g_wvMapOn = true;
-  wvDiagWrite("diag probe: the MOST map (01/00 000 of nodes 0100-013f, 1000-103f and 5000-503f), Get only");
-  static const u16 kBase[3] = { 0x0100, 0x1000, 0x5000 };
-  for (u32 b = 0; b < 3 && g_wvDiagOn; b++)
-    for (u32 a = 0; a < 0x40 && g_wvDiagOn; a++) {
-      wvMostGet((u16)(kBase[b] + a), 0x01, 0, 0x000);
-      usleep(15000);
+u32 wvRegFb(u8 fb, u8 *inst) {  // beta.67: the first device the registry has FBlock fb at (any instance)
+  for (u32 i = 0; i < g_wvRegN; i++)
+    if ((g_wvRegKey[i] >> 8) == fb) {
+      if (inst)
+        *inst = (u8)g_wvRegKey[i];
+      return g_wvRegDev[i];
     }
-  usleep(800000);
-  g_wvMapOn = false;
+  return 0;
+}
+void wvMpMap() {  // beta.60, the probe's thread: the registry (beta.67: no more 01/00 000 sweep), then the named vehicle functions
+  g_wvTunNode = 0, g_wvTunHeard = 0;
   char m[200];
-  snprintf(m, sizeof m, "diag probe: the MOST map: %u nodes answered; the diagnosis tunnel 06.f0 %s%04x; vehicle data 05.00 at %04x; c0 at %04x",
-           (u32)g_wvMapN, g_wvTunNode ? "at " : "not found ", (u32)g_wvTunNode, (u32)g_wvVehNode, (u32)g_wvC0Node);
-  wvDiagSay(m);
   {  // beta.61: the registry, a line per device: "registry <device>: fb.inst ..."
     u32 nreg = g_wvRegN;
     bool done[160] = {};
@@ -1699,11 +1689,11 @@ void wvMpMap() {  // beta.60, the probe's thread: the map, then the named vehicl
           done[k] = true, j += (u32)snprintf(h + j, sizeof h - j, " %02x.%02x", g_wvRegKey[k] >> 8, g_wvRegKey[k] & 0xff);
       wvDiagWrite(h);
     }
-    u32 t = wvRegHost(0x06F0);
-    snprintf(m, sizeof m, "diag probe: the registry: %u entries; 06.f0 (the diagnosis tunnel) %s%04x", nreg, t ? "at " : "not listed ", t);
+    u8 c0 = 0;
+    g_wvTunNode = wvRegHost(0x06F0), g_wvVehNode = wvRegHost(0x0500), g_wvC0Node = wvRegFb(0xC0, &c0), g_wvC0Inst = c0;
+    snprintf(m, sizeof m, "diag probe: the registry: %u entries; 06.f0 (the diagnosis tunnel) %s%04x; vehicle data 05.00 at %04x; c0 at %04x",
+             nreg, g_wvTunNode ? "at " : "not listed ", (u32)g_wvTunNode, (u32)g_wvVehNode, (u32)g_wvC0Node);
     wvDiagSay(m);
-    if (t && !g_wvTunNode)
-      g_wvTunNode = t;
   }
   {  // beta.61: the nodes heard so far
     char h[300];
