@@ -289,18 +289,18 @@ const show = (shown) => {
   cx.fillStyle = '#000'; cx.fillRect(0, 0, 410, 119);
   // the car's own speed and SLI, measured on the HUD photos (12/16 night a/c, day e/f) in picture pixels from our picture's left edge:
   // no SLI: digits ~29 px tall ending 17 px left, "km/h" from 11 px left to 30 px in (over our black); baseline 112
-  // SLI: the sign (r 27) centred 130 px left at y 85, digits ~33 px tall ending 43 px left, only the "k" shows (our picture covers the rest)
+  // SLI (car photo 12/19, sharper than e/f): the sign (r 27) centred 128 px left at y 88, digits ~34 px tall ending 42 px left,
+  // "km/h" whole from 8 px left (over our black, as without the sign)
   if (sli) {
-    const x = PX - 130, y = 85;
+    const x = PX - 128, y = 88;
     cx.beginPath(); cx.arc(x, y, 24, 0, 2 * Math.PI); cx.fillStyle = '#f2efe9'; cx.fill();
     cx.lineWidth = 6; cx.strokeStyle = '#e8502f'; cx.stroke();
     cx.fillStyle = '#2b2b2b'; cx.font = '700 21px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('30', x, y + 7.5);
   }
   cx.fillStyle = ink; cx.textAlign = 'right';
-  cx.font = (sli ? '500 46px' : '500 40px') + ' Inter, sans-serif'; cx.fillText(String(n('spd')), PX - (sli ? 43 : 17), 112);
+  cx.font = (sli ? '500 48px' : '500 40px') + ' Inter, sans-serif'; cx.fillText(String(n('spd')), PX - (sli ? 38 : 17), sli ? 114 : 112);
   cx.textAlign = 'left'; cx.font = '700 17px Inter, sans-serif';
-  if (sli) { cx.save(); cx.beginPath(); cx.rect(0, 0, PX - 1, 119); cx.clip(); cx.fillText('km/h', PX - 9, 112); cx.restore(); }
-  else cx.fillText('km/h', PX - 11, 112);
+  cx.fillText('km/h', PX - (sli ? 8 : 11), sli ? 110 : 112);
   if (shown) {
     pic.getContext('2d').putImageData(shown, 0, 0);
     cx.globalCompositeOperation = 'lighten'; cx.drawImage(pic, PX, 0); cx.globalCompositeOperation = 'source-over';
