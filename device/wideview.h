@@ -1119,6 +1119,7 @@ struct WideOpts {
   bool move;   // hud_car_move_off: off
   bool art;    // hud_art_off: off
   bool blink;  // hud_blink_off: off
+  bool next;   // beta.65: hud_next_off: off (EntryNav2's menu 경로 안내중 › 하단 표시 › 다음 턴, as NBT Evo's beta.64)
   u8 mid;      // no car: 0 the song always (no file), 1 the song on a change ("chg"), 2 nothing ("nil")
 };
 WideOpts g_wideOpts;
@@ -1136,6 +1137,7 @@ const WideOpts &wideOpts() {
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
     g_wideOpts.blink = !readSwitch("hud_blink_off", 0, 0);
+    g_wideOpts.next = !readSwitch("hud_next_off", 0, 0);
   }
   return g_wideOpts;
 }
@@ -1511,7 +1513,7 @@ bool wideRound(const Guide &g) {
   wideAdas(v, false);
   if (v.sec)
     v.nl = 0;  // average speed check: the section alone, no lane row
-  if (g.hasNext) {
+  if (g.hasNext && wideOpts().next) {  // beta.65: the menu's 다음 턴
     v.next = true;
     v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
     wv::fmtDist(g.nStep, v.nNum, sizeof v.nNum, &v.nUnit);
