@@ -1085,6 +1085,20 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_v.climDT = g_cl.v[0], g_v.climPT = g_cl.v[1], g_v.climAc = g_cl.v[2], g_v.climAuto = g_cl.v[3];
     g_v.climFan = g_cl.v[4], g_v.climSeatL = g_cl.v[5], g_v.climSeatR = g_cl.v[6], g_v.climWheel = g_cl.v[7];
   }
+#ifdef WV_SONG_ALWAYS
+  // beta.56 (the user 12/18, Android Auto: AA gives no next turn, so its row stays empty): with a route, the row under the divider
+  // shows the song playing now all the time when nothing else is there (no next turn, not Sport's rev counter, no climate change,
+  // no new song's 5 s); the menu's song switch still turns it off. Only the Android Auto build (build-aa.sh: -DWV_SONG_ALWAYS)
+  if (route && have && o.song && !g_v.next && !g_v.tacho && !g_v.clim && !g_v.song[0] && g_w.song_known && g_w.title[0]) {
+    char tt[128], aa[128];
+    tidy(g_w.title, tt, sizeof tt);
+    tidy(g_w.artist, aa, sizeof aa);
+    wv::scopy(g_v.song, sizeof g_v.song, aa);
+    if (aa[0] && tt[0])
+      wv::scat(g_v.song, sizeof g_v.song, " - ");
+    wv::scat(g_v.song, sizeof g_v.song, tt);
+  }
+#endif
   g_v.nameScroll = scrollAt(g_scTop, g_v.name, wv::nameOver(g_v), now);
   g_v.nNameScroll = scrollAt(g_scNext, g_v.nName, wv::nNameOver(g_v), now);
   if (int so = wv::songOver(g_v)) {  // beta.41: a long song line scrolls; its row stays until the end has been shown 1.5 s (12 s at most)
