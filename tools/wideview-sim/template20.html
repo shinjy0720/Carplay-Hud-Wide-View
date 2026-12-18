@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wide View HUD 시뮬레이터 (2.0)</title>
-<meta name="claude:search" content="Wide View 0.2(st1ng 2.0 바탕)의 HUD 그림을 mm-ipod 코드(v2/rgwide.cpp) 그대로 브라우저에서 그려 보는 시뮬레이터. 회전, 거리, 차로, 도착시간, 다음 안내, 노래, 동·도로, 과속카메라, 구간단속, 2.0 차 메뉴 스위치.">
+<title>CarPlay HUD Wide View 시뮬레이터</title>
+<meta name="claude:search" content="MINI·BMW NBT EVO HUD 의 Wide View 그림(248×116)을 차에서 도는 코드 그대로 브라우저에서 그려 보는 시뮬레이터. CarPlay 판과 Android Auto 판을 위쪽 단추로 오갑니다. 회전, 거리, 차로, 도착시간, 다음 안내, 노래, 동·도로, 과속카메라, 구간단속, 공조, 기어, 차 메뉴 스위치를 바꿔 가며 HUD 화면을 봅니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -21,6 +21,10 @@ button,select,input{font:inherit;color:var(--ink)}
 <style>
 .top{padding:20px 20px 8px;max-width:1280px;margin:auto}
 .top p{color:var(--sub);margin:6px 0 0;max-width:820px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+.plat{display:flex;gap:4px;background:#1d2128;border:1px solid var(--line);border-radius:10px;padding:3px}
+.plat a{min-height:36px;display:flex;align-items:center;padding:0 14px;border-radius:7px;color:var(--sub);text-decoration:none;font-weight:600}
+.plat a[aria-current=page]{background:var(--acc);color:#08110a}
 .glass{background:#000;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .glass .in{max-width:1280px;margin:auto;padding:10px 20px 12px;display:grid;gap:8px}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -48,7 +52,8 @@ button,select,input{font:inherit;color:var(--ink)}
 .cap{color:var(--sub);font-size:13px}
 </style>
 <header class="top">
-<h1>Wide View HUD 시뮬레이터 <span style="color:var(--acc)">2.0</span></h1>
+<h1 id="ttl">CarPlay HUD Wide View 시뮬레이터 <span style="color:var(--acc)">2.0</span></h1>
+<nav class="plat" aria-label="판"><a id="pCp" href="__CP_URL__" target="_top">CarPlay</a><a id="pAa" href="__AA_URL__" target="_top">Android Auto</a></nav>
 </header>
 <section class="glass">
 <div class="in">
@@ -103,7 +108,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 </div>
 
 <div class="card">
-<h2>차 메뉴 · Wide View (HUD)</h2>
+<h2 id="menuTtl">차 메뉴 · Wide View (HUD)</h2>
 <div id="menu" class="tree"></div>
 <div hidden id="parked"><div class="row"><label for="shift">변속 표시 회전수</label><select id="shift"><option value="0">끄기</option><option value="1">5000 rpm</option><option value="2">5500 rpm</option><option value="3" selected>6000 rpm</option><option value="4">6500 rpm</option></select><span></span></div><div class="row"><label for="car">경로 없을 때 가운데 화면</label><select id="car"><option value="">지금 곡 (항상)</option><option value="chg">지금 곡 (바뀔 때만)</option><option value="nil">비우기</option><option value="f56">3도어 (F56)</option><option value="f55">5도어 (F55)</option><option value="f57">컨버터블 (F57)</option><option value="f54" selected>클럽맨 (F54)</option><option value="f60">컨트리맨 (F60)</option></select><span></span></div><div class="row"><label for="paint">차 색상</label><select id="paint"></select><span></span></div></div>
 </div>
@@ -191,7 +196,12 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <script>
 {
 const WASM = '__WASM_B64__';
-const TYPES = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],[29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[11,'출발'],[12,'도착']];
+const AA = '__PLATFORM__' === 'aa';  // 1.0.1: the Android Auto page (SIM_PLATFORM=aa)
+const TYPES_AA = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[5,'도로 이름 바뀜'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[48,'오른쪽 급회전'],[47,'왼쪽 급회전'],
+  [4,'유턴'],[14,'오른쪽 갈림길'],[13,'왼쪽 갈림길'],[9,'합류·진입로'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],
+  [29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[7,'회전교차로 나가기'],[11,'출발'],[12,'도착'],[24,'도착 (왼쪽)'],[25,'도착 (오른쪽)']];  // AA_HUD_WIDE_VIEW aa/aa_to_rg.h
+const TYPES_CP = [[2,'우회전'],[1,'좌회전'],[3,'직진'],[50,'오른쪽 비스듬히'],[49,'왼쪽 비스듬히'],[4,'유턴'],[23,'오른쪽 진출'],[22,'왼쪽 진출'],[8,'진출(각도)'],[6,'회전교차로(각도)'],[28,'회전교차로 1번째 출구'],[29,'회전교차로 2번째 출구'],[30,'회전교차로 3번째 출구'],[31,'회전교차로 4번째 출구'],[11,'출발'],[12,'도착']];
+const TYPES = AA ? TYPES_AA : TYPES_CP;
 const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산) 방면','양평로23길 방면','의정부, 판교 방면','일산, 의정부 방면','일산, 덕양 방면','일산병원, 일산동구청 방면','한국지역난방공사, 고양벤처타운 방면','분기 후 합류','목적지','325m','1.5km'];
 
 const MENU = __MENU_JSON__;  // 1.0.1: the car's menu (v2/menu20.py): rows [file, label, place], groups [key, parent, label]
@@ -222,6 +232,17 @@ $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
   slot('g').append($('shift').closest('.row'));  // Wide View (HUD) › 변속 표시 회전수
   slot('ft').append($('car').closest('.row'), $('paint').closest('.row'));  // 안심 주행중 › 상단 표시 › 가운데 화면, 차 색상
   $('car').previousElementSibling.textContent = '가운데 화면';
+}
+{
+  $(AA ? 'pAa' : 'pCp').setAttribute('aria-current', 'page');
+  for (const id of ['pCp', 'pAa']) if (!$(id).getAttribute('href')) $(id).removeAttribute('href');
+  if (AA) {
+    document.title = 'Android Auto HUD Wide View 시뮬레이터';
+    $('ttl').innerHTML = 'Android Auto HUD Wide View 시뮬레이터 <span style="color:var(--acc)">2.0</span>';
+    $('menuTtl').textContent = 'AA HUD 고급설정 · Wide View (HUD)';
+    $('eta').closest('.row').hidden = true;    // AA sends the arrival as "HH:MM" text itself
+    $('nStep').closest('.row').hidden = true;  // AA's step after this one has no distance of its own
+  }
 }
 
 const PRESETS = {
@@ -299,9 +320,13 @@ function draw() {
   ex.reset();
   ex.set(0, n('type')); ex.set(1, Math.round(n('dist'))); ex.set(2, n('angle')); ex.set(3, 0);
   setStr(0, $('road').value); setStr(2, $('eta').value); setStr(3, $('rem').value);
-  ex.set(31, Math.floor(Date.now() / 1000) + n('etaMin') * 60); ex.set(32, +$('remUnit').value);
+  if (AA) {  // aaw_shim.c rg_wide_get: eta_s "HH:MM", no seconds
+    const t = new Date(Date.now() + n('etaMin') * 60000);
+    setStr(2, String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0')); ex.set(31, 0);
+  } else ex.set(31, Math.floor(Date.now() / 1000) + n('etaMin') * 60);
+  ex.set(32, +$('remUnit').value);
   const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
-  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);
+  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, AA ? 0 : n('nStep')); setStr(1, $('nRoad').value);
   const cam = on('cam'), sec = on('sec'), over = on('over');
   ex.set(20, cam || sec || over ? 1 : 0);
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(50, Math.round(n('camDist') / 50) * 50) : 0); ex.set(24, over);
