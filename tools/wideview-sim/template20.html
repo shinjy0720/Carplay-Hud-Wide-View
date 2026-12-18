@@ -244,7 +244,7 @@ function platUi() {  // the toggle: titles, turn lists, the rows AA has no value
     if ([...el.options].some(o => o.value === keep)) el.value = keep;
   }
   $('eta').closest('.row').hidden = AA;    // AA sends the arrival as "HH:MM" text itself
-  $('nStep').closest('.row').hidden = AA;  // AA's step after this one has no distance of its own
+  for (const h of ['차로', '다음 안내']) [...document.querySelectorAll('.card h2')].find(e => e.textContent === h).closest('.card').hidden = AA;  // AA: neither
 }
 platUi();
 
@@ -328,8 +328,8 @@ function draw() {
     setStr(2, String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0')); ex.set(31, 0);
   } else ex.set(31, Math.floor(Date.now() / 1000) + n('etaMin') * 60);
   ex.set(32, +$('remUnit').value);
-  const k = n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
-  ex.set(4, on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, AA ? 0 : n('nStep')); setStr(1, $('nRoad').value);
+  const k = AA ? 0 : n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
+  ex.set(4, AA ? 0 : on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep'));  // AA (user 12/19): no next turn, no lanes setStr(1, $('nRoad').value);
   const cam = on('cam'), sec = on('sec'), over = on('over');
   ex.set(20, cam || sec || over ? 1 : 0);
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(50, Math.round(n('camDist') / 50) * 50) : 0); ex.set(24, over);
