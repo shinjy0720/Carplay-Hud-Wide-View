@@ -69,7 +69,7 @@ class WideView(T.EndToEnd):
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
             'test_gear_pops_up_for_4_seconds', 'test_camera_back_after_a_bending_ramp',
-            'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend', 'test_navigation_restarting_gets_the_hud')
+            'test_shift_light_threshold_from_the_menu', 'test_camera_kept_on_a_bend', 'test_camera_stays_until_it_is_reached', 'test_navigation_restarting_gets_the_hud')
 
     def setUp(self):
         super().setUp()
@@ -386,6 +386,43 @@ class WideView(T.EndToEnd):
         time.sleep(1.5)
         self.assertNotIn('camera gone', self.rglog())
         pos[0] = (3757520, 12697800)  # past it: behind, gone
+        self.wait_rglog(lambda r: 'camera gone' in r, timeout=6)
+
+    def test_camera_stays_until_it_is_reached(self):
+        # beta.55 (the user's video 12/18: the camera went at "50 m", before the camera): under 25 m the distance rounded to 0, which
+        # hides it. Now 10 m steps under 100 m and never 0: 15 m before it, it is still up; past it, gone
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        import build_camera_db as B
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
+        import threading
+        import time
+        pos = [(3757000, 12697800)]
+        stop = [False]
+
+        def feed():
+            seq = 1
+            while not stop[0]:
+                (shm / 'carplaymenu-gps').write_text('gps1 %u %u %u 0 50 4 1\n' % (seq, pos[0][0], pos[0][1]))
+                seq += 1
+                time.sleep(0.3)
+        threading.Thread(target=feed, daemon=True).start()
+        self.addCleanup(lambda: stop.__setitem__(0, True))
+        self.addCleanup(lambda: (shm / 'carplaymenu-gps').unlink(missing_ok=True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: re.search(r'camera up: [45]\d\d m, limit 60', r), timeout=14)
+        for lat in (3757400, 3757425, 3757436, 3757442):  # about 55, 28, 15 and 9 m before it
+            pos[0] = (lat, 12697800)
+            time.sleep(1.2)
+            self.assertNotIn('camera gone', self.rglog(), 'gone %u units before the camera' % (3757450 - lat))
+        pos[0] = (3757520, 12697800)  # past it: gone
         self.wait_rglog(lambda r: 'camera gone' in r, timeout=6)
 
     def test_navigation_restarting_gets_the_hud(self):
