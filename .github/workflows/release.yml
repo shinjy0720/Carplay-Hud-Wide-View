@@ -104,7 +104,7 @@ jobs:
         run: |
           f="release-notes/v${VER}.md"
           if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
-          printf '\n---\n빌드: 0.1.x = MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py, 0.2.x = st1ng 2.0 + v2/patch20.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
+          printf '\n---\n빌드: 0.1.x = MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py, 0.2.x·1.x = st1ng 2.0 + v2/patch20.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
 
       - name: Publish
         uses: softprops/action-gh-release@v2
