@@ -298,9 +298,9 @@ const show = (shown) => {
     cx.fillStyle = '#2b2b2b'; cx.font = '700 21px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('30', x, y + 7.5);
   }
   cx.fillStyle = ink; cx.textAlign = 'right';
-  cx.font = (sli ? '500 48px' : '500 40px') + ' Inter, sans-serif'; cx.fillText(String(n('spd')), PX - (sli ? 38 : 17), sli ? 114 : 112);
+  cx.font = '500 40px Inter, sans-serif'; cx.fillText(String(n('spd')), PX - 17, 112);  // the user 12/19: the same with the sign
   cx.textAlign = 'left'; cx.font = '700 17px Inter, sans-serif';
-  cx.fillText('km/h', PX - (sli ? 8 : 11), sli ? 110 : 112);
+  cx.fillText('km/h', PX - 11, 112);
   if (shown) {
     pic.getContext('2d').putImageData(shown, 0, 0);
     cx.globalCompositeOperation = 'lighten'; cx.drawImage(pic, PX, 0); cx.globalCompositeOperation = 'source-over';
