@@ -1027,6 +1027,8 @@ void makerLine(const View &v) {
 
 void drawFree(const View &v) {
   clear();
+  if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
+    ukBack(v);
   const u16 white = cWhite();
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
     makerLine(v);
@@ -1086,8 +1088,6 @@ void drawFree(const View &v) {
     u32 sz = fitSong(v.npTitle, npR - 62, t, sizeof t);  // 16 / 14 / 12 px, then an ellipsis
     text(font(false, sz), 62, v.npArtist[0] ? 77 : 66, t, white);
   }
-  if (v.theme == 2)  // 12/19 British: Westminster behind the car
-    ukBack(v);
   if (v.car >= 1 && v.car <= 5) {  // the car, centred (or driving across), its wheels on the divider; clipped at the edges
     int x = v.carMove ? v.carX : (W - carW(v.car, v.carPaint)) >> 1;
     if (carPainted(v.car, v.carPaint))  // beta.19: in its paint
