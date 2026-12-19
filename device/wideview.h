@@ -13,6 +13,7 @@
 #include "wideview_assets.h"
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
 #include "wvsnow.h"  // 12/19: the winter theme's snowman (device/gen_snow.py)
+#include "wvuk.h"    // 12/19: the British theme's background (device/gen_uk.py, the user's Westminster illustration)
 
 namespace wv {
 
@@ -462,7 +463,8 @@ struct View {
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
   u8 tag;           // the line at the top (switch wideview_tag): 0 Made by. Musthav (no file), 1 MINI. NOT NORMAL ("nn"),
                     // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
-  u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow falling)
+  u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow
+                    // falling), 2 British ("uk": Westminster across the line behind the car)
   u32 snowMs;       // the clock for the falling snow (ms)
   bool songMid;     // 12/19: the menu's middle is "the song always" (no car): the winter theme leaves the snowman out, the snow stays
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
@@ -962,6 +964,25 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
 
+// 12/19 British theme (no route): the Palace of Westminster standing on the divider, the whole width, drawn before the car (it drives in
+// front). Left out with the song in the middle (its text would sit on the building)
+void ukBack(const View &v) {
+  if (v.songMid || v.np)
+    return;
+  const int y0 = 87 - kWvSkyH;
+  for (int j = 0; j < kWvSkyH; j++)
+    for (int i = 0; i < kWvSkyW; i++) {
+      int k = j * kWvSkyW + i;
+      u32 a = (kWvSkyA[k >> 2] >> (6 - 2 * (k & 3))) & 3;
+      int py = y0 + j;
+      if (a && i >= g_clipL && i < g_clipR && py >= 0) {
+        u16 c = kWvSkyPx[k];
+        if (v.center)  // the middle cleared (비우기): the building at half its brightness (a warning may sit there)
+          c = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));
+        g_px[py * W + i] = mix(g_px[py * W + i], c, a);
+      }
+    }
+}
 // 12/19 winter theme (no route): a snowman standing on the divider at the left, snow falling above the line. 28 flakes, each its own
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
 void winter(const View &v) {
@@ -1010,6 +1031,8 @@ void makerLine(const View &v) {
 
 void drawFree(const View &v) {
   clear();
+  if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
+    ukBack(v);
   const u16 white = cWhite();
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
     makerLine(v);
@@ -1201,7 +1224,8 @@ const WideOpts &wideOpts() {
     {
       char t[8];
       readWord("wideview_theme", t, sizeof t);
-      g_wideOpts.theme = (t[0] == '1' && !t[1]) || (t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1 : 0;
+      g_wideOpts.theme = (t[0] == '1' && !t[1]) || (t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1
+                       : (t[0] == '2' && !t[1]) || (t[0] == 'u' && t[1] == 'k' && !t[2]) ? 2 : 0;
     }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);

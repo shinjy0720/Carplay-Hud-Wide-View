@@ -31,7 +31,7 @@ os.makedirs(src)
 for f in (os.path.join(ROOT, 'v2', 'rgwide.cpp'), os.path.join(ROOT, 'v2', 'rgwide.h'), os.path.join(HERE, 'sim20', 'rgadas.h'),
           os.path.join(up, 'src', 'rgview.h'), os.path.join(chs, 'include', 'clusterhud.h'), os.path.join(HERE, 'wv20_wasm.cpp'),
           os.path.join(ROOT, 'device', 'wideview.h'), os.path.join(ROOT, 'device', 'wideview_assets.h'),
-          os.path.join(ROOT, 'device', 'wvcars.h'), os.path.join(ROOT, 'device', 'wvsnow.h')):
+          os.path.join(ROOT, 'device', 'wvcars.h'), os.path.join(ROOT, 'device', 'wvsnow.h'), os.path.join(ROOT, 'device', 'wvuk.h')):
     shutil.copy(f, src)
 wasm = os.path.join(tmp, 'wv20.wasm')
 subprocess.run(['clang++', '--target=wasm32', '-O2', '-std=c++14', '-nostdlib', '-ffreestanding', '-fno-exceptions', '-fno-rtti',

@@ -117,7 +117,7 @@ def sft_ids(j):
 # 12/19 (the user): the no-route theme (file wideview_theme "0" plain / "1" winter: a snowman and snow) and the line at the top (file
 # wideview_tag "0" Made by. Musthav / "1" MINI. NOT NORMAL / "2" MINI. BIG LOVE / "3" nothing), both in 안심 주행중 › 상단 표시.
 # Ids 1800..1844 and 1850..1894, texts 700..702 and 710..714 (unused).
-THEMES = [(0, 'Plain', '기본'), (1, 'Winter (snowman, snow)', '겨울 (눈사람·눈)')]
+THEMES = [(0, 'Plain', '기본'), (1, 'Winter (snowman, snow)', '겨울 (눈사람·눈)'), (2, 'British (Westminster)', '영국 (웨스트민스터)')]
 ACT_THM, ST_THM, CMP_THM, TXM_THM, TXT_THM = 1800, 1801, 1802, 1803, 700
 
 

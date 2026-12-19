@@ -188,7 +188,7 @@ def main():
         out[os.path.join(src, 'rghud.cpp')] = edited(read(os.path.join(src, 'rghud.cpp')), RGHUD_EDITS, 'rghud.cpp')
     import menu_wide
     out.update(menu_wide.patched(root))
-    for f in ('wideview.h', 'wideview_assets.h', 'wvart.h', 'wvart_hook.h', 'wvcars.h', 'wvsnow.h'):
+    for f in ('wideview.h', 'wideview_assets.h', 'wvart.h', 'wvart_hook.h', 'wvcars.h', 'wvsnow.h', 'wvuk.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     os.makedirs(os.path.join(src, 'third_party'), exist_ok=True)
     for f in ('picojpeg.c', 'picojpeg.h'):
