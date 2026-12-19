@@ -975,8 +975,12 @@ void ukBack(const View &v) {
       int k = j * kWvSkyW + i;
       u32 a = (kWvSkyA[k >> 2] >> (6 - 2 * (k & 3))) & 3;
       int py = y0 + j;
-      if (a && i >= g_clipL && i < g_clipR && py >= 0)
-        g_px[py * W + i] = mix(g_px[py * W + i], kWvSkyPx[k], a);
+      if (a && i >= g_clipL && i < g_clipR && py >= 0) {
+        u16 c = kWvSkyPx[k];
+        if (v.center)  // the middle cleared (비우기): the building at half its brightness (a warning may sit there)
+          c = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));
+        g_px[py * W + i] = mix(g_px[py * W + i], c, a);
+      }
     }
 }
 // 12/19 winter theme (no route): a snowman standing on the divider at the left, snow falling above the line. 28 flakes, each its own
