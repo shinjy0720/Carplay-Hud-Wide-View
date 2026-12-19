@@ -413,7 +413,7 @@ def main():
             f.write(t)
     for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
-    for f in ('wideview.h', 'wideview_assets.h', 'wvcars.h'):
+    for f in ('wideview.h', 'wideview_assets.h', 'wvcars.h', 'wvsnow.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))
     # 0.2.0-beta.18: USB update and USB logs (v2/usb20.sh) as a C string for the menu (menu20.py usbup)
     sh = open(os.path.join(HERE, 'usb20.sh'), encoding='utf-8').read()

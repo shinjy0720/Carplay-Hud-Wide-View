@@ -12,6 +12,7 @@
 // Layout rules: renderer/hudrender.py and docs/RULES.md of the Wide View repository (the PC reference of this file).
 #include "wideview_assets.h"
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
+#include "wvsnow.h"  // 12/19: the winter theme's snowman (device/gen_snow.py)
 
 namespace wv {
 
@@ -461,6 +462,8 @@ struct View {
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
   u8 tag;           // the line at the top (switch wideview_tag): 0 Made by. Musthav (no file), 1 MINI. NOT NORMAL ("nn"),
                     // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
+  u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow falling)
+  u32 snowMs;       // the clock for the falling snow (ms)
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
   // the climate (0.2.0-beta.4), for 4 s after it changed: in place of the row under the divider (before the song). Each part is
   // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
@@ -958,6 +961,35 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
 
+// 12/19 winter theme (no route): a snowman standing on the divider at the left, snow falling above the line. 28 flakes, each its own
+// column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
+void winter(const View &v) {
+  const int sx = 6, sy = 88 - kWvSnowH;
+  for (int j = 0; j < kWvSnowH; j++)
+    for (int i = 0; i < kWvSnowW; i++) {
+      int k = j * kWvSnowW + i;
+      u32 a = (kWvSnowA[k >> 2] >> (6 - 2 * (k & 3))) & 3;
+      int px = sx + i, py = sy + j;
+      if (a && px >= g_clipL && px < g_clipR && py >= 0 && py < 87)
+        g_px[py * W + px] = mix(g_px[py * W + px], kWvSnowPx[k], a);
+    }
+  const u16 flake = rgb(255, 255, 255), soft = rgb(170, 175, 185);
+  const u32 t = v.snowMs >> 6;  // 1/16 s
+  for (u32 n = 0; n < 28; n++) {
+    u32 h = (n + 1u) * 0x9E3779B9u;  // a mixed hash per flake (its column, speed, start and size)
+    h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+    int x = (int)(((h >> 16) * 248u) >> 16);
+    u32 sp = 3u + ((h >> 3) & 3u);                                        // 3..6 px per 16 ticks (~3..6 px/s)
+    int y = (int)(((t * sp >> 4) + ((h >> 16) & 127u)) % 86u);
+    int sw = (int)(((t >> 3) + n) & 7u);                                   // a slow sway: 0 1 2 1 0 -1 -2 -1
+    x += sw < 3 ? sw : sw < 6 ? 4 - sw : sw - 8;
+    if (x < 0 || x >= W)
+      continue;
+    g_px[y * W + x] = flake;
+    if ((h & 7u) == 0 && x + 1 < W && y + 1 < 87)  // a few bigger ones
+      g_px[y * W + x + 1] = flake, g_px[(y + 1) * W + x] = soft, g_px[(y + 1) * W + x + 1] = soft;
+  }
+}
 // the line at the top when nothing warns (12/19): wideview_tag picks it. The red word is MINI's Chili Red (the gear M's red).
 void makerLine(const View &v) {
   const WvFont *f = font(false, 14);
@@ -1043,6 +1075,8 @@ void drawFree(const View &v) {
     else
       mask(carMask(v.car), x, 87 - kWvMasks[carMask(v.car)].h, white);
   }
+  if (v.theme == 1)  // 12/19 winter: the snowman in front of the car (it drives behind him), then the snow over everything above the line
+    winter(v);
   gearBox(v, kEtaCx - 25, 8);  // beta.35: the gear at the top right, over the car
   rect(0, 87, W - 1, 88, v.tacho || v.sport ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
@@ -1142,6 +1176,7 @@ struct WideOpts {
   bool next;   // beta.65: hud_next_off: off (EntryNav2's menu 경로 안내중 › 하단 표시 › 다음 턴, as NBT Evo's beta.64)
   u8 mid;      // no car: 0 the song always (no file), 1 the song on a change ("chg"), 2 nothing ("nil")
   u8 tag;      // wideview_tag: 0 Made by. Musthav (no file), 1 "nn" MINI. NOT NORMAL, 2 "love" MINI. BIG LOVE, 3 "off" nothing
+  u8 theme;    // wideview_theme: 0 plain (no file), 1 "winter"
 };
 WideOpts g_wideOpts;
 u32 g_wideOptTick;  // 0: read at the next round
@@ -1160,6 +1195,11 @@ const WideOpts &wideOpts() {
       readWord("wideview_tag", t, sizeof t);
       g_wideOpts.tag = t[0] == 'n' && t[1] == 'n' && !t[2] ? 1 : t[0] == 'l' && t[1] == 'o' && t[2] == 'v' && t[3] == 'e' && !t[4] ? 2
                      : t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3] ? 3 : 0;
+    }
+    {
+      char t[8];
+      readWord("wideview_theme", t, sizeof t);
+      g_wideOpts.theme = t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r' ? 1 : 0;
     }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
@@ -1460,6 +1500,8 @@ bool wideFree() {
     u8 car = o.car;
     v.car = car;
     v.tag = o.tag;
+    v.theme = o.theme;
+    v.snowMs = nowMs();
     if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
       u32 span = (u32)(wv::W + wv::maskW(wv::carMask(car)));  // the whole way, both edges included
       u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
