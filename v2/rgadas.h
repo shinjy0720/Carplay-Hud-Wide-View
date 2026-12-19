@@ -160,8 +160,13 @@ static inline adas_qhit_t adas_query_type_buf(const uint8_t* db, int32_t lat_e5,
     int cosfwd_q = adas_cos(fwd_deg < 0 ? 0 : fwd_deg);       /* cos(fwd)*1e4 */
     int cosdir_q = adas_cos(dir_deg < 0 ? 0 : dir_deg);       /* cos(dir)*1e4 */
 
-    /* 셀 반경: max_m 를 셀(=cell e5)당 미터로 나눠 */
-    int cell_m = ((int)cell * ADAS_MM_PER_E5_LAT) / 1000;   /* /1000 상수 → 곱셈으로 */
+    /* 1.0.6 (사용자 12/19, 제안 검토): 경도 1e-5 의 길이는 위도에 따라 다름(cos) — 고정 901 mm(약 36°)이면 제주·강원 북부에서
+       1 km 에 30~40 m 어긋남 → 지금 위도의 cos 로(정수 도, 상수 나눗셈만). 범위 밖이면 예전 값 */
+    int latdeg = lat_e5 > 0 ? (int)(lat_e5 / 100000) : 0;
+    int mm_lon = (latdeg >= 20 && latdeg <= 60) ? (ADAS_MM_PER_E5_LAT * adas_cos(latdeg)) / 10000 : ADAS_MM_PER_E5_LON;
+    /* 셀 반경: max_m 를 셀(=cell e5)당 미터로 나눠. 1.0.6: 셀은 동서로 더 짧으니(경도) 짧은 쪽으로 — 예전엔 위도 길이로 재서
+       동서 방향 칸을 약 20 % 덜 봐, 알림 거리 끝의 동쪽·서쪽 카메라를 놓칠 수 있었음 */
+    int cell_m = ((int)cell * mm_lon) / 1000;   /* /1000 상수 → 곱셈으로 */
     int reach = cell_m > 0 ? (int)adas_divu((uint64_t)max_m, (uint64_t)cell_m) + 1 : 1;
     /* 격자 칸 번호(내림). DB 범위 서쪽·남쪽(가장 바깥 카메라보다 바깥)이면 음수 — 예전엔 음수를 부호 없는 수로 나눠 엄청 큰 칸 번호가
        되어 아무 카메라도 못 찾았다(가장자리 카메라 바로 옆 1e-5도 바깥에서도). 음수 칸은 아래 루프가 건너뛰고 이웃 칸은 찾는다. */
@@ -184,7 +189,7 @@ static inline adas_qhit_t adas_query_type_buf(const uint8_t* db, int32_t lat_e5,
                 { int sk = 0; for (int k = 0; k < g_adasSkipN; k++) if (g_adasSkip[k][0] == clat && g_adasSkip[k][1] == clon) sk = 1;
                   if (sk) continue; }
                 int dy_m = ((clat - lat_e5) * ADAS_MM_PER_E5_LAT) / 1000; /* 북 성분 */
-                int dx_m = ((clon - lon_e5) * ADAS_MM_PER_E5_LON) / 1000; /* 동 성분 */
+                int dx_m = ((clon - lon_e5) * mm_lon) / 1000;             /* 동 성분(1.0.6: 지금 위도의 경도 길이) */
                 int64_t d2 = (int64_t)dx_m*dx_m + (int64_t)dy_m*dy_m;
                 int dist = adas_isqrt(d2);
                 if (dist > max_m || dist >= best.dist_m) continue;
@@ -444,6 +449,16 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
     ng = 4;
   }
   int curSpeed = ng >= 4 ? (int)gp[3] : -1;
+  {  // 1.0.6 (사용자 12/19, 제안 검토): 10 km/h 아래(신호 대기·기어가기)에선 GPS 방향이 튀어 떠 있던 카메라가 시야각 밖으로 나간
+     // 것처럼 꺼졌다 켜짐 → 저속에선 마지막으로 믿을 만했던 방향을 그대로 씀(구간단속 계산도 같은 방향)
+    static int s_hdg = -1;
+    if (ng >= 3) {
+      if (curSpeed >= 0 && curSpeed < 10 && s_hdg >= 0)
+        gp[2] = (u32)s_hdg;
+      else if (curSpeed < 0 || curSpeed >= 10)
+        s_hdg = (int)gp[2];
+    }
+  }
 
   // v2: KAFAS/SLI 실시간 제한속도 + 표지판 종류
   u32 sv[2];
