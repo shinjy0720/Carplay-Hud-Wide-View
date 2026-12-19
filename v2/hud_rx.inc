@@ -1460,9 +1460,16 @@ struct WvKselRow {
   u32 bits;
   bool inverted;  // the file means unticked
   int last;
+  u32 tries, triedFor;  // 1.0.5: per row (the put-back tries for one value of the cluster's selection)
 };
 // beta.49 (car 12/18: the menu row off cleared 0040 and the SLI went, on set it and it came back): the SLI row alone, the test row gone
-WvKselRow g_wvKselRows[1] = { { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0040, true, -1 } };
+// 1.0.5 (the user 12/19: a car that ran beta.30 or before lost 현재 연비 from the cluster and from the iDrive 계기판 menu, as it lost the
+// SLI): the other hidden bits the cluster keeps (12/17: Set 0743 came back 0543 -> 0001 0002 0100, 0200 dropped) on their own row,
+// ticked by default, put back the same way, so the items the old Set 0400 wiped come back on every such car
+WvKselRow g_wvKselRows[2] = {
+  { "/var/opt/hmi/data/rw/carplaymenu/kombi_sli_off", "speed limit (SLI)", 0x0040, true, -1, 0, 0xffffffffu },
+  { "/var/opt/hmi/data/rw/carplaymenu/kombi_more_off", "hidden items (current consumption ...)", 0x0103, true, -1, 0, 0xffffffffu },
+};
 void wvKselTick() {
   static u32 ms;
   u32 now = nowMs();
@@ -1479,7 +1486,7 @@ void wvKselTick() {
         g_log(ok ? "CarPlayMenu: HUD: cluster selection: asked (E0/00 702 Get to 0101)" : "CarPlayMenu: HUD: cluster selection: Get not sent");
     }
   }
-  for (u32 r = 0; r < 1; r++) {
+  for (u32 r = 0; r < 2; r++) {
     WvKselRow &k = g_wvKselRows[r];
     int f = open(k.file, 0);
     int on = (f >= 0) != k.inverted;
@@ -1493,10 +1500,9 @@ void wvKselTick() {
     bool press = k.last >= 0 && on != k.last;
     bool keep = false;
     if (k.inverted && on && (g_wvKsel & k.bits) != k.bits) {  // ticked, the cluster without the bit: put it back
-      static u32 tries, triedFor = 0xffffffffu;
-      if (triedFor != g_wvKsel)
-        triedFor = g_wvKsel, tries = 0;
-      keep = tries++ < 3;
+      if (k.triedFor != g_wvKsel)
+        k.triedFor = g_wvKsel, k.tries = 0;
+      keep = k.tries++ < 3;
     }
     if (k.last < 0)
       k.last = on;

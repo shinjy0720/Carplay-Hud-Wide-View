@@ -27,6 +27,8 @@ ROWS = [  # (file, label in English, label in Korean, place); ticked = the file 
     # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002),
     # ticked by default (hud_rx.inc wvKselTick puts the bit back while ticked)
     ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시', 'g'),
+    # 1.0.5 (the user 12/19: 현재 연비 gone from the cluster and its menu after the old service's Set 0400): the other hidden bits
+    ('kombi_more_off', 'Cluster hidden items (current consumption ...)', '계기판 숨은 항목 (현재 연비 등)', 'g'),
     # with a route, above the divider
     ('hud_lanes_off', 'Lane guidance', '차로 안내', 'rt'),
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라', 'rt'),
@@ -51,7 +53,7 @@ ROWS = [  # (file, label in English, label in Korean, place); ticked = the file 
     # gone: beta.49 the test rows, beta.63 '계기판 내비게이션 자동 선택' (kombi_nav_auto stays honoured by wvKombiSync) and
     # '진단 연결 시험' (the app's '진단 연결 시험 보기' writes diag_probe itself)
 ]
-assert len(ROWS) <= 20, 'row_ids has room for 20 rows'
+assert len(ROWS) <= 30, 'row_ids has room for 30 rows'
 # beta.64: the submenus: (key, its button's place, hmiAction, state, button, text model, text, English, Korean)
 GROUPS = [
     ('r', 'g', 1700, 1701, 1702, 1703, 600, 'With a route', '경로 안내중'),
@@ -150,7 +152,10 @@ USB_LABELS = [
 
 
 def row_ids(k):  # action, component, bool model, text model, text
-    return 900 + k, 920 + k, 940 + k, 960 + k, 340 + k  # ids 900..979, texts 340..359: up to 20 rows
+    if k >= 20:  # 1.0.5: rows 21..30 in a second block (ids 1950..1989, texts 720..729: unused)
+        j = k - 20
+        return 1950 + j, 1960 + j, 1970 + j, 1980 + j, 720 + j
+    return 900 + k, 920 + k, 940 + k, 960 + k, 340 + k  # ids 900..979, texts 340..359: the first 20 rows
 
 
 def mid_ids(j):
