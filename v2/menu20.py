@@ -114,6 +114,22 @@ ACT_SFT, ST_SFT, CMP_SFT, TXM_SFT, TXT_SFT = 1500, 1501, 1502, 1503, 500
 
 def sft_ids(j):
     return 1510 + j, 1520 + j, 1530 + j, 1540 + j, 501 + j
+# 12/19 (the user): the no-route theme (file wideview_theme "0" plain / "1" winter: a snowman and snow) and the line at the top (file
+# wideview_tag "0" Made by. Musthav / "1" MINI. NOT NORMAL / "2" MINI. BIG LOVE / "3" nothing), both in 안심 주행중 › 상단 표시.
+# Ids 1800..1844 and 1850..1894, texts 700..702 and 710..714 (unused).
+THEMES = [(0, 'Plain', '기본'), (1, 'Winter (snowman, snow)', '겨울 (눈사람·눈)')]
+ACT_THM, ST_THM, CMP_THM, TXM_THM, TXT_THM = 1800, 1801, 1802, 1803, 700
+
+
+def thm_ids(j):
+    return 1810 + j, 1820 + j, 1830 + j, 1840 + j, 701 + j
+TAGS = [(3, 'Nothing', '없음'), (0, 'Made by. Musthav', 'Made by. Musthav'), (1, 'MINI. NOT NORMAL', 'MINI. NOT NORMAL'),
+        (2, 'MINI. BIG LOVE', 'MINI. BIG LOVE')]
+ACT_TAG, ST_TAG, CMP_TAG, TXM_TAG, TXT_TAG = 1850, 1851, 1852, 1853, 710
+
+
+def tag_ids(j):
+    return 1860 + j, 1870 + j, 1880 + j, 1890 + j, 711 + j
 TXT_SUB_HELP = 330
 # 0.2.0-beta.18: "USB에서 업데이트" and "로그 USB에 옮기기" in the first screen, above "Restart to apply" (MINI Custom App 1.6.39 / 1.6.48)
 USB_ROWS = [  # (action, component, bool model, text model, text, English, Korean)
@@ -216,6 +232,8 @@ def xml(s):
     acts += ['<raAction id="%d"/>' % mid_ids(j)[0] for j in range(len(MIDS))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_MOV, ST_MOV)] + ['<raAction id="%d"/>' % mov_ids(j)[0] for j in range(len(MOVES))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_SFT, ST_SFT)] + ['<raAction id="%d"/>' % sft_ids(j)[0] for j in range(len(SHIFTS))]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_THM, ST_THM)] + ['<raAction id="%d"/>' % thm_ids(j)[0] for j in range(len(THEMES))]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_TAG, ST_TAG)] + ['<raAction id="%d"/>' % tag_ids(j)[0] for j in range(len(TAGS))]
     acts += ['<raAction id="%d"/>' % r[0] for r in USB_ROWS]
     acts += ['<hmiAction id="%d" target="%d"/>' % (col_state(m)[1], col_state(m)[0]) for m in range(len(CAR_ORDER))]
     acts += ['<raAction id="%d"/>' % col_ids(m, j)[0] for m, car, j, lab in col_rows()]
@@ -239,6 +257,11 @@ def xml(s):
     for j in range(len(SHIFTS)):
         a, c, m, t, x = sft_ids(j)
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    for txm, txt, ids, n in ((TXM_THM, TXT_THM, thm_ids, len(THEMES)), (TXM_TAG, TXT_TAG, tag_ids, len(TAGS))):  # 12/19
+        mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (txm, txt)]
+        for j in range(n):
+            a, c, m, t, x = ids(j)
+            mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for m in range(len(CAR_ORDER)):
         st, ha, bt, tm, tx = col_state(m)
         mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (tm, tx)]
@@ -272,6 +295,8 @@ def xml(s):
         if g[0] == 'ft':  # without a route, above the divider: the middle's picture and the car's crossing time too
             body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MID, CMP_MID, TXM_MID)
             body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_MOV, CMP_MOV, TXM_MOV)  # beta.26
+            body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_THM, CMP_THM, TXM_THM)  # 12/19
+            body += '\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, ACT_TAG, CMP_TAG, TXM_TAG)  # 12/19
         states += ('\n%s<hmiState id="%d" text="%s" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                    % (si, g[3], g[7], g[5], si, body, si, si))
     states += ('\n%s<hmiState id="%d" text="Middle without a route" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
@@ -284,6 +309,10 @@ def xml(s):
                  for j in range(len(SHIFTS)))
     states += ('\n%s<hmiState id="%d" text="Shift light revs" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                % (si, ST_SFT, TXM_SFT, si, sf, si, si))
+    for st_, txm, ids, n, name in ((ST_THM, TXM_THM, thm_ids, len(THEMES), 'Theme'), (ST_TAG, TXM_TAG, tag_ids, len(TAGS), 'Top line')):
+        rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + ids(j)[:4]) for j in range(n))
+        states += ('\n%s<hmiState id="%d" text="%s" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+                   % (si, st_, name, txm, si, rb, si, si))
     for m in range(len(CAR_ORDER)):  # beta.19: one list of paints a model
         st, ha, bt, tm, tx = col_state(m)
         rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + col_ids(m, j)[:4])
@@ -354,6 +383,12 @@ def texts(s, ko_path):
     for j, (k, en, kr) in enumerate(SHIFTS):
         add[sft_ids(j)[4]] = en
         ko[sft_ids(j)[4]] = kr
+    add[TXT_THM], ko[TXT_THM] = 'Theme (no route)', '테마'  # 12/19
+    for j, (k, en, kr) in enumerate(THEMES):
+        add[thm_ids(j)[4]], ko[thm_ids(j)[4]] = en, kr
+    add[TXT_TAG], ko[TXT_TAG] = 'Top line (no route)', '맨 위 문구'
+    for j, (k, en, kr) in enumerate(TAGS):
+        add[tag_ids(j)[4]], ko[tag_ids(j)[4]] = en, kr
     for m, car in enumerate(CAR_ORDER):
         add[col_state(m)[4]] = '%s paint' % car.upper()
         ko[col_state(m)[4]] = '%s 색상' % CAR_KO[car]
@@ -383,6 +418,8 @@ def cpm(s):
     labels = ', '.join('"%s"' % en for f, en, kr, g in ROWS)
     picks = [('hud_car_move_min', str(mn), mn == 5, mov_ids(j), en) for j, (mn, en, kr) in enumerate(MOVES)]
     picks += [('hud_shift', str(k), k == 3, sft_ids(j), en) for j, (k, en, kr) in enumerate(SHIFTS)]
+    picks += [('wideview_theme', str(k), k == 0, thm_ids(j), en) for j, (k, en, kr) in enumerate(THEMES)]  # 12/19
+    picks += [('wideview_tag', str(k), k == 0, tag_ids(j), en) for j, (k, en, kr) in enumerate(TAGS)]
     pick_rows = ',\n'.join('  { "%s", \'%s\', %s, %du, %du, "%s" }' % (f, c, 'true' if d else 'false', ids[0], ids[2], en)
                           for f, c, d, ids, en in picks)
     # the C++ (v2/menu20_cpm.inc): plain C++ with @NAME@ slots, filled here (no Python % escapes in it)

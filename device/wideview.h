@@ -1194,13 +1194,14 @@ const WideOpts &wideOpts() {
     {
       char t[8];
       readWord("wideview_tag", t, sizeof t);
-      g_wideOpts.tag = t[0] == 'n' && t[1] == 'n' && !t[2] ? 1 : t[0] == 'l' && t[1] == 'o' && t[2] == 'v' && t[3] == 'e' && !t[4] ? 2
-                     : t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3] ? 3 : 0;
+      g_wideOpts.tag = (t[0] == '1' && !t[1]) || (t[0] == 'n' && t[1] == 'n' && !t[2]) ? 1  // the car menu writes "0".."3"
+                     : (t[0] == '2' && !t[1]) || (t[0] == 'l' && t[1] == 'o' && t[2] == 'v' && t[3] == 'e' && !t[4]) ? 2
+                     : (t[0] == '3' && !t[1]) || (t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3]) ? 3 : 0;
     }
     {
       char t[8];
       readWord("wideview_theme", t, sizeof t);
-      g_wideOpts.theme = t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r' ? 1 : 0;
+      g_wideOpts.theme = (t[0] == '1' && !t[1]) || (t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1 : 0;
     }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
