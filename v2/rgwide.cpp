@@ -133,6 +133,7 @@ struct Opts {
   bool songF, climF, tachoF, gearF, next, adasR, adasF, drive;
   u8 car, paint;  // car 1..5 f56 f55 f57 f54 f60; paint (beta.19): 0 the line art, 1.. the model's paint (wideview_color_<model>)
   u8 mid;          // no car: 0 the song always, 1 on a change, 2 nothing
+  u8 tag;          // 12/19 wideview_tag: 0 Made by. Musthav (no file), 1 "nn" MINI. NOT NORMAL, 2 "love" MINI. BIG LOVE, 3 "off" nothing
   u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
   u8 shift;        // beta.29: the shift light, 0 off, 1..4 = 5000/5500/6000/6500 rpm (hud_shift, no file 3)
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
@@ -182,6 +183,14 @@ const Opts &opts(u32 now) {
     for (u32 i = 0; i < 5; i++)
       if (n >= 3 && w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2])
         g_o.car = (u8)(i + 1);
+    {
+      char t[8] = { 0 };
+      int tn = cfgRead("wideview_tag", t, sizeof t - 1);
+      while (tn > 0 && (t[tn - 1] == '\n' || t[tn - 1] == '\r' || t[tn - 1] == ' '))
+        t[--tn] = 0;
+      g_o.tag = tn == 2 && t[0] == 'n' && t[1] == 'n' ? 1 : tn == 4 && t[0] == 'l' && t[1] == 'o' && t[2] == 'v' && t[3] == 'e' ? 2
+              : tn == 3 && t[0] == 'o' && t[1] == 'f' && t[2] == 'f' ? 3 : 0;
+    }
     g_o.paint = 0;
     if (g_o.car) {  // beta.19: the paint chosen for this model, a number ("3"), none = the line art
       char f[24] = "wideview_color_", c[8] = { 0 };
@@ -715,6 +724,7 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
     wv::scat(v.drive, sizeof v.drive, m);
   }
   v.car = o.car;
+  v.tag = o.tag;
   v.carPaint = o.paint;
   if (o.car && o.move) {  // in from the right edge, out at the left one, every 1..5 minutes (beta.26: the menu), a step every 2 s
     u32 span = (u32)(wv::W + wv::carW(o.car, o.paint));

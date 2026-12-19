@@ -459,6 +459,8 @@ struct View {
   bool carMove;     // no route: the car drives right to left (carX), else it stands in the middle
   int carX;
   u8 car;           // no route: the car standing on the divider (switch wideview_car), 0 none, 1.. f56 f55 f57 f54 f60
+  u8 tag;           // the line at the top (switch wideview_tag): 0 Made by. Musthav (no file), 1 MINI. NOT NORMAL ("nn"),
+                    // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
   // the climate (0.2.0-beta.4), for 4 s after it changed: in place of the row under the divider (before the song). Each part is
   // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
@@ -955,11 +957,29 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
   } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
+
+// the line at the top when nothing warns (12/19): wideview_tag picks it. The red word is MINI's Chili Red (the gear M's red).
+void makerLine(const View &v) {
+  const WvFont *f = font(false, 14);
+  const u16 white = cWhite(), chili = rgb(226, 23, 31);
+  if (v.tag == 3)
+    return;
+  if (v.tag == 0) {
+    text(f, W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);  // royal blue (#4169E1)
+    return;
+  }
+  const char *a = v.tag == 1 ? "MINI. " : "MINI. BIG ", *b = v.tag == 1 ? "NOT" : "LOVE", *c = v.tag == 1 ? " NORMAL" : "";
+  int x = W / 2 - ((textW(f, a) + textW(f, b) + textW(f, c)) >> 1);
+  x = text(f, x, 22, a, white);
+  x = text(f, x, 22, b, chili);
+  text(f, x, 22, c, white);
+}
+
 void drawFree(const View &v) {
   clear();
   const u16 white = cWhite();
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
-    text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);
+    makerLine(v);
     centerWarn(v);
   } else if (v.cam || v.sec || v.lim) {
     u32 lim = v.cam ? v.camLimit : v.sec ? v.secLimit : v.limVal;
@@ -991,7 +1011,7 @@ void drawFree(const View &v) {
       mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
     }
   } else {  // nothing to warn about: the maker's line, centred at the top (also with the middle cleared)
-    text(font(false, 14), W / 2, 22, "Made by. Musthav", rgb(65, 105, 225), 1);  // centred, royal blue (#4169E1)
+    makerLine(v);  // centred at the top: the menu's choice (Made by. Musthav in royal blue, MINI. NOT NORMAL, MINI. BIG LOVE, or nothing)
   }
   const int npR = v.gear ? kEtaCx - 30 : W - 4;  // beta.35: the song's text stops before the gear
   if (v.np) {  // no car: the song playing now, sized to the space above the divider
@@ -1121,6 +1141,7 @@ struct WideOpts {
   bool blink;  // hud_blink_off: off
   bool next;   // beta.65: hud_next_off: off (EntryNav2's menu 경로 안내중 › 하단 표시 › 다음 턴, as NBT Evo's beta.64)
   u8 mid;      // no car: 0 the song always (no file), 1 the song on a change ("chg"), 2 nothing ("nil")
+  u8 tag;      // wideview_tag: 0 Made by. Musthav (no file), 1 "nn" MINI. NOT NORMAL, 2 "love" MINI. BIG LOVE, 3 "off" nothing
 };
 WideOpts g_wideOpts;
 u32 g_wideOptTick;  // 0: read at the next round
@@ -1134,6 +1155,12 @@ const WideOpts &wideOpts() {
     for (u32 i = 0; i < 5; i++)
       if (w[0] == names[i][0] && w[1] == names[i][1] && w[2] == names[i][2] && !w[3])
         g_wideOpts.car = (u8)(i + 1);
+    {
+      char t[8];
+      readWord("wideview_tag", t, sizeof t);
+      g_wideOpts.tag = t[0] == 'n' && t[1] == 'n' && !t[2] ? 1 : t[0] == 'l' && t[1] == 'o' && t[2] == 'v' && t[3] == 'e' && !t[4] ? 2
+                     : t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3] ? 3 : 0;
+    }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
     g_wideOpts.blink = !readSwitch("hud_blink_off", 0, 0);
@@ -1432,6 +1459,7 @@ bool wideFree() {
     const WideOpts &o = wideOpts();
     u8 car = o.car;
     v.car = car;
+    v.tag = o.tag;
     if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
       u32 span = (u32)(wv::W + wv::maskW(wv::carMask(car)));  // the whole way, both edges included
       u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
