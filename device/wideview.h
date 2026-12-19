@@ -1371,7 +1371,7 @@ u32 wideHashOf(const wv::View &v) {
       continue;
     h = (h ^ p[i]) * 16777619u;
   }
-  h = (h ^ (u32)v.dUnit[0]) * 16777619u;
+  h = (h ^ (u32)(v.dUnit ? v.dUnit[0] : 0)) * 16777619u;  // no route: dUnit is null (EntryNav2/Linux faults on it)
   return h ? h : 1;
 }
 
