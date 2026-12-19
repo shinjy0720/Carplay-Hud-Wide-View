@@ -198,7 +198,8 @@ const Opts &opts(u32 now) {
       int tn = cfgRead("wideview_theme", t, sizeof t - 1);
       while (tn > 0 && (t[tn - 1] == '\n' || t[tn - 1] == '\r' || t[tn - 1] == ' '))
         t[--tn] = 0;
-      g_o.theme = (tn == 1 && t[0] == '1') || tn >= 6 && t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r' ? 1 : 0;
+      g_o.theme = (tn == 1 && t[0] == '1') || (tn >= 6 && t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1
+                : (tn == 1 && t[0] == '2') || (tn == 2 && t[0] == 'u' && t[1] == 'k') ? 2 : 0;
     }
     g_o.paint = 0;
     if (g_o.car) {  // beta.19: the paint chosen for this model, a number ("3"), none = the line art
