@@ -12,7 +12,7 @@
 // Layout rules: renderer/hudrender.py and docs/RULES.md of the Wide View repository (the PC reference of this file).
 #include "wideview_assets.h"
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
-#include "wvsnow.h"  // 12/19: the winter theme's snowman (device/gen_snow.py)
+#include "wvsnow.h"  // 12/19: the winter theme's town and snowman (device/gen_winter.py, the user's illustration)
 #include "wvuk.h"    // 12/19: the British theme's background (device/gen_uk.py, the user's Westminster illustration)
 
 namespace wv {
@@ -966,27 +966,32 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
 
 // 12/19 British theme (no route): the Palace of Westminster standing on the divider, the whole width, drawn before the car (it drives in
 // front). Left out with the song in the middle (its text would sit on the building)
-void ukBack(const View &v) {
+// 12/19: a theme's background across the line (bottom row on the divider), dimmed by half when the middle is cleared (비우기: a warning may
+// sit there), left out with the song in the middle (its text would sit on it)
+void themeBack(const View &v, const unsigned short *px, const unsigned char *al, int w, int h) {
   if (v.songMid || v.np)
     return;
-  const int y0 = 87 - kWvSkyH;
-  for (int j = 0; j < kWvSkyH; j++)
-    for (int i = 0; i < kWvSkyW; i++) {
-      int k = j * kWvSkyW + i;
-      u32 a = (kWvSkyA[k >> 2] >> (6 - 2 * (k & 3))) & 3;
+  const int y0 = 87 - h;
+  for (int j = 0; j < h; j++)
+    for (int i = 0; i < w; i++) {
+      int k = j * w + i;
+      u32 a = (al[k >> 2] >> (6 - 2 * (k & 3))) & 3;
       int py = y0 + j;
       if (a && i >= g_clipL && i < g_clipR && py >= 0) {
-        u16 c = kWvSkyPx[k];
-        if (v.center)  // the middle cleared (비우기): the building at half its brightness (a warning may sit there)
+        u16 c = px[k];
+        if (v.center)
           c = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));
         g_px[py * W + i] = mix(g_px[py * W + i], c, a);
       }
     }
 }
-// 12/19 winter theme (no route): a snowman standing on the divider at the left, snow falling above the line. 28 flakes, each its own
+void ukBack(const View &v) { themeBack(v, kWvSkyPx, kWvSkyA, kWvSkyW, kWvSkyH); }        // British: Westminster
+void townBack(const View &v) { themeBack(v, kWvTownPx, kWvTownA, kWvTownW, kWvTownH); }  // winter: the snowy town
+// 12/19 winter theme (no route): the snowy town behind the car (townBack, drawn first), its snowman in front of the car, snow falling
+// above the line. 28 flakes, each its own
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
 void winter(const View &v) {
-  const int sx = 6, sy = 88 - kWvSnowH;
+  const int sx = kWvSnowX, sy = 88 - kWvSnowH;  // the town's own snowman, on the divider where the illustration has him
   for (int j = 0; j < (v.songMid || v.np ? 0 : kWvSnowH); j++)  // no snowman with the song in the middle (always, or its 5 s)
     for (int i = 0; i < kWvSnowW; i++) {
       int k = j * kWvSnowW + i;
@@ -1033,6 +1038,8 @@ void drawFree(const View &v) {
   clear();
   if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
     ukBack(v);
+  else if (v.theme == 1)  // 12/19 winter: the snowy town first, the same way (the snowman comes after the car, in winter())
+    townBack(v);
   const u16 white = cWhite();
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
     makerLine(v);
