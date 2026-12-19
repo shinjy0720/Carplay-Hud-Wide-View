@@ -464,6 +464,7 @@ struct View {
                     // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
   u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow falling)
   u32 snowMs;       // the clock for the falling snow (ms)
+  bool songMid;     // 12/19: the menu's middle is "the song always" (no car): the winter theme leaves the snowman out, the snow stays
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
   // the climate (0.2.0-beta.4), for 4 s after it changed: in place of the row under the divider (before the song). Each part is
   // drawn only when known: temperatures in tenths of a degree (-1 unknown, 0 LO, 999 HI), on/off -1 / 0 / 1, levels -1 / 0..n
@@ -965,7 +966,7 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
 void winter(const View &v) {
   const int sx = 6, sy = 88 - kWvSnowH;
-  for (int j = 0; j < kWvSnowH; j++)
+  for (int j = 0; j < (v.songMid || v.np ? 0 : kWvSnowH); j++)  // no snowman with the song in the middle (always, or its 5 s)
     for (int i = 0; i < kWvSnowW; i++) {
       int k = j * kWvSnowW + i;
       u32 a = (kWvSnowA[k >> 2] >> (6 - 2 * (k & 3))) & 3;
@@ -1502,6 +1503,7 @@ bool wideFree() {
     v.tag = o.tag;
     v.theme = o.theme;
     v.snowMs = nowMs();
+    v.songMid = !o.car && o.mid == 0;
     if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
       u32 span = (u32)(wv::W + wv::maskW(wv::carMask(car)));  // the whole way, both edges included
       u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes

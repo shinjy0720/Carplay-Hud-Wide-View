@@ -733,6 +733,7 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   v.tag = o.tag;
   v.theme = o.theme;
   v.snowMs = now;
+  v.songMid = !o.car && o.mid == 0;
   v.carPaint = o.paint;
   if (o.car && o.move) {  // in from the right edge, out at the left one, every 1..5 minutes (beta.26: the menu), a step every 2 s
     u32 span = (u32)(wv::W + wv::carW(o.car, o.paint));
