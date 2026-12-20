@@ -1,5 +1,5 @@
-# Wide View payload: the MINI custom plugin's own build (MINI-Custom-App-Installer's build-hud-release.yml steps) with
-# device/hud_wide.py added before the plugin is compiled. A tag v<version> builds it and publishes the release that the
+# Wide View payload: st1ng 2.0 + v2/patch20.py, built from this repo alone (12/20: no installer checkout; the camera DB and its
+# tools in tools/adas, the art notice in tools/art_pf — Android Auto and EntryNav2 Wide View take them from here too). A tag v<version> builds it and publishes the release that the
 # installer app lists under "Wide View" (asset mini-hud-payload-V<version>.zip + SHA256SUMS.txt, the MINI custom format).
 # Triggers: a change of RELEASE_VERSION on main (the version in it; the release creates tag v<version>), a pushed tag v*,
 # or a manual run.
@@ -13,8 +13,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "version (e.g. 0.1.0-beta.2); the tag is v<version>"
+        description: "version (e.g. 1.0.10); the tag is v<version>"
         required: true
+      publish:
+        description: "publish the release (false: build and test only)"
+        required: false
+        default: "true"
 
 permissions:
   contents: write
@@ -24,29 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Checkout MINI-Custom-App-Installer (patch chain, upstream source, payload format)
-        uses: actions/checkout@v4
-        with:
-          repository: shinjy0720/MINI-Custom-App-Installer
-          path: installer
-
-      - name: Checkout Carplay_Hud_Custom and AA_HUD_CUSTOM (the MINI custom sources, split out of the installer repo 2026-12-16)
-        uses: actions/checkout@v4
-        with:
-          repository: shinjy0720/Carplay_Hud_Custom
-          path: cphc
-      - uses: actions/checkout@v4
-        with:
-          repository: shinjy0720/AA_HUD_CUSTOM
-          path: aac
-      - name: Overlay them on the installer checkout (the paths the builds were written for)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp -r cphc/patch cphc/upstream installer/
-          cp cphc/.github/workflows/build-hud-release.yml installer/.github/workflows/build-hud-release.yml
-          cp -r aac/tools/nbt-aahud installer/tools/
 
       - name: Toolchain
         run: |
@@ -61,8 +42,8 @@ jobs:
           if [ -z "$V" ] && [ "$GITHUB_REF_TYPE" = tag ]; then V="${GITHUB_REF_NAME#v}"; fi
           [ -n "$V" ] || V="$(tr -d ' \r\n' < RELEASE_VERSION)"
           [ -n "$V" ] || { echo "no version"; exit 1; }
+          case "$V" in 0.1.*) echo "0.1.x (the 1.6 chain) is no longer built here"; exit 1 ;; esac
           echo "VER=$V" >> "$GITHUB_ENV"
-          echo "INSTALLER_SHA=$(git -C installer rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
       - name: Fonts (Pretendard, OFL)
         run: tools/fetch_fonts.sh
@@ -73,18 +54,13 @@ jobs:
       - name: Build the payload
         shell: bash
         run: |
-          if [[ "$VER" == 0.1.* ]]; then
-            python3 device/build_release.py installer "$VER"                       # 1.6.5 + the MINI patch chain + hud_wide
-          else
-            python3 v2/build20.py installer/out "$VER" installer/tools/adas/data/cameras.bin   # 2.0 (clusterhud) + v2/patch20.py
-          fi
+          python3 v2/build20.py out "$VER" tools/adas/data/cameras.bin   # 2.0 (clusterhud) + v2/patch20.py; the camera DB is ours (tools/adas)
 
       - name: Wide View on 2.0, end to end on the PC (clusterhud's host service, MINI HUD family)
-        if: ${{ !startsWith(env.VER, '0.1.') }}
         run: |
-          W=installer/out/work20
+          W=out/work20
           sudo mkdir -p /dev/shmem && sudo chmod 1777 /dev/shmem   # the HMI's GPS / position files, as on the unit
-          UPSTREAM=$W/nbtevo-carplay-advanced CLUSTERHUD_SRC=$W/clusterhud ADAS_TOOLS=installer/tools/adas python3 v2/test_e2e.py \
+          UPSTREAM=$W/nbtevo-carplay-advanced CLUSTERHUD_SRC=$W/clusterhud ADAS_TOOLS=tools/adas python3 v2/test_e2e.py \
             WideView.test_route_picture_is_one_bitmap_in_the_junction_view WideView.test_guidance_drawing_left_alone_while_wide_view_holds_the_hud \
             WideView.test_no_route_picture_and_the_song WideView.test_switched_off_leaves_the_plain_drawing \
             WideView.test_no_route_camera_and_road_from_the_hmi_files WideView.test_crash_loop_turns_wide_view_off \
@@ -104,9 +80,10 @@ jobs:
         run: |
           f="release-notes/v${VER}.md"
           if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
-          printf '\n---\n빌드: 0.1.x = MINI-Custom-App-Installer %s 의 패치 체인 + device/hud_wide.py, 0.2.x·1.x = st1ng 2.0 + v2/patch20.py. 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' "$INSTALLER_SHA" >> NOTES.md
+          printf '\n---\n빌드: st1ng 2.0 + v2/patch20.py (이 레포만으로). 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' >> NOTES.md
 
       - name: Publish
+        if: ${{ github.event.inputs.publish != 'false' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
@@ -114,5 +91,5 @@ jobs:
           prerelease: ${{ contains(env.VER, '-') }}
           body_path: NOTES.md
           files: |
-            installer/out/mini-hud-payload-V${{ env.VER }}.zip
-            installer/out/SHA256SUMS.txt
+            out/mini-hud-payload-V${{ env.VER }}.zip
+            out/SHA256SUMS.txt
