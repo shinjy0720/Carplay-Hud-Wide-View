@@ -38,7 +38,6 @@ class BdcRead(unittest.TestCase):
         code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
         code = code.replace('"/dev/shmem/carplaymenu-bdc.log"', '"%s/bdc.log"' % d)
         code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/bdc_read"', '"%s/sw"' % d)
-        code = code.replace('open(kWvBdcFile, 0x301', 'open(kWvBdcFile, O_WRONLY | O_CREAT | O_TRUNC')  # the host's flags (0x301 is QNX's)
         stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
         rd = ('static const char *rd() { static char b[1 << 20]; b[0] = 0; FILE *x = fopen("%s/bdc.log", "r"); '
               'if (x) { size_t k = fread(b, 1, sizeof b - 1, x); b[k] = 0; fclose(x); } return b; }\n' % d)

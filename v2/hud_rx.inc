@@ -1684,8 +1684,10 @@ u32 g_wvBdcChkMs;
 int g_wvBdcFd = -1;
 void wvBdcLine(const char *m) {
   if (g_wvBdcFd >= 0) {
-    write(g_wvBdcFd, m, strlen(m));
-    write(g_wvBdcFd, "\n", 1);
+    char b[1300];
+    int k = snprintf(b, sizeof b, "%s\n", m);
+    if (k > 0)
+      write(g_wvBdcFd, b, (u32)k < sizeof b ? (u32)k : (u32)sizeof b - 1);
   }
 }
 struct WvBdcRange { u8 ecu; u16 from, to; };
@@ -1697,7 +1699,11 @@ static const WvBdcRange kWvBdcDefault[] = {
   { 0x63, 0x3000, 0x3FFF },   // the head unit's coding (menu / mode links)
 };
 void *wvBdcThread(void *) {
-  g_wvBdcFd = open(kWvBdcFile, 0x301 /* QNX: O_WRONLY | O_CREAT | O_TRUNC */, 0644);
+#if defined(__arm__)
+  g_wvBdcFd = open(kWvBdcFile, 0x301, 0644);  // QNX: O_WRONLY | O_CREAT | O_TRUNC
+#else
+  g_wvBdcFd = open(kWvBdcFile, 0x241, 0644);
+#endif
   WvBdcRange rs[16];
   u32 rn = 0;
   int sf = open(kWvBdcSwitch, 0);
