@@ -360,5 +360,5 @@ EXPORT("aa") void aa_(int on) { g_simSongAlways = on != 0; }
 // 1.0.1: the car's crossing time without a route (menu 안심 주행중 › 상단 표시 › 차 움직이는 시간), 1..5 minutes
 // 12/19: the top line (menu 안심 주행중 › 상단 표시 › 맨 위 문구): 0 Made by. Musthav, 1 NOT NORMAL, 2 BIG LOVE, 3 nothing
 EXPORT("tag") void tag_(int k) { cp(sim_sw[23], sizeof sim_sw[23], k == 1 ? "nn" : k == 2 ? "love" : k == 3 ? "off" : ""); }
-EXPORT("theme") void theme_(int k) { cp(sim_sw[24], sizeof sim_sw[24], k == 1 ? "winter" : k == 2 ? "uk" : ""); }
+EXPORT("theme") void theme_(int k) { static const char *const w[9] = {"", "winter", "uk", "3", "4", "5", "6", "7", "8"}; cp(sim_sw[24], sizeof sim_sw[24], k >= 0 && k < 9 ? w[k] : ""); }  // 3..8: 차 메뉴처럼 한 글자
 EXPORT("moveMin") void moveMin_(int k) { sim_sw[22][0] = (char)('0' + (k < 1 ? 1 : k > 5 ? 5 : k)), sim_sw[22][1] = 0; }

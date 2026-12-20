@@ -14,6 +14,7 @@
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
 #include "wvsnow.h"  // 12/19: the winter theme's town and snowman (device/gen_winter.py, the user's illustration)
 #include "wvuk.h"    // 12/19: the British theme's background (device/gen_uk.py, the user's Westminster illustration)
+#include "wvseason.h" // 12/20: 계절 테마 6개 바탕(device/gen_seasons.py, 사용자 일러스트)
 
 namespace wv {
 
@@ -464,7 +465,8 @@ struct View {
   u8 tag;           // the line at the top (switch wideview_tag): 0 Made by. Musthav (no file), 1 MINI. NOT NORMAL ("nn"),
                     // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
   u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow
-                    // falling), 2 British ("uk": Westminster across the line behind the car)
+                    // falling), 2 British ("uk": Westminster across the line behind the car), 3..8 계절(12/20: 봄 도쿄·한옥,
+                    // 여름 해변·뉴욕, 가을 은행나무·시골 — 바탕만)
   u32 snowMs;       // the clock for the falling snow (ms)
   bool songMid;     // 12/19: the menu's middle is "the song always" (no car): the winter theme leaves the snowman out, the snow stays
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
@@ -987,6 +989,31 @@ void themeBack(const View &v, const unsigned short *px, const unsigned char *al,
 }
 void ukBack(const View &v) { themeBack(v, kWvSkyPx, kWvSkyA, kWvSkyW, kWvSkyH); }        // British: Westminster
 void townBack(const View &v) { themeBack(v, kWvTownPx, kWvTownA, kWvTownW, kWvTownH); }  // winter: the snowy town
+// 12/20 계절 테마(theme 3..8): 봄 도쿄·한옥 / 여름 해변·뉴욕 / 가을 은행나무·시골 — 바탕만(영국처럼)
+void seasonBack(const View &v) {
+  switch (v.theme) {
+    case 3: themeBack(v, kWvSeason0Px, kWvSeason0A, kWvSeason0W, kWvSeason0H); break;
+    case 4: themeBack(v, kWvSeason1Px, kWvSeason1A, kWvSeason1W, kWvSeason1H); break;
+    case 5: themeBack(v, kWvSeason2Px, kWvSeason2A, kWvSeason2W, kWvSeason2H); break;
+    case 6: themeBack(v, kWvSeason3Px, kWvSeason3A, kWvSeason3W, kWvSeason3H); break;
+    case 7: themeBack(v, kWvSeason4Px, kWvSeason4A, kWvSeason4W, kWvSeason4H); break;
+    case 8: themeBack(v, kWvSeason5Px, kWvSeason5A, kWvSeason5W, kWvSeason5H); break;
+    default: break;
+  }
+}
+// 테마 파일 값: 한 글자 '0'..'8' 또는 낱말(winter, uk, tokyo, hanok, beach, nyc, ginkgo, country) -> 0..8
+inline u8 themeOf(const char *t) {
+  static const char *const kWords[9] = {"", "winter", "uk", "tokyo", "hanok", "beach", "nyc", "ginkgo", "country"};
+  if (t[0] >= '0' && t[0] <= '8' && (!t[1] || t[1] == '\n' || t[1] == '\r' || t[1] == ' '))
+    return (u8)(t[0] - '0');
+  for (int k = 1; k < 9; k++) {
+    const char *a = t, *b = kWords[k];
+    while (*b && *a == *b) { a++; b++; }
+    if (!*b && (!*a || *a == '\n' || *a == '\r' || *a == ' '))
+      return (u8)k;
+  }
+  return 0;
+}
 // 12/19 winter theme (no route): the snowy town behind the car (townBack, drawn first), its snowman in front of the car, snow falling
 // above the line. 28 flakes, each its own
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
@@ -1036,7 +1063,9 @@ void makerLine(const View &v) {
 
 void drawFree(const View &v) {
   clear();
-  if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
+  if (v.theme >= 3)  // 12/20 계절 테마: 바탕 먼저(영국과 같음)
+    seasonBack(v);
+  else if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
     ukBack(v);
   else if (v.theme == 1)  // 12/19 winter: the snowy town first, the same way (the snowman comes after the car, in winter())
     townBack(v);
@@ -1229,10 +1258,9 @@ const WideOpts &wideOpts() {
                      : (t[0] == '3' && !t[1]) || (t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3]) ? 3 : 0;
     }
     {
-      char t[8];
+      char t[12];  // 12/20: 7글자 낱말(country)도
       readWord("wideview_theme", t, sizeof t);
-      g_wideOpts.theme = (t[0] == '1' && !t[1]) || (t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1
-                       : (t[0] == '2' && !t[1]) || (t[0] == 'u' && t[1] == 'k' && !t[2]) ? 2 : 0;
+      g_wideOpts.theme = wv::themeOf(t);
     }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
