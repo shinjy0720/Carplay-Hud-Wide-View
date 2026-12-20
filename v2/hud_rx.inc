@@ -839,7 +839,7 @@ enum { WV_UDS_GONE = -1, WV_UDS_REFUSED = -2, WV_UDS_SILENT = -3 };
 // 7F 31 <code> (78: still working). Our own code; still 22 only. The node: the probe's MOST map (01/00 000 of every node).
 enum { WV_TUN_FD = -100 };
 volatile u32 g_wvTunNode, g_wvTunState;  // state: 0 idle, 1 waiting, 2 answer, 3 the unit refused, 4 the tunnel refused, 5 pending
-u8 g_wvTunEcu, g_wvTunCode, g_wvTunAns[512];  // 1.0.11: 512 (the tunnel's longest) for coding records
+u8 g_wvTunEcu, g_wvTunCode, g_wvTunAns[64];
 u16 g_wvTunDid;
 u32 g_wvTunAnsN, g_wvTunErrs;
 u32 g_wvTunHeard;
@@ -1413,9 +1413,7 @@ void *wvDiagThread(void *) {
 }
 // the menu's switch, every 2 s (the MOST thread). beta.53: a switch left from before this start (the app gone without untick-
 // ing it, or the unit switched off while it ran) is removed once, so the probe never holds the gateway by itself after a restart
-void wvBdcTick();  // 1.0.11, below
 void wvDiagTick() {
-  wvBdcTick();
   u32 now = nowMs();
   if (g_wvDiagChkMs && now - g_wvDiagChkMs < 2000u)
     return;
@@ -1671,163 +1669,6 @@ void wvTunFind() {
   g_wvTunNode = 0;
   g_wvDiagRaw = raw;
   wvDiagSay("diag probe: no node answers the MOST tunnel (06.f0)");
-}
-// 1.0.11 (the user 12/20, the ambient light): 'BDC 코딩 읽기' — the installer app's BDC read cannot reach the gateway from a phone or a
-// laptop on this MINI (its HSFZ 6801 is not on the network the app sees), so it asks the head unit, as the A/C and the gear were read
-// (12/18): through the MOST diagnosis tunnel (06.f0 050, routine 0F0B), UDS 22 only, nothing written. The app writes the switch
-// /var/opt/hmi/data/rw/carplaymenu/bdc_read (its content: the ranges, e.g. "40 3000 3fff"; empty: the default list below), waits for
-// "bdc read: done" in /dev/shmem/carplaymenu-bdc.log and takes the file. The switch is removed at the end (and at a start).
-const char *const kWvBdcSwitch = "/var/opt/hmi/data/rw/carplaymenu/bdc_read";
-const char *const kWvBdcFile = "/dev/shmem/carplaymenu-bdc.log";
-volatile bool g_wvBdcThread;
-u32 g_wvBdcChkMs;
-int g_wvBdcFd = -1;
-void wvBdcLine(const char *m) {
-  if (g_wvBdcFd >= 0) {
-    write(g_wvBdcFd, m, strlen(m));
-    write(g_wvBdcFd, "\n", 1);
-  }
-}
-struct WvBdcRange { u8 ecu; u16 from, to; };
-static const WvBdcRange kWvBdcDefault[] = {
-  { 0x40, 0xF190, 0xF190 }, { 0x40, 0xF150, 0xF150 }, { 0x40, 0xF18C, 0xF18C }, { 0x40, 0xF100, 0xF101 },
-  { 0x40, 0x3000, 0x3FFF },   // BDC coding (the ambient colour table, by the BMW coding layout)
-  { 0x40, 0xD000, 0xDFFF },   // BDC states (the colour in use?)
-  { 0x63, 0xF190, 0xF190 }, { 0x63, 0xF150, 0xF150 },
-  { 0x63, 0x3000, 0x3FFF },   // the head unit's coding (menu / mode links)
-};
-void *wvBdcThread(void *) {
-  g_wvBdcFd = open(kWvBdcFile, 0x301 /* QNX: O_WRONLY | O_CREAT | O_TRUNC */, 0644);
-  WvBdcRange rs[16];
-  u32 rn = 0;
-  int sf = open(kWvBdcSwitch, 0);
-  if (sf >= 0) {  // the app's own ranges: "<ecu> <from> <to>" per line, hex
-    char b[512];
-    int k = (int)read(sf, b, sizeof b - 1);
-    close(sf);
-    b[k > 0 ? k : 0] = 0;
-    for (char *p = b; *p && rn < 16;) {
-      unsigned v[3], got = 0;
-      for (char *q = p; got < 3 && *q && *q != '\n';) {
-        while (*q == ' ' || *q == '\t')
-          q++;
-        unsigned x = 0, digits = 0;
-        for (;; q++, digits++) {
-          char c = *q;
-          int h = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-          if (h < 0)
-            break;
-          x = x << 4 | (unsigned)h;
-        }
-        if (!digits)
-          break;
-        v[got++] = x;
-      }
-      unsigned e = v[0], f = v[1], t = v[2];
-      if (got == 3 && e <= 0xff && f <= t && t <= 0xffff)
-        rs[rn].ecu = (u8)e, rs[rn].from = (u16)f, rs[rn].to = (u16)t, rn++;
-      while (*p && *p != '\n')
-        p++;
-      while (*p == '\n' || *p == '\r')
-        p++;
-    }
-  }
-  if (!rn)
-    for (u32 i = 0; i < sizeof kWvBdcDefault / sizeof kWvBdcDefault[0]; i++)
-      rs[rn++] = kWvBdcDefault[i];
-  wvBdcLine("bdc read: start (MOST tunnel, UDS 22 only, read only)");
-  u32 node = wvRegHost(0x06F0);
-  if (!node) {  // not in the registry (yet): the nodes heard, as the probe finds it
-    u32 cand[8] = { g_wvVehSrc, g_self, g_amHost, g_wvKselSrc, 0x1002, 0x5000, 0x202d, 0x1016 };
-    for (u32 k = 0; k < 8 && !node; k++) {
-      u8 d[32], nrc = 0;
-      if (!cand[k])
-        continue;
-      int r = wvTunAsk22(0x40, 0xF190, d, sizeof d, &nrc, cand[k], true);
-      if (r >= 0 || r == WV_UDS_REFUSED)
-        node = cand[k];
-    }
-  }
-  char m[1200];
-  if (!node) {
-    wvBdcLine("bdc read: no node answers the MOST tunnel (06.f0)");
-  } else {
-    snprintf(m, sizeof m, "bdc read: tunnel node %04x", node);
-    wvBdcLine(m);
-    u32 asked = 0, answered = 0, t0 = nowMs();
-    for (u32 i = 0; i < rn; i++) {
-      snprintf(m, sizeof m, "range %02x %04x-%04x", rs[i].ecu, rs[i].from, rs[i].to);
-      wvBdcLine(m);
-      u32 silent = 0;
-      for (u32 did = rs[i].from; did <= rs[i].to; did++) {
-        static u8 d[512];
-        u8 nrc = 0;
-        int r = wvTunAsk22(rs[i].ecu, (u16)did, d, sizeof d, &nrc, node, true);
-        asked++;
-        if (r >= 0) {
-          answered++, silent = 0;
-          char hx[1100];
-          wvHex(hx, sizeof hx, d, (u32)r);
-          snprintf(m, sizeof m, "%02x %04x (%d): %s", rs[i].ecu, did, r, hx);
-          wvBdcLine(m);
-        } else if (r == WV_UDS_REFUSED) {
-          silent = 0;
-          if (nrc != 0x31) {  // 31 = no such identifier (most of a range): not logged
-            snprintf(m, sizeof m, "%02x %04x refused %02x", rs[i].ecu, did, nrc);
-            wvBdcLine(m);
-          }
-        } else if (r == WV_UDS_SILENT) {
-          if (++silent >= 12) {  // the unit does not answer: the rest of this range is skipped
-            snprintf(m, sizeof m, "%02x silent from %04x: rest of the range skipped", rs[i].ecu, did - 11);
-            wvBdcLine(m);
-            break;
-          }
-        } else {
-          wvBdcLine("bdc read: the tunnel is gone");
-          i = rn;
-          break;
-        }
-        if ((asked & 255) == 0) {
-          snprintf(m, sizeof m, "… %u asked, %u answered, %u s", asked, answered, (nowMs() - t0) / 1000);
-          wvBdcLine(m);
-        }
-      }
-    }
-    snprintf(m, sizeof m, "bdc read: %u asked, %u answered, %u s", asked, answered, (nowMs() - t0) / 1000);
-    wvBdcLine(m);
-  }
-  wvBdcLine("bdc read: done");
-  if (g_wvBdcFd >= 0)
-    close(g_wvBdcFd);
-  g_wvBdcFd = -1;
-  unlink(kWvBdcSwitch);
-  if (g_log)
-    g_log("CarPlayMenu: HUD: bdc read: done (/dev/shmem/carplaymenu-bdc.log)");
-  g_wvBdcThread = false;
-  return 0;
-}
-void wvBdcTick() {  // every 2 s (the MOST thread, from wvDiagTick)
-  u32 now = nowMs();
-  if (g_wvBdcChkMs && now - g_wvBdcChkMs < 2000u)
-    return;
-  bool first = !g_wvBdcChkMs;
-  g_wvBdcChkMs = now | 1u;
-  if (first) {
-    unlink(kWvBdcSwitch);  // left from before this start
-    return;
-  }
-  if (g_wvBdcThread)
-    return;
-  int sw = open(kWvBdcSwitch, 0);
-  if (sw < 0)
-    return;
-  close(sw);
-  g_wvBdcThread = true;
-  int t;
-  if (pthread_create(&t, 0, wvBdcThread, 0) != 0) {
-    g_wvBdcThread = false;
-    unlink(kWvBdcSwitch);
-  }
 }
 u32 wvRegFb(u8 fb, u8 *inst) {  // beta.67: the first device the registry has FBlock fb at (any instance)
   for (u32 i = 0; i < g_wvRegN; i++)
