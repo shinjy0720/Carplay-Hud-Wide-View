@@ -1082,6 +1082,7 @@ void seasonAnim(const View &v) {
 // 12/19 winter theme (no route): the snowy town behind the car (townBack, drawn first), its snowman in front of the car, snow falling
 // above the line. 28 flakes, each its own
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
+void snowFall(const View &v, u32 count);
 void winter(const View &v) {
   const int sx = kWvSnowX, sy = 88 - kWvSnowH;  // the town's own snowman, on the divider where the illustration has him
   for (int j = 0; j < (v.songMid || v.np ? 0 : kWvSnowH); j++)  // no snowman with the song in the middle (always, or its 5 s)
@@ -1092,9 +1093,13 @@ void winter(const View &v) {
       if (a && px >= g_clipL && px < g_clipR && py >= 0 && py < 87)
         g_px[py * W + px] = mix(g_px[py * W + px], kWvSnowPx[k], a);
     }
+  snowFall(v, 28);
+}
+// 눈 내리기(겨울 두 테마 공용): n 송이. 12/20 웨스트민스터에도(조금 적게)
+void snowFall(const View &v, u32 count) {
   const u16 flake = rgb(255, 255, 255), soft = rgb(170, 175, 185);
   const u32 t = v.snowMs >> 6;  // 1/16 s
-  for (u32 n = 0; n < 28; n++) {
+  for (u32 n = 0; n < count; n++) {
     u32 h = (n + 1u) * 0x9E3779B9u;  // a mixed hash per flake (its column, speed, start and size)
     h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
     int x = (int)(((h >> 16) * 248u) >> 16);
@@ -1202,6 +1207,8 @@ void drawFree(const View &v) {
   }
   if (v.theme == 1)  // 12/19 winter: the snowman in front of the car (it drives behind him), then the snow over everything above the line
     winter(v);
+  else if (v.theme == 2)  // 12/20 겨울 - 웨스트민스터: 눈(눈사람 없이, 조금 적게)
+    snowFall(v, 20);
   else if (v.theme >= 3)  // 12/20 계절 움직임(꽃잎·갈매기·비·낙엽), 차 위로
     seasonAnim(v);
   gearBox(v, kEtaCx - 25, 8);  // beta.35: the gear at the top right, over the car
