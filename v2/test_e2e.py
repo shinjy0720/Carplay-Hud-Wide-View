@@ -286,7 +286,7 @@ class WideView(T.EndToEnd):
             shm.mkdir(exist_ok=True)
         except OSError:
             self.skipTest('no /dev/shmem on this PC (needs root)')
-        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
         (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
         (shm / 'carplaymenu-pos').write_bytes('pos1\n서울특별시\n중구\n태평로1가\n세종대로\n.\n'.encode())
@@ -328,7 +328,7 @@ class WideView(T.EndToEnd):
             shm.mkdir(exist_ok=True)
         except OSError:
             self.skipTest('no /dev/shmem on this PC (needs root)')
-        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
         (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
@@ -366,7 +366,7 @@ class WideView(T.EndToEnd):
             shm.mkdir(exist_ok=True)
         except OSError:
             self.skipTest('no /dev/shmem on this PC (needs root)')
-        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
         (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
@@ -405,7 +405,7 @@ class WideView(T.EndToEnd):
             shm.mkdir(exist_ok=True)
         except OSError:
             self.skipTest('no /dev/shmem on this PC (needs root)')
-        sys.path.insert(0, os.environ.get('ADAS_TOOLS', '/home/claude/mini-custom-app-installer/tools/adas'))
+        sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
         (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
