@@ -12,6 +12,9 @@ char *getenv(const char *);
 void *dlopen(const char *, int);
 void *dlsym(void *, const char *);
 int unlink(const char *);
+int getpid(void);         // 1.0.9: one Wide View at a time (wvOtherOwner)
+int kill(int, int);
+long time(long *);        // 1.0.9: the car's crossing from the head unit's clock (seconds), not mm-ipod's start
 #endif
 }
 
@@ -29,6 +32,16 @@ static u32 udiv(u32 a, u32 b) {  // QNX's libc has no __aeabi_uidiv: shift and s
     }
   }
   return q;
+}
+
+// the head unit's clock in seconds for the car's crossing (so it carries on where it was when mm-ipod starts again); the simulator: ms / 1000
+u32 wallSec(u32 now) {
+#ifdef WV_SIM
+  return udiv(now, 1000u);
+#else
+  long t = time(0);
+  return t > 0 ? (u32)t : udiv(now, 1000u);
+#endif
 }
 
 #define WV_CORE_ONLY
@@ -738,10 +751,11 @@ void fillFree(wv::View &v, const rg_wide &w, const Opts &o, u32 now) {
   v.snowMs = now;
   v.songMid = !o.car && o.mid == 0;
   v.carPaint = o.paint;
-  if (o.car && o.move) {  // in from the right edge, out at the left one, every 1..5 minutes (beta.26: the menu), a step every 2 s
+  if (o.car && o.move) {  // in from the right edge, out at the left one, every 1..5 minutes (beta.26: the menu); 1.0.9: a step every
+    // second (was 2 s), from the head unit's clock (wallSec) so a restarted mm-ipod does not send the car back to the right edge
     u32 span = (u32)(wv::W + wv::carW(o.car, o.paint));
-    u32 steps = (u32)(o.moveMin ? o.moveMin : 5) * 30u;
-    u32 t = udiv(now, 2000u);
+    u32 steps = (u32)(o.moveMin ? o.moveMin : 5) * 60u;
+    u32 t = wallSec(now);
     t -= udiv(t, steps) * steps;  // t % steps without the EABI helper
     v.carMove = true;
     v.carX = wv::W - (int)udiv(t * span, steps - 1u);
@@ -827,6 +841,16 @@ extern "C" int rgw_owns_hud(void) {
   return g_h.owns || (g_optMs && g_o.on && !g_h.gave_up && !g_h.said_no);
 }
 void hudFail(const char *why) {
+  {  // 1.0.9: every refusal in the log, at most one line per 10 s with how many since the last (no debug_log needed)
+    static u32 s_ms, s_n;
+    s_n++;
+    if (!s_ms || g_aNow - s_ms >= 10000u) {
+      char b[140];
+      snprintf(b, sizeof b, "wide view: %s (%u since the last line, %u in a row)", why, s_n, g_h.fails + 1u);
+      say(b);
+      s_ms = g_aNow ? g_aNow : 1, s_n = 0;
+    }
+  }
   if (++g_h.fails >= 8 && !g_h.gave_up) {
     g_h.gave_up = true;
     char b[140];
@@ -895,6 +919,48 @@ void navYieldRelease(struct chs *c, const char *why) {
   g_h.claimed = g_h.owns = false;
   g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
   say(why);
+}
+// 1.0.9 (a tester's video 12/20: the car jumped across and another screen came in for a moment, about once a minute): one Wide View at
+// a time. The one that draws writes its pid to /dev/shmem/carplaymenu-wvowner every 5 s; another (a second process with this library,
+// an mm-ipod still going down) sees that pid alive and claims nothing, its claim released. The simulator and the tests: always ours.
+static const char kOwnerFile[] = "/dev/shmem/carplaymenu-wvowner";
+bool wvOtherOwner(struct chs *c, u32 now) {
+#ifdef WV_SIM
+  (void)c, (void)now;
+  return false;
+#else
+  static u32 s_ms;
+  static bool s_other;
+  if (s_ms && now - s_ms < 5000u)
+    return s_other;
+  s_ms = now ? now : 1;
+  const int me = getpid();
+  char b[24];
+  int n = rg_file_read(kOwnerFile, b, sizeof b);
+  int pid = 0;
+  for (int i = 0; i < n && b[i] >= '0' && b[i] <= '9'; i++)
+    pid = pid * 10 + (b[i] - '0');
+  const bool other = pid > 0 && pid != me && kill(pid, 0) == 0;
+  if (other != s_other) {
+    char m[140];
+    snprintf(m, sizeof m, other ? "wide view: another Wide View (pid %d) draws the HUD: this one (pid %d) claims nothing"
+                                : "wide view: no other Wide View (pid %d gone): this one (pid %d) draws", pid, me);
+    if (other || pid > 0)
+      say(m);
+    if (other && g_h.claimed) {
+      rgw_remove(c);
+      chs_release(c, g_disp, CHS_AREA_MAP);
+      g_h.claimed = g_h.owns = false;
+      g_h.key = 0, g_h.sent = false, g_h.claim_ms = 0;
+    }
+  }
+  s_other = other;
+  if (!other) {
+    snprintf(b, sizeof b, "%d", me);
+    rg_file_write(kOwnerFile, b);
+  }
+  return other;
+#endif
 }
 bool navYielding(struct chs *c, u32 now) {
   if (g_navYieldIgn)
@@ -1078,6 +1144,8 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     return;
   }
   if (g_h.gave_up)
+    return;
+  if (wvOtherOwner(c, now))  // 1.0.9
     return;
   if (navYielding(c, now))  // beta.46
     return;
