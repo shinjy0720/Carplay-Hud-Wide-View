@@ -119,12 +119,22 @@ def sft_ids(j):
 # 12/19 (the user): the no-route theme (file wideview_theme "0" plain / "1" winter: a snowman and snow) and the line at the top (file
 # wideview_tag "0" Made by. Musthav / "1" MINI. NOT NORMAL / "2" MINI. BIG LOVE / "3" nothing), both in 안심 주행중 › 상단 표시.
 # Ids 1800..1844 and 1850..1894, texts 700..702 and 710..714 (unused).
-THEMES = [(0, 'Plain', '기본'), (1, 'Winter (snowman, snow)', '겨울 (눈사람·눈)'), (2, 'British (Westminster)', '영국 (웨스트민스터)')]
+THEMES = [(0, 'Plain', '기본'), (1, 'Winter - snowy town', '겨울 - 눈 덮인 마을'), (2, 'Winter - Westminster', '겨울 - 웨스트민스터'),
+          (3, 'Spring - Tokyo', '봄 - 도쿄'), (4, 'Spring - cherry blossom hanok', '봄 - 벚꽃 한옥'),
+          (5, 'Summer - beach', '여름 - 해변'), (6, 'Summer - New York', '여름 - 뉴욕'),
+          (7, 'Autumn - ginkgo park', '가을 - 은행나무 공원'), (8, 'Autumn - countryside', '가을 - 시골 마을')]  # 12/20: 9개(글자 701..709), 계절 목록(SEASONS) 안에 둘씩
 ACT_THM, ST_THM, CMP_THM, TXM_THM, TXT_THM = 1800, 1801, 1802, 1803, 700
 
 
 def thm_ids(j):
     return 1810 + j, 1820 + j, 1830 + j, 1840 + j, 701 + j
+# 12/20 (the user): 테마 › 기본 + 봄/여름/가을/겨울 › 둘 중 하나. The season lists: state 2000+s, hmiAction 2005+s, button 2010+s,
+# textIdModel 2015+s, text 730+s (unused). The radios are THEMES' own rows (thm_ids), placed in the season's list.
+SEASONS = [('Spring', '봄', (3, 4)), ('Summer', '여름', (5, 6)), ('Autumn', '가을', (7, 8)), ('Winter', '겨울', (1, 2))]
+
+
+def season_ids(s_):
+    return 2000 + s_, 2005 + s_, 2010 + s_, 2015 + s_, 730 + s_
 TAGS = [(3, 'Nothing', '없음'), (0, 'Made by. Musthav', 'Made by. Musthav'), (1, 'MINI. NOT NORMAL', 'MINI. NOT NORMAL'),
         (2, 'MINI. BIG LOVE', 'MINI. BIG LOVE')]
 ACT_TAG, ST_TAG, CMP_TAG, TXM_TAG, TXT_TAG = 1850, 1851, 1852, 1853, 710
@@ -238,6 +248,7 @@ def xml(s):
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_MOV, ST_MOV)] + ['<raAction id="%d"/>' % mov_ids(j)[0] for j in range(len(MOVES))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_SFT, ST_SFT)] + ['<raAction id="%d"/>' % sft_ids(j)[0] for j in range(len(SHIFTS))]
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_THM, ST_THM)] + ['<raAction id="%d"/>' % thm_ids(j)[0] for j in range(len(THEMES))]
+    acts += ['<hmiAction id="%d" target="%d"/>' % (season_ids(k)[1], season_ids(k)[0]) for k in range(len(SEASONS))]  # 12/20
     acts += ['<hmiAction id="%d" target="%d"/>' % (ACT_TAG, ST_TAG)] + ['<raAction id="%d"/>' % tag_ids(j)[0] for j in range(len(TAGS))]
     acts += ['<raAction id="%d"/>' % r[0] for r in USB_ROWS]
     acts += ['<hmiAction id="%d" target="%d"/>' % (col_state(m)[1], col_state(m)[0]) for m in range(len(CAR_ORDER))]
@@ -267,6 +278,7 @@ def xml(s):
         for j in range(n):
             a, c, m, t, x = ids(j)
             mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
+    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (season_ids(k)[3], season_ids(k)[4]) for k in range(len(SEASONS))]
     for m in range(len(CAR_ORDER)):
         st, ha, bt, tm, tx = col_state(m)
         mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (tm, tx)]
@@ -314,10 +326,19 @@ def xml(s):
                  for j in range(len(SHIFTS)))
     states += ('\n%s<hmiState id="%d" text="Shift light revs" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
                % (si, ST_SFT, TXM_SFT, si, sf, si, si))
-    for st_, txm, ids, n, name in ((ST_THM, TXM_THM, thm_ids, len(THEMES), 'Theme'), (ST_TAG, TXM_TAG, tag_ids, len(TAGS), 'Top line')):
-        rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + ids(j)[:4]) for j in range(n))
+    # 12/20: 테마 = 기본(라디오) + 계절 버튼 넷, 계절마다 라디오 둘
+    rb = '\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + thm_ids(0)[:4])
+    rb += ''.join('\n%s<button action="%d" id="%d" model="%d" text=""/>' % (ci, season_ids(k)[1], season_ids(k)[2], season_ids(k)[3])
+                  for k in range(len(SEASONS)))
+    states += ('\n%s<hmiState id="%d" text="Theme" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+               % (si, ST_THM, TXM_THM, si, rb, si, si))
+    for k, (en, kr, ths) in enumerate(SEASONS):
+        rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + thm_ids(j)[:4]) for j in ths)
         states += ('\n%s<hmiState id="%d" text="%s" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
-                   % (si, st_, name, txm, si, rb, si, si))
+                   % (si, season_ids(k)[0], en, season_ids(k)[3], si, rb, si, si))
+    rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + tag_ids(j)[:4]) for j in range(len(TAGS)))
+    states += ('\n%s<hmiState id="%d" text="Top line" textModel="%d">\n%s  <components>%s\n%s  </components>\n%s</hmiState>'
+               % (si, ST_TAG, TXM_TAG, si, rb, si, si))
     for m in range(len(CAR_ORDER)):  # beta.19: one list of paints a model
         st, ha, bt, tm, tx = col_state(m)
         rb = ''.join('\n%s<radiobutton action="%d" id="%d" model="%d" text="" textModel="%d"/>' % ((ci,) + col_ids(m, j)[:4])
@@ -391,6 +412,8 @@ def texts(s, ko_path):
     add[TXT_THM], ko[TXT_THM] = 'Theme (no route)', '테마'  # 12/19
     for j, (k, en, kr) in enumerate(THEMES):
         add[thm_ids(j)[4]], ko[thm_ids(j)[4]] = en, kr
+    for k, (en, kr, ths) in enumerate(SEASONS):  # 12/20
+        add[season_ids(k)[4]], ko[season_ids(k)[4]] = en, kr
     add[TXT_TAG], ko[TXT_TAG] = 'Top line (no route)', '맨 위 문구'
     for j, (k, en, kr) in enumerate(TAGS):
         add[tag_ids(j)[4]], ko[tag_ids(j)[4]] = en, kr

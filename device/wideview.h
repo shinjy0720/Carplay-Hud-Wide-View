@@ -14,6 +14,7 @@
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
 #include "wvsnow.h"  // 12/19: the winter theme's town and snowman (device/gen_winter.py, the user's illustration)
 #include "wvuk.h"    // 12/19: the British theme's background (device/gen_uk.py, the user's Westminster illustration)
+#include "wvseason.h" // 12/20: 계절 테마 6개 바탕(device/gen_seasons.py, 사용자 일러스트)
 
 namespace wv {
 
@@ -464,7 +465,8 @@ struct View {
   u8 tag;           // the line at the top (switch wideview_tag): 0 Made by. Musthav (no file), 1 MINI. NOT NORMAL ("nn"),
                     // 2 MINI. BIG LOVE ("love"), 3 nothing ("off") — 12/19
   u8 theme;         // 12/19 no-route theme (switch wideview_theme): 0 plain, 1 winter ("winter": a snowman left on the divider, snow
-                    // falling), 2 British ("uk": Westminster across the line behind the car)
+                    // falling), 2 British ("uk": Westminster across the line behind the car), 3..8 계절(12/20: 봄 도쿄·한옥,
+                    // 여름 해변·뉴욕, 가을 은행나무·시골 — 바탕만)
   u32 snowMs;       // the clock for the falling snow (ms)
   bool songMid;     // 12/19: the menu's middle is "the song always" (no car): the winter theme leaves the snowman out, the snow stays
   u8 carPaint;      // beta.19: 0 the line art, 1.. the model's paint (wvcars.h, switch wideview_color_<model>)
@@ -987,9 +989,100 @@ void themeBack(const View &v, const unsigned short *px, const unsigned char *al,
 }
 void ukBack(const View &v) { themeBack(v, kWvSkyPx, kWvSkyA, kWvSkyW, kWvSkyH); }        // British: Westminster
 void townBack(const View &v) { themeBack(v, kWvTownPx, kWvTownA, kWvTownW, kWvTownH); }  // winter: the snowy town
+// 12/20 계절 테마(theme 3..8): 봄 도쿄·한옥 / 여름 해변·뉴욕 / 가을 은행나무·시골 — 바탕(영국처럼) + 움직임(seasonAnim)
+void seasonBack(const View &v) {
+  switch (v.theme) {
+    case 3: themeBack(v, kWvSeason0Px, kWvSeason0A, kWvSeason0W, kWvSeason0H); break;
+    case 4: themeBack(v, kWvSeason1Px, kWvSeason1A, kWvSeason1W, kWvSeason1H); break;
+    case 5: themeBack(v, kWvSeason2Px, kWvSeason2A, kWvSeason2W, kWvSeason2H); break;
+    case 6: themeBack(v, kWvSeason3Px, kWvSeason3A, kWvSeason3W, kWvSeason3H); break;
+    case 7: themeBack(v, kWvSeason4Px, kWvSeason4A, kWvSeason4W, kWvSeason4H); break;
+    case 8: themeBack(v, kWvSeason5Px, kWvSeason5A, kWvSeason5W, kWvSeason5H); break;
+    default: break;
+  }
+}
+// 테마 파일 값: 한 글자 '0'..'8' 또는 낱말(winter, uk, tokyo, hanok, beach, nyc, ginkgo, country) -> 0..8
+inline u8 themeOf(const char *t) {
+  static const char *const kWords[9] = {"", "winter", "uk", "tokyo", "hanok", "beach", "nyc", "ginkgo", "country"};
+  if (t[0] >= '0' && t[0] <= '8' && (!t[1] || t[1] == '\n' || t[1] == '\r' || t[1] == ' '))
+    return (u8)(t[0] - '0');
+  for (int k = 1; k < 9; k++) {
+    const char *a = t, *b = kWords[k];
+    while (*b && *a == *b) { a++; b++; }
+    if (!*b && (!*a || *a == '\n' || *a == '\r' || *a == ' '))
+      return (u8)k;
+  }
+  return 0;
+}
+// 12/20 계절 테마 움직임(경로 없을 때, 차 위로 구분선 위 전체): 봄 = 꽃잎이 바람에 날림, 여름 해변 = 갈매기 두 마리, 여름 뉴욕 = 비,
+// 가을 = 낙엽이 흔들리며 떨어짐. 눈(winter)과 같은 방식: 입자마다 해시로 자리·속도, 시계는 v.snowMs, 고정 나눗셈만.
+inline u32 seasonHash(u32 n) {
+  u32 h = (n + 1u) * 0x9E3779B9u;
+  h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+  return h;
+}
+inline void seasonDot(int x, int y, u16 c) {
+  if (x >= g_clipL && x < g_clipR && x >= 0 && x < W && y >= 0 && y < 87)
+    g_px[y * W + x] = c;
+}
+void seasonAnim(const View &v) {
+  const u32 t = v.snowMs >> 6;  // 1/16 s
+  if (v.theme == 3 || v.theme == 4) {  // 봄: 벚꽃잎 20장, 아래로 천천히 + 왼쪽으로 바람
+    const u16 pk = rgb(255, 176, 204), pk2 = rgb(236, 132, 170);
+    for (u32 n = 0; n < 20; n++) {
+      u32 h = seasonHash(n);
+      u32 sp = 2u + ((h >> 3) & 3u);                                   // 아래 2..5 px/s
+      u32 wd = 3u + ((h >> 7) & 3u);                                   // 왼쪽 3..6 px/s
+      int y = (int)(((t * sp >> 4) + ((h >> 16) & 127u)) % 86u);
+      int x = (int)((((h >> 16) * 248u) >> 16) + 600u - ((t * wd >> 4) % 248u)) % 248;
+      int sw = (int)(((t >> 2) + n) & 7u);
+      y += sw < 2 ? 0 : sw < 4 ? 1 : sw < 6 ? 0 : -1;                  // 살랑
+      const bool flip = ((t >> 3) + n) & 1u;                           // 뒤집히며 모양이 바뀜
+      seasonDot(x, y, pk);
+      seasonDot(flip ? x + 1 : x, flip ? y : y + 1, pk2);
+    }
+  } else if (v.theme == 5) {  // 여름 해변: 갈매기 두 마리가 위쪽을 천천히 가로지름, 날갯짓
+    const u16 wh = rgb(235, 238, 242);
+    for (u32 n = 0; n < 2; n++) {
+      int x = (int)(((t * (5u + n * 2u) >> 4) + n * 131u) % 300u) - 26;  // 오른쪽으로 5·7 px/s, 화면 밖에서 들어옴
+      int y = 14 + (int)n * 9 + (int)(((t >> 4) + n) & 1u);
+      const bool up = ((t >> 2) + n) & 1u;
+      seasonDot(x, y, wh);                                             // 몸
+      seasonDot(x - 1, up ? y - 1 : y, wh), seasonDot(x - 2, up ? y - 2 : y, wh);
+      seasonDot(x + 1, up ? y - 1 : y, wh), seasonDot(x + 2, up ? y - 2 : y, wh);
+    }
+  } else if (v.theme == 6) {  // 여름 뉴욕: 비 36줄기, 빠르게 약간 비스듬히
+    const u16 rn = rgb(150, 172, 205);
+    for (u32 n = 0; n < 36; n++) {
+      u32 h = seasonHash(n + 100u);
+      u32 sp = 40u + ((h >> 3) & 15u);                                 // 40..55 px/s
+      int y = (int)(((t * sp >> 4) + ((h >> 16) & 127u)) % 92u) - 4;
+      int x = (int)((((h >> 16) * 248u) >> 16) + 400u - ((t * sp >> 6) % 248u)) % 248;
+      seasonDot(x, y, rn), seasonDot(x, y + 1, rn), seasonDot(x - 1, y + 2, rn);
+    }
+  } else if (v.theme == 7 || v.theme == 8) {  // 가을: 낙엽 14장, 흔들리며 떨어지고 빙글 돌아 모양이 바뀜
+    const u16 cols[3] = {rgb(236, 124, 34), rgb(242, 190, 44), rgb(204, 66, 34)};
+    for (u32 n = 0; n < 14; n++) {
+      u32 h = seasonHash(n + 200u);
+      u16 c = cols[(h >> 5) % 3u], d = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));
+      u32 sp = 3u + ((h >> 3) & 3u);                                   // 아래 3..6 px/s
+      int y = (int)(((t * sp >> 4) + ((h >> 16) & 127u)) % 86u);
+      int x = (int)(((h >> 16) * 248u) >> 16);
+      int sw = (int)(((t >> 2) + n * 3u) & 15u);                       // 좌우로 크게 흔들림 -4..4
+      x += sw < 4 ? sw : sw < 12 ? 8 - sw : sw - 16;
+      switch (((t >> 2) + n) & 3u) {                                   // 빙글: 네 모양
+        case 0: seasonDot(x, y, c), seasonDot(x + 1, y, c), seasonDot(x, y + 1, d); break;
+        case 1: seasonDot(x, y, c), seasonDot(x, y + 1, c), seasonDot(x + 1, y + 1, d); break;
+        case 2: seasonDot(x, y, c), seasonDot(x + 1, y, d); break;
+        default: seasonDot(x + 1, y, c), seasonDot(x, y + 1, c), seasonDot(x + 1, y + 1, d); break;
+      }
+    }
+  }
+}
 // 12/19 winter theme (no route): the snowy town behind the car (townBack, drawn first), its snowman in front of the car, snow falling
 // above the line. 28 flakes, each its own
 // column, speed and sway; the clock comes from the glue (v.snowMs). Constant divisors only (no variable division on the target).
+void snowFall(const View &v, u32 count);
 void winter(const View &v) {
   const int sx = kWvSnowX, sy = 88 - kWvSnowH;  // the town's own snowman, on the divider where the illustration has him
   for (int j = 0; j < (v.songMid || v.np ? 0 : kWvSnowH); j++)  // no snowman with the song in the middle (always, or its 5 s)
@@ -1000,9 +1093,13 @@ void winter(const View &v) {
       if (a && px >= g_clipL && px < g_clipR && py >= 0 && py < 87)
         g_px[py * W + px] = mix(g_px[py * W + px], kWvSnowPx[k], a);
     }
+  snowFall(v, 28);
+}
+// 눈 내리기(겨울 두 테마 공용): n 송이. 12/20 웨스트민스터에도(조금 적게)
+void snowFall(const View &v, u32 count) {
   const u16 flake = rgb(255, 255, 255), soft = rgb(170, 175, 185);
   const u32 t = v.snowMs >> 6;  // 1/16 s
-  for (u32 n = 0; n < 28; n++) {
+  for (u32 n = 0; n < count; n++) {
     u32 h = (n + 1u) * 0x9E3779B9u;  // a mixed hash per flake (its column, speed, start and size)
     h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
     int x = (int)(((h >> 16) * 248u) >> 16);
@@ -1036,7 +1133,9 @@ void makerLine(const View &v) {
 
 void drawFree(const View &v) {
   clear();
-  if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
+  if (v.theme >= 3)  // 12/20 계절 테마: 바탕 먼저(영국과 같음)
+    seasonBack(v);
+  else if (v.theme == 2)  // 12/19 British: Westminster first, so the warnings, the top line and the car all go over it
     ukBack(v);
   else if (v.theme == 1)  // 12/19 winter: the snowy town first, the same way (the snowman comes after the car, in winter())
     townBack(v);
@@ -1108,6 +1207,10 @@ void drawFree(const View &v) {
   }
   if (v.theme == 1)  // 12/19 winter: the snowman in front of the car (it drives behind him), then the snow over everything above the line
     winter(v);
+  else if (v.theme == 2)  // 12/20 겨울 - 웨스트민스터: 눈(눈사람 없이, 조금 적게)
+    snowFall(v, 20);
+  else if (v.theme >= 3)  // 12/20 계절 움직임(꽃잎·갈매기·비·낙엽), 차 위로
+    seasonAnim(v);
   gearBox(v, kEtaCx - 25, 8);  // beta.35: the gear at the top right, over the car
   rect(0, 87, W - 1, 88, v.tacho || v.sport ? cRed() : v.eco ? cGreen() : white);  // the divider, always (Sport red, Green green)
   if (v.clim) {  // the climate changed: its row for 4 s
@@ -1229,10 +1332,9 @@ const WideOpts &wideOpts() {
                      : (t[0] == '3' && !t[1]) || (t[0] == 'o' && t[1] == 'f' && t[2] == 'f' && !t[3]) ? 3 : 0;
     }
     {
-      char t[8];
+      char t[12];  // 12/20: 7글자 낱말(country)도
       readWord("wideview_theme", t, sizeof t);
-      g_wideOpts.theme = (t[0] == '1' && !t[1]) || (t[0] == 'w' && t[1] == 'i' && t[2] == 'n' && t[3] == 't' && t[4] == 'e' && t[5] == 'r') ? 1
-                       : (t[0] == '2' && !t[1]) || (t[0] == 'u' && t[1] == 'k' && !t[2]) ? 2 : 0;
+      g_wideOpts.theme = wv::themeOf(t);
     }
     g_wideOpts.move = !readSwitch("hud_car_move_off", 0, 0);
     g_wideOpts.art = !readSwitch("hud_art_off", 0, 0);
