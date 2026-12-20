@@ -1638,11 +1638,11 @@ bool wideFree() {
     v.theme = o.theme;
     v.snowMs = nowMs();
     v.songMid = !o.car && o.mid == 0;
-    if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes, a step every 2 s
+    if (car && o.move) {  // in from the right edge, out at the left one, every 5 minutes; 1.0.9: a step every second (was 2 s)
       u32 span = (u32)(wv::W + wv::maskW(wv::carMask(car)));  // the whole way, both edges included
-      u32 t = nowMs() / 2000u % 150u;                       // 150 steps of 2 s = 5 minutes
+      u32 t = nowMs() / 1000u % 300u;                       // 300 steps of 1 s = 5 minutes
       v.carMove = true;
-      v.carX = wv::W - (int)(t * span / 149u);
+      v.carX = wv::W - (int)(t * span / 299u);
     }
   }
   wideSongFill(v);
