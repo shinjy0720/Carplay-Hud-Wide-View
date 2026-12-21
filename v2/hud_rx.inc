@@ -232,43 +232,19 @@ void wvModeSeen(const u8 *d, u32 n) {
     wvRpmStart();  // the revs from the DME while in Sport (the thread is idle in the other modes)
 }
 bool g_wvClBase;
-// 1.0.13 (test, car 12/21: a MINI 6WA + HUD showed pictures half drawn while they came in): on the car type MINI 6WA + HUD the
-// clusterhud switch bmp_swap 1 (prefs/bmp_swap): every picture whole into the junction view surface not shown, then swapped in
-// (v2/chs_swap.py lets the MINI profile take it). The service reads its switches when it starts: from the next start. Switch
-// hud_swap_off = not written, and a bmp_swap this plugin wrote is taken away again (marker wv_swap_set).
-bool wvIsMini6wa();  // patch20.py
-u32 g_wvSwapMs;
+// 1.0.14: the MINI 6WA swap is the clusterhud profile's own now (v2/chs_swap.py): nothing to write here. 1.0.13 wrote
+// clusterhud/prefs/bmp_swap 1 (marker carplaymenu/wv_swap_set): taken away once, so the switch file is the user's alone again.
 void wvSwapTick() {
-  u32 now = nowMs();
-  if (g_wvSwapMs && (int)(now - g_wvSwapMs) < 10000)
+  static bool done;
+  if (done)
     return;
-  g_wvSwapMs = now | 1u;
-  static const char *const kPref = "/var/opt/hmi/data/rw/clusterhud/prefs/bmp_swap";
-  static const char *const kMark = "/var/opt/hmi/data/rw/carplaymenu/wv_swap_set";
-  int fd = open("/var/opt/hmi/data/rw/carplaymenu/hud_swap_off", 0);
-  bool off = fd >= 0;
-  if (fd >= 0)
-    close(fd);
-  bool want = wvIsMini6wa() && !off;
-  fd = open(kPref, 0);
-  bool have = fd >= 0;
-  if (fd >= 0)
-    close(fd);
-  fd = open(kMark, 0);
-  bool mine = fd >= 0;
-  if (fd >= 0)
-    close(fd);
-  if (want && !have) {
-    wvFileWrite(kPref, "1", 1);
-    wvFileWrite(kMark, "1\n", 2);
-    if (g_log)
-      g_log("CarPlayMenu: HUD: wide view: MINI 6WA: clusterhud bmp_swap 1 written (pictures whole on the hidden surface, then swapped): from the next start");
-  } else if (!want && have && mine) {
-    unlink(kPref);
-    unlink(kMark);
-    if (g_log)
-      g_log("CarPlayMenu: HUD: wide view: clusterhud bmp_swap taken away (not a MINI 6WA, or hud_swap_off): from the next start");
-  }
+  done = true;
+  int fd = open("/var/opt/hmi/data/rw/carplaymenu/wv_swap_set", 0);
+  if (fd < 0)
+    return;
+  close(fd);
+  unlink("/var/opt/hmi/data/rw/clusterhud/prefs/bmp_swap");
+  unlink("/var/opt/hmi/data/rw/carplaymenu/wv_swap_set");
 }
 void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
   wvSwapTick();  // 1.0.13
