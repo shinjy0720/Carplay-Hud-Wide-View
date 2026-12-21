@@ -232,7 +232,46 @@ void wvModeSeen(const u8 *d, u32 n) {
     wvRpmStart();  // the revs from the DME while in Sport (the thread is idle in the other modes)
 }
 bool g_wvClBase;
+// 1.0.13 (test, car 12/21: a MINI 6WA + HUD showed pictures half drawn while they came in): on the car type MINI 6WA + HUD the
+// clusterhud switch bmp_swap 1 (prefs/bmp_swap): every picture whole into the junction view surface not shown, then swapped in
+// (v2/chs_swap.py lets the MINI profile take it). The service reads its switches when it starts: from the next start. Switch
+// hud_swap_off = not written, and a bmp_swap this plugin wrote is taken away again (marker wv_swap_set).
+bool wvIsMini6wa();  // patch20.py
+u32 g_wvSwapMs;
+void wvSwapTick() {
+  u32 now = nowMs();
+  if (g_wvSwapMs && (int)(now - g_wvSwapMs) < 10000)
+    return;
+  g_wvSwapMs = now | 1u;
+  static const char *const kPref = "/var/opt/hmi/data/rw/clusterhud/prefs/bmp_swap";
+  static const char *const kMark = "/var/opt/hmi/data/rw/carplaymenu/wv_swap_set";
+  int fd = open("/var/opt/hmi/data/rw/carplaymenu/hud_swap_off", 0);
+  bool off = fd >= 0;
+  if (fd >= 0)
+    close(fd);
+  bool want = wvIsMini6wa() && !off;
+  fd = open(kPref, 0);
+  bool have = fd >= 0;
+  if (fd >= 0)
+    close(fd);
+  fd = open(kMark, 0);
+  bool mine = fd >= 0;
+  if (fd >= 0)
+    close(fd);
+  if (want && !have) {
+    wvFileWrite(kPref, "1", 1);
+    wvFileWrite(kMark, "1\n", 2);
+    if (g_log)
+      g_log("CarPlayMenu: HUD: wide view: MINI 6WA: clusterhud bmp_swap 1 written (pictures whole on the hidden surface, then swapped): from the next start");
+  } else if (!want && have && mine) {
+    unlink(kPref);
+    unlink(kMark);
+    if (g_log)
+      g_log("CarPlayMenu: HUD: wide view: clusterhud bmp_swap taken away (not a MINI 6WA, or hud_swap_off): from the next start");
+  }
+}
 void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
+  wvSwapTick();  // 1.0.13
   if (wvShiftView())  // 1.0.11: the shift gauge wants the revs in every mode
     wvRpmStart();
   if (!g_wvClBase) {  // the climate's baseline (nothing known): its messages come only on a change, so the first one already shows

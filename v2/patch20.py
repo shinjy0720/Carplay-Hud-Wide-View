@@ -227,6 +227,7 @@ HUD = [
      "bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {  // Wide View beta.24: a Get with no data (the revs)\n"
      "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
      "  return sendIn(p, dst, fb, inst, fkt, 1 /* Get */, (const u8 *)0, 0, 0, false);\n}\n"
+     "bool wvIsMini6wa() { return g_car == kCarMini && !g_mini6wb && !g_miniAuto; }  // Wide View 1.0.13\n"
      "bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {  // Wide View beta.32: one Set (the cluster selection)\n"
      "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
      "  return sendIn(p, dst, fb, inst, fkt, 0 /* Set */, d, n, 0, false);\n}\n"
