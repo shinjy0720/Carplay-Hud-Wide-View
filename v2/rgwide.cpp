@@ -425,6 +425,24 @@ void shiftFill(wv::View &v, const Opts &o, u32 now) {
   u32 sm = fwd ? g_drSm : 0;
   v.svGearL = g == 1 ? 'N' : g == 2 ? 'R' : g == 3 ? 'P' : fwd ? (sm == 1 ? 'S' : sm == 2 ? 'M' : 'D') : 0;
   v.svGearN = fwd ? (u8)(g - 4) : 0;
+  // 1.0.12 (the user 12/21: "D, S, M 모두 단수, HUD 의 기어 표시처럼, 상시"): the HUD's gear box (gearBox), always; M's triangles 1.5 s
+  // after a shift up / down
+  static u32 s_num, s_shiftMs;
+  static bool s_up;
+  v.gear = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP
+         : fwd ? (sm == 1 ? wv::kGearS : sm == 2 ? wv::kGearM : wv::kGearD) : 0;
+  v.gearNum = v.svGearN;
+  if (fwd && s_num && v.svGearN != s_num) {
+    s_up = v.svGearN > s_num;
+    s_shiftMs = now ? now : 1;
+  }
+  s_num = fwd ? v.svGearN : 0;
+  if (v.gear == wv::kGearM && s_shiftMs && now - s_shiftMs < 1500u)
+    (s_up ? v.gearUp : v.gearDown) = true;
+#ifdef WV_SIM  // the simulator only: 0x40 + n = S (gear n), 0x60 + n = M, as gearView
+  if (g >= 0x40 && g < 0x80)
+    v.gear = g < 0x60 ? wv::kGearS : wv::kGearM, v.gearNum = (u8)(g & 0x1f);
+#endif
 }
 bool greenNow(u32 now) {  // Green mode (the same file; sportNow reads it)
   return g_drSport == 2 && g_drSeenMs && now - g_drSeenMs < 2000u;

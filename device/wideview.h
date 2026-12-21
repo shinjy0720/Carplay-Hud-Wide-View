@@ -729,7 +729,7 @@ void gearBox(const View &v, int x0, int y0) {
     text(font(true, v.gearRaw >= 10 ? 44 : 52), x0 + 25, y0 + (v.gearRaw >= 10 ? 52 : 54), t, c, 1);
     return;
   }
-  if (!v.gearNum || v.gear < kGearS) {
+  if (!v.gearNum || v.gear < kGearD) {  // 1.0.12: D with its number as S / M (only the shift gauge gives D a number)
     t[0] = kL[v.gear], t[1] = 0;
     text(font(true, 52), x0 + 25, y0 + 54, t, c, 1);
     return;
@@ -1341,19 +1341,8 @@ void drawShift(const View &v) {
     utoa(n, sizeof n, v.svRpm * 10u);
   text(font(true, 44), 96, 66, n, v.svShift ? red : white, 1);
   text(font(false, 10), 96, 80, "RPM", rgb(150, 155, 162), 1);
-  // the gear
-  if (v.svGearL) {
-    const int cx = 216;
-    u16 gc = v.svGearL == 'P' ? rgb(60, 150, 210) : v.svGearL == 'R' ? rgb(255, 255, 92) : v.svGearL == 'N' ? white
-           : v.svGearL == 'S' ? rgb(255, 186, 26) : v.svGearL == 'M' ? red : rgb(90, 200, 120);
-    char t[4] = { v.svGearL, 0, 0, 0 };
-    if (v.svGearN && (v.svGearL == 'D' || v.svGearL == 'S' || v.svGearL == 'M')) {
-      text(font(true, 17), cx, 30, t, gc, 1);
-      utoa(t, sizeof t, v.svGearN);
-      text(font(true, 44), cx, 76, t, v.svShift ? red : white, 1);
-    } else
-      text(font(true, 52), cx, 72, t, gc, 1);
-  }
+  // the gear: the same box as the HUD's gear (gearBox), always up; D / S / M with the engaged gear's number (1.0.12, the user 12/21)
+  gearBox(v, 194, 14);
   // the bar
   const int X0 = kRowX + 2, X1 = 244, Y0 = 92, SK = 3;  // from kRowX: the HUD's own speed and km/h cover x 0..30 down here
   static const int BH = 13;
@@ -1370,7 +1359,7 @@ void drawShift(const View &v) {
       on = rgb(235, 35, 35), off = rgb(74, 18, 18);
     int a = X0 + (int)(i * (u32)(X1 - X0) / kSvBarN), b = X0 + (int)((i + 1) * (u32)(X1 - X0) / kSvBarN) - 2;
     bool lit = !v.svNone && i < v.svBar;
-    svPara<BH>(a, b, Y0, SK, lit ? (v.svShift ? white : on) : off);
+    svPara<BH>(a, b, Y0, SK, lit ? on : off);  // 1.0.12: no white at the shift (the lamps above flash)
   }
   if (v.svTarget) {  // the shift revs' marker: a red triangle over the bar
     int x = X0 + (int)(v.svTarget * (u32)(X1 - X0) / 70u);
