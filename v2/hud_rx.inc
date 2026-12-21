@@ -130,6 +130,8 @@ volatile u32 g_wvRpm, g_wvRpmMs;  // the revs from the DME (wvRpmThread below), 
 volatile u32 g_wvGear;            // beta.35: 05/00 228's raw byte (0 not known)
 volatile u32 g_wvSm, g_wvSmMs;    // beta.62: 1 S, 2 M (0 neither or not known), when last known (wvSmThread)
 void wvRpmStart();
+bool wvShiftView();  // 1.0.11
+bool wvRpmWanted();
 void wvGearTick();
 void wvSmStart();
 int wvTemp(u8 v) {  // half degrees -> tenths (0x36 -> 270); 0 and ff: LO / HI as the climate row reads them
@@ -231,6 +233,8 @@ void wvModeSeen(const u8 *d, u32 n) {
 }
 bool g_wvClBase;
 void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
+  if (wvShiftView())  // 1.0.11: the shift gauge wants the revs in every mode
+    wvRpmStart();
   if (!g_wvClBase) {  // the climate's baseline (nothing known): its messages come only on a change, so the first one already shows
     g_wvClBase = true;
     char b[64];
@@ -551,7 +555,7 @@ void wvEngineSpeedSeen(const u8 *d, u32 n) {
     g_log(m);
   }
   g_wvMostRpmN++;
-  if (g_wvMode == 1)
+  if (wvRpmWanted())
     wvDriveWrite();
 }
 // beta.35: the gear, 05/00 fkt 228 op c, one byte (Sq00ky/NBT-AAD's readme, PolyForm NC: the numbers only, no code): 1 N, 2 R, 3 P,
@@ -598,6 +602,23 @@ void wvGearTick() {  // every vehicle message (the MOST thread): a Get of 05/00 
     g_log(m);
   }
 }
+// 1.0.11 (the user 12/21: the shift gauge alone, the revs as fast as they go): while the menu's 변속 게이지 화면만 is ticked (file
+// hud_shiftview present) the revs are wanted in every driving mode, asked on MOST every 50 ms (150 ms in Sport's rev counter) and
+// from the gateway every 30 ms (80 ms); looked at once a second.
+volatile u32 g_wvSvMs;
+volatile bool g_wvSv;
+bool wvShiftView() {
+  u32 now = nowMs();
+  if (!g_wvSvMs || (int)(now - g_wvSvMs) >= 1000) {
+    g_wvSvMs = now | 1u;
+    int fd = open("/var/opt/hmi/data/rw/carplaymenu/hud_shiftview", 0);
+    g_wvSv = fd >= 0;
+    if (fd >= 0)
+      close(fd);
+  }
+  return g_wvSv;
+}
+bool wvRpmWanted() { return g_wvMode == 1 || wvShiftView(); }
 bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: use the gateway
   if (!g_wvVehSrc)
     return false;
@@ -608,7 +629,7 @@ bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: u
   static u32 s_askFrom;  // the first ask without an answer since
   bool sent = wvMostGet((u16)g_wvVehSrc, 0x05, 0, 0xCD0);
   g_wvMostAskN++;
-  usleep(150000);
+  usleep(wvShiftView() ? 50000 : 150000);  // 1.0.11
   now = nowMs();
   if (g_wvMostRpmMs && (int)(now - g_wvMostRpmMs) < 1000) {
     s_askFrom = 0;
@@ -632,7 +653,7 @@ bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: u
 void *wvRpmThread(void *) {
   u32 misses = 0;
   for (;;) {
-    if (g_wvMode != 1) {
+    if (!wvRpmWanted()) {  // 1.0.11: Sport, or the shift gauge
       usleep(300000);
       continue;
     }
@@ -662,7 +683,7 @@ void *wvRpmThread(void *) {
     }
     g_wvRpmConnOk++;
     u32 until = nowMs() + 400u;
-    while (g_wvMode == 1 && nowMs() < until) {
+    while (wvRpmWanted() && nowMs() < until) {
       int r = wvAskRpm(fd);
       if (r == -1)
         break;
@@ -694,7 +715,7 @@ void *wvRpmThread(void *) {
         if (r == -3)
           break;  // a new connection for the next turn
       }
-      usleep(80000);
+      usleep(wvShiftView() ? 30000 : 80000);  // 1.0.11
     }
     close(fd);
     close(lease);

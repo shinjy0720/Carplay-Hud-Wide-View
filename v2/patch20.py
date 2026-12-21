@@ -177,6 +177,9 @@ CHS = [
     ("    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n",
      "    rgw_step(rgc_c, caps_ok ? &caps : 0, &v, have, show || keep, now); /* Wide View: route or no-route picture */\n"
      "    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n"),
+    # 1.0.11 (the user 12/21: the shift gauge, the revs as fast as they go): the worker's cycle 40 ms while it is up (250 ms else)
+    ("    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n    usleep(cycle);\n",
+     "    rgc_summary(now, &v, have, caps_ok, &caps, sent_active, nosvc);\n    usleep(rgw_fast() ? 40000u : cycle);\n"),
     ("static void rgc_finish(int sent_active) {\n  if (rgc_c) {\n",
      "static void rgc_finish(int sent_active) {\n  if (rgc_c) {\n    rgw_remove(rgc_c); /* Wide View: the picture down, the guidance frame back */\n"),
     # 0.2.0-beta.28 (car 12/16: the service stopped answering 6 min in, right after the BMW navigation drew on the HUD; the worker

@@ -491,7 +491,20 @@ struct View {
   u8 gear, gearNum, gearRaw;
   u8 mode;  // beta.42: the driving mode's word at the divider's right end (modeWord): 0 none, 1 mid, 2 green, 3 sports
   bool gearUp, gearDown;  // M: just shifted up / down (the triangle at the right lit)
+  // 1.0.11 (the user 12/21: "변속 게이지 덱처럼 그 화면만, rpm 반응 최대한 빠르게"): switch hud_shiftview = the whole picture is the
+  // shift gauge (drawShift): the shift lamps, the revs in big digits, the gear, the sweep bar. rgwide.cpp fills these alone.
+  bool shiftView;
+  u32 svRpm;       // the revs, in 10s (the number); 0 with svNone
+  bool svNone;     // the revs not known: "----", the bar and the lamps dark
+  u32 svBar;       // lit segments of the bar (0..kSvBarN), from the revs a little ahead (rgwide.cpp: the latency made up)
+  u32 svLamps;     // lit lamps 0..12 (the last 2000 rpm before the shift revs)
+  bool svShift;    // at / over the shift revs: everything red
+  bool svFlashOff; // the shift's dark phase (the lamps off)
+  u32 svTarget;    // the shift revs, in 100s (the marker over the bar)
+  char svGearL;    // 'P' 'R' 'N' 'D' 'S' 'M' or 0 (not known)
+  u8 svGearN;      // the engaged gear's number (forward), 0 none
 };
+const u32 kSvBarN = 28;  // the shift gauge's bar: 28 segments of 250 rpm, 0..7000
 enum { kGearP = 1, kGearR, kGearN, kGearD, kGearS, kGearM, kGearRaw };
 
 void songRow(const View &v);
@@ -580,7 +593,12 @@ void modeWord(const View &v) {
   mask(id, x, 88, c);
 }
 void drawRoute(const View &v);
+void drawShift(const View &v);
 void draw(const View &v) {
+  if (v.shiftView) {  // 1.0.11: the shift gauge alone
+    drawShift(v);
+    return;
+  }
   if (v.free)
     drawFree(v);
   else
@@ -1290,6 +1308,82 @@ unsigned rle16(unsigned w, unsigned h, const unsigned short *px, unsigned char *
   return n;
 }
 
+// ---- 1.0.11: the shift gauge (the user 12/21, after the iDrive gauge ShiftDeck): flat colours only, so the picture codes small (C05's
+// run-length) and goes out fast. Layout in 248 x 116 (the HUD's own speed stays left of it):
+//   y 1..12   12 shift lamps (6 white, 3 yellow, 3 red), lit over the last 2000 rpm before the shift revs; at the shift all red, flashing
+//   y 18..70  the revs, 44 px digits, "RPM" under them; at the right the gear (P R N in their colours, D / S / M with the engaged gear)
+//   y 88..105 the sweep bar 0..7000 in 28 segments (light blue, blue, orange, red) and the shift revs' marker; 0..7 under it
+namespace {
+inline u16 cSvDim() { return rgb(38, 38, 42); }
+}
+template <int HH>
+void svPara(int x0, int x1, int y0, int sk, u16 c) {  // a parallelogram leaning right, HH rows (a constant: no division by a variable)
+  for (int y = 0; y < HH; y++) {
+    int dx = sk - (y * sk + HH / 2) / HH;
+    rect(x0 + dx, y0 + y, x1 + dx, y0 + y, c);
+  }
+}
+void drawShift(const View &v) {
+  clear();
+  const u16 white = cWhite(), red = cRed();
+  // the lamps
+  for (int i = 0; i < 12; i++) {
+    int a = 6 + i * 20, b = a + 15;
+    u16 on = i < 6 ? white : i < 9 ? rgb(255, 190, 30) : red;
+    bool lit = !v.svNone && (v.svShift ? !v.svFlashOff : (u32)i < v.svLamps);
+    svPara<11>(a, b, 1, 3, lit ? (v.svShift ? red : on) : cSvDim());
+  }
+  // the revs
+  char n[8];
+  if (v.svNone)
+    scopy(n, sizeof n, "----");
+  else
+    utoa(n, sizeof n, v.svRpm * 10u);
+  text(font(true, 44), 96, 66, n, v.svShift ? red : white, 1);
+  text(font(false, 10), 96, 80, "RPM", rgb(150, 155, 162), 1);
+  // the gear
+  if (v.svGearL) {
+    const int cx = 216;
+    u16 gc = v.svGearL == 'P' ? rgb(60, 150, 210) : v.svGearL == 'R' ? rgb(255, 255, 92) : v.svGearL == 'N' ? white
+           : v.svGearL == 'S' ? rgb(255, 186, 26) : v.svGearL == 'M' ? red : rgb(90, 200, 120);
+    char t[4] = { v.svGearL, 0, 0, 0 };
+    if (v.svGearN && (v.svGearL == 'D' || v.svGearL == 'S' || v.svGearL == 'M')) {
+      text(font(true, 17), cx, 30, t, gc, 1);
+      utoa(t, sizeof t, v.svGearN);
+      text(font(true, 44), cx, 76, t, v.svShift ? red : white, 1);
+    } else
+      text(font(true, 52), cx, 72, t, gc, 1);
+  }
+  // the bar
+  const int X0 = kRowX + 2, X1 = 244, Y0 = 92, SK = 3;  // from kRowX: the HUD's own speed and km/h cover x 0..30 down here
+  static const int BH = 13;
+  for (u32 i = 0; i < kSvBarN; i++) {
+    u32 top = (i + 1) * 250u;  // the segment's upper end, rpm
+    u16 on, off;
+    if (top <= 3000)
+      on = rgb(94, 200, 240), off = rgb(23, 54, 68);
+    else if (top <= 5000)
+      on = rgb(47, 111, 214), off = rgb(19, 37, 74);
+    else if (top <= 6000)
+      on = rgb(242, 106, 46), off = rgb(74, 34, 20);
+    else
+      on = rgb(235, 35, 35), off = rgb(74, 18, 18);
+    int a = X0 + (int)(i * (u32)(X1 - X0) / kSvBarN), b = X0 + (int)((i + 1) * (u32)(X1 - X0) / kSvBarN) - 2;
+    bool lit = !v.svNone && i < v.svBar;
+    svPara<BH>(a, b, Y0, SK, lit ? (v.svShift ? white : on) : off);
+  }
+  if (v.svTarget) {  // the shift revs' marker: a red triangle over the bar
+    int x = X0 + (int)(v.svTarget * (u32)(X1 - X0) / 70u);
+    for (int k = 0; k < 4; k++)
+      rect(x - 3 + k, 86 + k, x + 3 - k, 86 + k, red);
+  }
+  const WvFont *t9 = font(false, 9);
+  for (u32 k = 0; k <= 7; k++) {
+    char d[2] = { (char)('0' + k), 0 };
+    int x = X0 + (int)(k * (u32)(X1 - X0) / 7u);
+    text(t9, x, 115, d, k >= 6 ? red : rgb(200, 204, 210), k == 0 ? 0 : k == 7 ? 2 : 1);
+  }
+}
 }  // namespace wv
 #ifndef WV_CORE_ONLY  // the 1.6.x glue (hud.h): MOST calls, options, ADAS; the 2.0 build (v2/rgwide.cpp) takes the renderer only
 
@@ -1732,3 +1826,4 @@ bool wideRound(const Guide &g) {
   return wideSend(v, true, g.type, g.dist);
 }
 #endif  // WV_CORE_ONLY
+

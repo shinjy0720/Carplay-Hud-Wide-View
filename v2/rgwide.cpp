@@ -149,6 +149,7 @@ struct Opts {
   u8 tag;          // 12/19 wideview_tag: 0 Made by. Musthav (no file), 1 "nn" MINI. NOT NORMAL, 2 "love" MINI. BIG LOVE, 3 "off" nothing
   u8 theme;        // 12/19 wideview_theme: 0 plain (no file), 1 "winter" (snowman + snow without a route)
   u8 moveMin;      // beta.26: the car's crossing time without a route, 1..5 minutes (hud_car_move_min, no file 5)
+  bool shiftView;  // 1.0.11: hud_shiftview present = the whole picture is the shift gauge (wideview.h drawShift)
   u8 shift;        // beta.29: the shift light, 0 off, 1..4 = 5000/5500/6000/6500 rpm (hud_shift, no file 3)
   int tz;       // minutes east of UTC for the arrival time made from 0x5201 field 5 (switch hud_tz, as 1.6's; default 540 KST)
 };
@@ -166,6 +167,7 @@ const Opts &opts(u32 now) {
     g_o.move = !has("hud_car_move_off");
     g_o.moveMin = cfgDigit("hud_car_move_min", 1, 5, 5);
     g_o.shift = cfgDigit("hud_shift", 0, 4, 3);
+    g_o.shiftView = has("hud_shiftview");
     g_o.clim = !has("hud_climate_off");
     g_o.tacho = !has("hud_tacho_off");
     g_o.gear = !has("hud_gear_off");  // beta.35
@@ -282,8 +284,10 @@ const char *const kDriveFile = "/dev/shmem/carplaymenu-drive";
 u32 g_drSeq, g_drSeenMs, g_drMs, g_drRpm, g_drGear;  // g_drGear (beta.35): 05/00 228's raw byte, 0 not known
 u32 g_drSm;  // beta.62: the fifth field, 1 S, 2 M (0 neither or not known; an older HMI writes none)
 int g_drSport = -1;
+u32 g_drPrevRpm, g_drPrevMs;  // 1.0.11: the sample before the last (its rpm, when seen): the slope for the shift gauge
+u32 g_drGap = 100u;           // 1.0.11: the file read at most this often (the shift gauge: every cycle)
 bool sportNow(u32 now) {
-  if (!g_drMs || now - g_drMs >= 100u) {
+  if (!g_drMs || now - g_drMs >= g_drGap) {
     g_drMs = now ? now : 1;
     char b[64];
     int n = rg_file_read(kDriveFile, b, sizeof b);
@@ -292,7 +296,10 @@ bool sportNow(u32 now) {
       u32 seq = (u32)sNum(q);
       int sp = sNum(q), r = sNum(q), gr = sNum(q), sm = sNum(q);  // an older HMI writes no gear (nor S / M): 0
       if (seq != g_drSeq) {
-        g_drSeq = seq, g_drSport = sp, g_drRpm = r > 0 ? (u32)r : 0, g_drGear = gr > 0 && gr < 255 ? (u32)gr : 0;
+        u32 nr = r > 0 ? (u32)r : 0;
+        if (nr != g_drRpm)
+          g_drPrevRpm = g_drRpm, g_drPrevMs = g_drSeenMs;
+        g_drSeq = seq, g_drSport = sp, g_drRpm = nr, g_drGear = gr > 0 && gr < 255 ? (u32)gr : 0;
         g_drSm = sm == 1 || sm == 2 ? (u32)sm : 0;
         g_drSeenMs = now ? now : 1;
       }
@@ -374,6 +381,50 @@ void gearView(wv::View &v, u32 now) {
   v.gear = k;
   if (k == wv::kGearRaw)
     v.gearRaw = (u8)g;
+}
+// 1.0.11 (the user 12/21: the shift gauge alone, the revs as fast as they go): the whole picture is the gauge. The revs come from the
+// HMI as for Sport's rev counter, but in every mode and asked faster there (hud_rx.inc: MOST every 50 ms while hud_shiftview is
+// present); this side reads the file every cycle (rgchs.c's worker runs every 40 ms then: rgw_fast) and sends a picture as soon as
+// the HUD has taken the last one. A picture takes 200-400 ms to the HUD, so the bar and the lamps show the revs that far ahead (the
+// last slope, at most 150 ms, never more than 400 rpm away); the number is the revs as last read.
+void shiftFill(wv::View &v, const Opts &o, u32 now) {
+  v.shiftView = true;
+  bool live = g_drSeenMs && now - g_drSeenMs < 1000u && g_drRpm;
+  v.svNone = !live;
+  u32 target = o.shift ? 4500u + 500u * o.shift : 6500u;  // the menu's 변속 표시 회전수 (끄기: 6500)
+  v.svTarget = target / 100u;
+  if (live) {
+    u32 r = g_drRpm;
+    v.svRpm = (r + 25u) / 50u * 5u;  // the number per 50 rpm
+    int ahead = (int)r;
+    u32 dt = g_drSeenMs - g_drPrevMs;
+    if (g_drPrevMs && dt >= 20u && dt <= 200u) {
+      int d = (int)r - (int)g_drPrevRpm;  // rpm over dt ms; 150 ms ahead
+      u32 m = udiv((u32)(d < 0 ? -d : d) * 150u, dt);  // (udiv: no division by a variable)
+      int lead = d < 0 ? -(int)m : (int)m;
+      if (lead > 400)  // a jump or a missed sample does not flash the shift
+        lead = 400;
+      if (lead < -400)
+        lead = -400;
+      ahead += lead;
+    }
+    if (ahead < 0)
+      ahead = 0;
+    u32 a = (u32)ahead;
+    u32 bar = (a + 125u) / 250u;
+    v.svBar = bar > wv::kSvBarN ? wv::kSvBarN : bar;
+    v.svShift = r >= target || a >= target;
+    u32 from = target > 2000u ? target - 2000u : 0u;
+    v.svLamps = a <= from ? 0u : (a - from) * 12u / 2000u;
+    if (v.svLamps > 12u)
+      v.svLamps = 12u;
+    v.svFlashOff = v.svShift && (udiv(now, 250u) & 1u);
+  }
+  u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
+  bool fwd = g >= 4 && g <= 14;
+  u32 sm = fwd ? g_drSm : 0;
+  v.svGearL = g == 1 ? 'N' : g == 2 ? 'R' : g == 3 ? 'P' : fwd ? (sm == 1 ? 'S' : sm == 2 ? 'M' : 'D') : 0;
+  v.svGearN = fwd ? (u8)(g - 4) : 0;
 }
 bool greenNow(u32 now) {  // Green mode (the same file; sportNow reads it)
   return g_drSport == 2 && g_drSeenMs && now - g_drSeenMs < 2000u;
@@ -1071,6 +1122,7 @@ void usbWatch(u32 now) {
 #endif
 }
 
+extern "C" int rgw_fast(void) { return g_o.on && g_o.shiftView && g_h.owns; }
 extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *g, int have, int route, unsigned now) {
   g_aNow = now;
   usbWatch(now);  // beta.18
@@ -1173,6 +1225,12 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   if (!g_h.owns)
     return;
 
+  g_drGap = o.shiftView ? 1u : 100u;
+  if (o.shiftView) {  // 1.0.11: the shift gauge alone
+    zero(&g_v, sizeof g_v);
+    sportNow(now);
+    shiftFill(g_v, o, now);
+  } else {
   // the picture of this cycle, as the 1.6 glue made it (device/wideview.h wideRound / wideFree)
   zero(&g_v, sizeof g_v);
   rg_wide_get(&g_w);
@@ -1256,6 +1314,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
       g_song.until = need;
   } else
     g_scSong.key = 0;
+  }  // 1.0.11: not the shift gauge
   u32 key = fnv(&g_v, sizeof g_v, 2166136261u) | 1u;
   if (key == g_h.key)
     return;
@@ -1301,7 +1360,7 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
   if (g_reopenTries && now - g_reopenMs >= 60000u)
     g_reopenTries = 0;  // beta.28: answering again for a minute since the last reopen: the count starts over
   if (g_h.count++ < 3 || rg_debug_log()) {
-    const char *row = g_v.clim ? ", climate" : !g_v.tacho ? "" : !g_v.shift ? ", rpm" : g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark";
+    const char *row = g_v.shiftView ? ", shift gauge" : g_v.clim ? ", climate" : !g_v.tacho ? "" : !g_v.shift ? ", rpm" : g_v.shiftOn ? ", rpm, shift" : ", rpm, shift-dark";
     char b[160];
     static const char *const kGearW[8] = { "", ", gear P", ", gear R", ", gear N", ", gear D", ", gear S", ", gear M", ", gear ?" };
     snprintf(b, sizeof b, "wide view: picture %u (%s%s%s%s%s%s%s%s%s)", g_h.count, route && have ? "route" : "no route",

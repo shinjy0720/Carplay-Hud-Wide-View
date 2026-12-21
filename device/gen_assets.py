@@ -276,9 +276,9 @@ def main():
         if s not in NAME_SIZES:
             fonts.append(('T%d' % s, TXT, s, ASCII + EXTRA, False))
     for s in NUM_SIZES:
-        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- °'] + (list('SM') if s == 17 else []), True))
+        fonts.append(('N%d' % s, NUM, s, [c for c in '0123456789.:,- °'] + (list('SMD') if s == 17 else []), True))
     for s in GEAR_SIZES:  # 0.2.0-beta.35: the gear's box (wideview.h gearBox): the letters and the gear's number
-        fonts.append(('N%d' % s, NUM, s, list('PRNDSM0123456789'), True))
+        fonts.append(('N%d' % s, NUM, s, list('PRNDSM0123456789-'), True))  # 1.0.11: '-' for the shift gauge's "----"
     font_rows = []
     for name, path, size, chars, hard in fonts:
         gl = []
