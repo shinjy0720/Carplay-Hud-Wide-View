@@ -1343,6 +1343,11 @@ void drawShift(const View &v) {
   text(font(false, 10), 96, 80, "RPM", rgb(150, 155, 162), 1);
   // the gear: the same box as the HUD's gear (gearBox), always up; D / S / M with the engaged gear's number (1.0.12, the user 12/21)
   gearBox(v, 194, 14);
+  if (v.mode >= 1 && v.mode <= 3) {  // the driving mode's word beside the gear box (the user 12/21), in its colour, the divider's script
+    const int id = kWv_MODE_MID + v.mode - 1;
+    const WvMask &m = kWvMasks[id];
+    mask(id, 189 - (m.bx + (int)m.w), 84, v.mode == 3 ? red : v.mode == 2 ? cGreen() : white);
+  }
   // the bar
   const int X0 = kRowX + 2, X1 = 244, Y0 = 92, SK = 3;  // from kRowX: the HUD's own speed and km/h cover x 0..30 down here
   static const int BH = 13;
