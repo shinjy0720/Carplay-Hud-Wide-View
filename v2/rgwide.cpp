@@ -423,16 +423,15 @@ void shiftFill(wv::View &v, const Opts &o, u32 now) {
   u32 g = g_drSeenMs && now - g_drSeenMs < 2000u ? g_drGear : 0;
   bool fwd = g >= 4 && g <= 14;
   u32 sm = fwd ? g_drSm : 0;
-  v.svGearL = g == 1 ? 'N' : g == 2 ? 'R' : g == 3 ? 'P' : fwd ? (sm == 1 ? 'S' : sm == 2 ? 'M' : 'D') : 0;
   v.svGearN = fwd ? (u8)(g - 4) : 0;
   // 1.0.12 (the user 12/21: "D, S, M 모두 단수, HUD 의 기어 표시처럼, 상시"): the HUD's gear box (gearBox), always; M's triangles 1.5 s
-  // after a shift up / down
+  // after a shift up / down. The mode's word beside it (the 구분선 모드 글씨 switch).
   static u32 s_num, s_shiftMs;
   static bool s_up;
   v.gear = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP
          : fwd ? (sm == 1 ? wv::kGearS : sm == 2 ? wv::kGearM : wv::kGearD) : 0;
   v.gearNum = v.svGearN;
-  if (o.modeWord && g_drSeenMs && now - g_drSeenMs < 2000u)  // the mode's word beside the gear box (구분선 모드 글씨 switch)
+  if (o.modeWord && g_drSeenMs && now - g_drSeenMs < 2000u)
     v.mode = g_drSport == 1 ? 3 : g_drSport == 2 ? 2 : g_drSport == 0 ? 1 : 0;
   if (fwd && s_num && v.svGearN != s_num) {
     s_up = v.svGearN > s_num;

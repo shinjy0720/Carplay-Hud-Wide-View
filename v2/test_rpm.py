@@ -41,7 +41,6 @@ static bool wvMostGet(u16 dst, u8 fb, u8 inst, u16 fkt) {
   return true;
 }
 static bool wvMostSet(u16, u8, u8, u16, const u8 *, u32) { return false; }  // beta.32 (the cluster selection)
-static bool wvIsMini6wa() { return false; }  // 1.0.13
 '''
 
 MAIN = r'''

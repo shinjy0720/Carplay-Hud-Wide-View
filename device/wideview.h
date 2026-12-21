@@ -501,8 +501,7 @@ struct View {
   bool svShift;    // at / over the shift revs: everything red
   bool svFlashOff; // the shift's dark phase (the lamps off)
   u32 svTarget;    // the shift revs, in 100s (the marker over the bar)
-  char svGearL;    // 'P' 'R' 'N' 'D' 'S' 'M' or 0 (not known)
-  u8 svGearN;      // the engaged gear's number (forward), 0 none
+  u8 svGearN;      // the engaged gear's number (forward), 0 none; the gear itself in gear / gearNum (gearBox, 1.0.12)
 };
 const u32 kSvBarN = 28;  // the shift gauge's bar: 28 segments of 250 rpm, 0..7000
 enum { kGearP = 1, kGearR, kGearN, kGearD, kGearS, kGearM, kGearRaw };
