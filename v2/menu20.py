@@ -24,7 +24,7 @@ import re
 ROWS = [  # (file, label in English, label in Korean, place); ticked = the file absent ("+file": present)
     ('wideview_off', 'Wide View picture', 'Wide View 화면', 'g'),
     # 1.0.11 (the user 12/21): the whole picture the shift gauge (rgwide.cpp shiftFill), the revs asked fast (hud_rx.inc)
-    ('+hud_shiftview', 'Shift gauge only (fast revs)', '변속 게이지 화면만 (회전수 빠르게)', 'g'),
+    ('+hud_shiftview', 'RPM gauge (this screen only)', 'RPM 게이지 (이 화면만)', 'g'),  # 1.0.12: the user's name
     ('hud_mode_word_off', 'Mode word on the divider (mid / green / sports)', '구분선 모드 글씨 (mid·green·sports)', 'g'),  # beta.42
     # 0.2.0-beta.35 (car 12/17: the hidden items brought the factory SLI back): the speed limit's bit alone (beta.36: 0040, not 0002),
     # ticked by default (hud_rx.inc wvKselTick puts the bit back while ticked)
