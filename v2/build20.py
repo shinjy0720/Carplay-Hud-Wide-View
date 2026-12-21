@@ -58,6 +58,14 @@ def main():
     open(os.path.join(up, 'out', 'h264', 'keep.o'), 'w').close()  # build.sh's zsh glob wants one
     env = dict(os.environ, LLVM_ANY='1', CLUSTERHUD_SRC=chs)
     run(['zsh', './build.sh'], cwd=up, env=env)
+    # 1.0.13 (test): the clusterhud service from its pinned source with v2/chs_swap.py (the MINI HUD's swap), in place of 2.0's prebuilt
+    svc = os.path.join(work, 'clusterhud-svc')
+    shutil.copytree(chs, svc)
+    shutil.rmtree(os.path.join(svc, 'out'), ignore_errors=True)
+    run([sys.executable, os.path.join(HERE, 'chs_swap.py'), svc])
+    run(['bash', './build.sh'], cwd=svc, env=dict(os.environ, LLVM_ANY='1'))
+    for f in ('libclusterhud-svc.so', 'clusterhud.version'):
+        shutil.copy(os.path.join(svc, 'plugin', f), os.path.join(up, 'plugin', f))
     # the payload, as the installer app takes it
     pay = os.path.join(out, 'carplay')
     shutil.rmtree(pay, ignore_errors=True)
