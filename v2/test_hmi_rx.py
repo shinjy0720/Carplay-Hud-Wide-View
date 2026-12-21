@@ -32,7 +32,6 @@ static int wvTestThread(int *, const void *, void *(*f)(void *), void *a) { pthr
 #define pthread_create wvTestThread
 static bool wvMostGet(u16, u8, u8, u16) { return false; }
 static bool wvMostSet(u16, u8, u8, u16, const u8 *, u32) { return false; }  // beta.32
-static bool wvIsMini6wa() { return false; }  // 1.0.13
 '''
 
 MAIN = r'''

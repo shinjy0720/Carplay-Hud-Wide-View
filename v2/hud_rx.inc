@@ -247,7 +247,7 @@ void wvSwapTick() {
   unlink("/var/opt/hmi/data/rw/carplaymenu/wv_swap_set");
 }
 void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
-  wvSwapTick();  // 1.0.13
+  wvSwapTick();  // 1.0.14: 1.0.13's bmp_swap switch file taken away, once
   if (wvShiftView())  // 1.0.11: the shift gauge wants the revs in every mode
     wvRpmStart();
   if (!g_wvClBase) {  // the climate's baseline (nothing known): its messages come only on a change, so the first one already shows

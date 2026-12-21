@@ -35,7 +35,6 @@ static void report(u8 ecu, const u8 *a, u32 an) {
   memcpy(r + 9, a, an);
   wvDiagMost(TUN_NODE, 0x06, 0xf0, 0x050, 0xC, r, 9 + an);
 }
-static bool wvIsMini6wa() { return false; }  // 1.0.13
 static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
   if (fb != 0x06 || inst != 0xf0 || fkt != 0x050)
     return false;

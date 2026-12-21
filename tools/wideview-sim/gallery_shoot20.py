@@ -88,7 +88,7 @@ async def main():
             await setv(pg, 'mode', '0')
             await setv(pg, 'carFast', '1')
             await setv(pg, 'car', 'f54')
-            await setv(pg, 'm7', extra == 'move')  # the menu's "경로 없을 때 차 움직이기": the car stands in the middle unless moving
+            await setv(pg, 'm15', extra == 'move')  # m15 (1.0.11's row count): the menu's "경로 없을 때 차 움직이기": the car stands in the middle unless moving
             await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", preset)
             await pg.wait_for_timeout(100)
             for k, v in sets.items():
@@ -124,7 +124,7 @@ async def main():
                 out.append({'head': '%s: 선 그림 + %d가지 색' % (ko[m], len(v['paints']))})
                 await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", '경로 없음 (차)')
                 await setv(pg, 'carFast', '1')
-                await setv(pg, 'm7', False)
+                await setv(pg, 'm15', False)
                 await setv(pg, 'car', m)
                 for k in range(len(v['paints']) + 1):
                     await setv(pg, 'paint', str(k))
