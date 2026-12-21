@@ -82,7 +82,7 @@ void wvGpsSeen(const u8 *d, u32 n) {  // [0-3] longitude [4-7] latitude (2^32 = 
 // 0x14), which leaves our picture's instance empty and frame 3 hidden; the clusterhud service does not know. Seen here (the HMI hears
 // every HUD message), counted in /dev/shmem/carplaymenu-hudsetup "hs1 <seq>": Wide View in mm-ipod then claims the HUD again.
 const char *const kWvHudSetupFile = "/dev/shmem/carplaymenu-hudsetup";
-u32 g_wvHsSeq, g_wvHsN;
+u32 g_wvHsSeq, g_wvHsN, g_wvHsMs;  // g_wvHsMs (1.0.13): when the last one came
 // beta.27 (car 12/16, the second log: the picture blinked, then went): the BMW navigation's set-up is a burst (0x10 .. 0x15 created and
 // put in frame 3), and the bar 0x15 went into frame 3 half a minute later; each message counts now (CreateInstance of 0x10..0x16, and
 // FrameAddItem into frame 3), and Wide View claims once, after the burst (rgwide.cpp setupReclaim: 4 s without one). 12/16 (third log):
@@ -95,6 +95,7 @@ void wvHudSetupSeen(u32 fkt, const u8 *d, u32 n) {  // 200: [0-1] the client's h
   if (fkt == 0x200 ? (inst < 0x10 || inst > 0x16) : inst != 0x10)
     return;
   char b[32];
+  g_wvHsMs = nowMs() | 1u;  // 1.0.13
   int k = snprintf(b, sizeof b, "hs1 %u\n", ++g_wvHsSeq);
   if (k > 0 && (u32)k < sizeof b)
     wvFileWrite(kWvHudSetupFile, b, (u32)k);
@@ -232,7 +233,49 @@ void wvModeSeen(const u8 *d, u32 n) {
     wvRpmStart();  // the revs from the DME while in Sport (the thread is idle in the other modes)
 }
 bool g_wvClBase;
+// 1.0.13 (car 12/21, a MINI 6WA + HUD: on the move the picture doubled, two gear boxes R and D at once, the car jumping back and forth):
+// Wide View draws into the junction view 0x13 only (clusterhud's MINI F5x profile); its pair 0x14 shows over 0x13 (car 12/14). An old
+// picture left in 0x14 (Wide View 0.1 used both, so did the BMW navigation's set-up) with 0x14 visible shows over ours. So 0x14 is
+// emptied (RemoveAll 0x220) and hidden (SetVisibility 0x204 off) 5 s after the HUD is known and every 30 s, and 4 s after the BMW
+// navigation set the HUD up again; nothing else changes. Switch hud_jv2_keep = left alone.
+bool wvHudCall(u16 fkt, const u8 *d, u32 n);  // patch20.py, after wvMostSet
+bool wvIsMini6wa();                           // patch20.py: the car type MINI 6WA + HUD
+u16 wvHudHost();                              // patch20.py: the HUD terminal 82/00's device (0: not known, or 82/02)
+u32 g_wvJv2Ms, g_wvJv2Seq, g_wvJv2N, g_wvJv2Since;
+void wvJv2Tick() {
+  if (!wvHudHost() || !wvIsMini6wa())  // the MINI 6WA + HUD (menu car type, hud_car mini) only, for now
+    return;
+  u32 now = nowMs();
+  if (!g_wvJv2Since) {
+    g_wvJv2Since = now | 1u;
+    return;
+  }
+  bool setup = g_wvHsSeq != g_wvJv2Seq && (int)(now - g_wvHsMs) >= 4000;
+  bool due = g_wvJv2Ms ? (int)(now - g_wvJv2Ms) >= 30000 : (int)(now - g_wvJv2Since) >= 5000;
+  if (!setup && !due)
+    return;
+  g_wvJv2Ms = now | 1u, g_wvJv2Seq = g_wvHsSeq;
+  int fd = open("/var/opt/hmi/data/rw/carplaymenu/hud_jv2_keep", 0);
+  if (fd >= 0) {
+    close(fd);
+    return;
+  }
+  fd = open("/var/opt/hmi/data/rw/carplaymenu/wideview_off", 0);
+  if (fd >= 0) {
+    close(fd);
+    return;
+  }
+  const u8 rm[2] = { 0x00, 0x14 }, vis[3] = { 0x00, 0x14, 0x00 };
+  bool a = wvHudCall(0x220, rm, 2), b = wvHudCall(0x204, vis, 3);
+  if (g_log && g_wvJv2N++ < 6) {
+    char m[140];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: the junction view's pair 0x14 emptied%s and hidden%s (82/00 at %04x)%s", a ? "" : " (not sent)",
+             b ? "" : " (not sent)", (u32)wvHudHost(), setup ? ", after the BMW navigation's set-up" : "");
+    g_log(m);
+  }
+}
 void wvDriveTick() {  // every vehicle message (05/00, many a second): the drive file again every 500 ms once the mode is known
+  wvJv2Tick();  // 1.0.13
   if (wvShiftView())  // 1.0.11: the shift gauge wants the revs in every mode
     wvRpmStart();
   if (!g_wvClBase) {  // the climate's baseline (nothing known): its messages come only on a change, so the first one already shows

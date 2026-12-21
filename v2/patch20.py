@@ -230,6 +230,11 @@ HUD = [
      "bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {  // Wide View beta.32: one Set (the cluster selection)\n"
      "  if (!g_registered || !g_self || !dst)\n    return false;\n  Buf p;\n"
      "  return sendIn(p, dst, fb, inst, fkt, 0 /* Set */, d, n, 0, false);\n}\n"
+     "bool wvIsMini6wa() { return g_car == kCarMini && !g_mini6wb && !g_miniAuto; }  // Wide View 1.0.13\n"
+     "u16 wvHudHost() { return g_inst == 0 ? g_host : 0; }  // Wide View 1.0.13\n"
+     "bool wvHudCall(u16 fkt, const u8 *d, u32 n) {  // Wide View 1.0.13: one HUDTerminal method call (as hud.h call(), past HUD_NO_MOST)\n"
+     "  if (!g_registered || !g_self || !g_host)\n    return false;\n  Buf p;\n"
+     "  return sendIn(p, g_host, kFBlock, g_inst, fkt, kOpStartResultAck, d, n, 0, false);\n}\n"
      "// one of our handles in the other terminal's numbering"),
     ("    if (fb != kFBlock) {\n      // 1.5.1: answers",
      "    wvCapture(fb, inst, fkt, op, p + 32, an);  // Wide View: the MOST capture (switch most_capture)\n"
