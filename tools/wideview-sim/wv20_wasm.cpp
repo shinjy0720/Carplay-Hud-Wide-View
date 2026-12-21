@@ -118,7 +118,7 @@ char *getenv(const char *k) {
 
 // ---------------------------------------------------------------- the page's state
 static char sim_s[512];          // the string buffer the page writes into (str / setStr)
-#define SIM_NSW 25
+#define SIM_NSW 26
 static char sim_sw[SIM_NSW][8];  // switch files: present when [0] != 0 (contents: "1" or the wideview_car word)
 static const char *const kSw[SIM_NSW] = { "wideview_off", "hud_eta_off",    "hud_lanes_off", "hud_offnavi_off", "hud_song_off",
                                           "hud_blink_off", "hud_adas_off", "hud_car_move_off", "wideview_car", "debug_log",
@@ -128,7 +128,8 @@ static const char *const kSw[SIM_NSW] = { "wideview_off", "hud_eta_off",    "hud
                                           "free_song_off", "free_climate_off", "free_tacho_off",
                                           "hud_car_move_min",    // 22 (1.0.1): "1".."5" minutes, its own call
                                           "wideview_tag",        // 23 (12/19): "nn" / "love" / "off", its own call
-                                          "wideview_theme" };    // 24 (12/19): "winter", its own call
+                                          "wideview_theme",      // 24 (12/19): "winter", its own call
+                                          "hud_shiftview" };     // 25 (1.0.11): the shift gauge alone (a "+" row: ticked = present)
 static char sim_paint[8];        // beta.19: wideview_color_<model> (the paint number, "" = the line art)
 static int sim_drive[4] = { 1, 0, 800, 0 };  // the HMI's drive file: seq, Sport, rpm, the gear's raw byte (beta.35, 0 none)
 static int sim_clim[9] = { 1, 240, 230, 1, 1, 3, 1, 0, 1 };  // the HMI's climate file: seq, then as rgwide.cpp reads it

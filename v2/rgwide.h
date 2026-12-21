@@ -37,6 +37,7 @@ void rgw_event(const struct chs_event *ev);
 /* route: a maneuver is shown (rgchs.c "show" or "keep"); have / v as rg_view_get gave them */
 void rgw_step(struct chs *c, const struct chs_caps *caps, const struct rg_view *v, int have, int route, unsigned now);
 int rgw_owns_hud(void);
+int rgw_fast(void);                                 /* 1.0.11: the shift gauge is up: the worker runs every 40 ms */
 int rgw_display(void);                              /* the display Wide View draws on: the HUD, or 0 on the MINI digital cluster */
 void rgw_remove(struct chs *c);
 /* 0.2.0-beta.28: the service stopped answering: the session closed and opened again (chs_open starts the service if it is gone);

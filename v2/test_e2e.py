@@ -64,7 +64,7 @@ class WideView(T.EndToEnd):
         cls.exe = d / 'h'
 
     OURS = ('test_route_picture_is_one_bitmap_in_the_junction_view', 'test_guidance_drawing_left_alone_while_wide_view_holds_the_hud',
-            'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
+            'test_shift_gauge_alone_and_fast', 'test_no_route_picture_and_the_song', 'test_switched_off_leaves_the_plain_drawing',
             'test_no_route_camera_and_road_from_the_hmi_files', 'test_crash_loop_turns_wide_view_off', 'test_climate_change_shows_its_row', 'test_sport_mode_rev_counter',
             'test_clean_session_end_is_not_a_crash', 'test_mini_digital_cluster_picture_on_display_0',
             'test_service_lost_session_opened_again', 'test_sport_shift_light_flashes',
@@ -556,6 +556,43 @@ class WideView(T.EndToEnd):
         self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
         self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
         self.wait_rglog(lambda r: re.search(r'picture \d+ \(route[^)]*, rpm', r), timeout=8)
+
+
+    def test_shift_gauge_alone_and_fast(self):
+        # 1.0.11: hud_shiftview -> the whole picture is the shift gauge, in every mode (Mid here), a route or not; the revs changing
+        # every 20 ms -> a new picture each time the HUD is free (the null back end sends no BITMAP_FREE: one per 1.5 s here; on the
+        # car 200-400 ms, the worker every 40 ms meanwhile)
+        shm = Path('/dev/shmem')
+        try:
+            shm.mkdir(exist_ok=True)
+        except OSError:
+            self.skipTest('no /dev/shmem on this PC (needs root)')
+        f = shm / 'carplaymenu-drive'
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        (self.dir / 'hud_shiftview').write_text('1\n')
+        import threading
+        import time
+        stop = [False]
+
+        def feed():
+            seq = 1
+            while not stop[0]:
+                f.write_text('drv1 %u 0 %u 8 0\n' % (seq, 1500 + (seq * 37) % 5500))
+                seq += 1
+                time.sleep(0.02)
+        t = threading.Thread(target=feed, daemon=True)
+        t.start()
+        self.addCleanup(lambda: stop.__setitem__(0, True))
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, T.maneuver(0, 1, 'Main Street', -90, 800))
+        self.msg(0x5201, T.update(idx=0, metres=450, text='450 m'))
+        self.wait_rglog(lambda r: 'shift gauge' in r, timeout=8)
+        n0 = len(self.shows(self.log.read_text() if self.log.exists() else ""))
+        time.sleep(3)
+        n1 = len(self.shows(self.log.read_text() if self.log.exists() else ""))
+        self.assertGreaterEqual(n1 - n0, 1, 'no new picture in 3 s')
+        self.assertNotIn('picture 2 (route)', self.rglog())
 
 
 if __name__ == '__main__':

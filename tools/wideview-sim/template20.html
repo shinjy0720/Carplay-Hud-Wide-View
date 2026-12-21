@@ -206,7 +206,8 @@ const NAMES = ['호수로 방면','서부간선로 방면','강변북로(일산)
 const MENU = __MENU_JSON__;  // 1.0.1: the car's menu (v2/menu20.py): rows [file, label, place], groups [key, parent, label]
 const KSW = ['wideview_off','hud_eta_off','hud_lanes_off','hud_offnavi_off','hud_song_off','hud_blink_off','hud_adas_off','hud_car_move_off',
   'wideview_car','debug_log','hud_climate_off','hud_tacho_off','hud_shift','hud_gear_off',
-  'hud_mode_word_off','hud_next_off','free_adas_off','free_gear_off','free_drive_off','free_song_off','free_climate_off','free_tacho_off'];  // wv20_wasm.cpp kSw
+  'hud_mode_word_off','hud_next_off','free_adas_off','free_gear_off','free_drive_off','free_song_off','free_climate_off','free_tacho_off',
+  'hud_car_move_min','wideview_tag','wideview_theme','hud_shiftview'];  // wv20_wasm.cpp kSw (1.0.11: + hud_shiftview)
 const BITS = [2,1,4,3,6,5,7,8,9,10,11], BITN = {1:'좌',2:'직',4:'우',3:'좌직',6:'직우',5:'좌우',7:'좌직우',8:'유턴',9:'유턴좌',10:'유턴직',11:'유턴좌직'};
 const $ = id => document.getElementById(id);
 const PAINTS = __PAINTS_JSON__;  // beta.19: each model's paints (device/art/cars_color/colors.json), black ones left out
@@ -223,7 +224,7 @@ $('type').innerHTML = opts(); $('nType').innerHTML = opts(); $('nType').value = 
 $('names').innerHTML = NAMES.map(n => `<option value="${n}">`).join('');
 {
   const rowsOf = key => MENU.rows.map((r, i) => [r, i]).filter(([r]) => r[2] === key)
-    .map(([[f, t], i]) => `<div class="row sw"><label for="m${i}">${t}<small>${f}</small></label><input id="m${i}" type="checkbox" checked></div>`).join('');
+    .map(([[f, t], i]) => `<div class="row sw"><label for="m${i}">${t}<small>${f}</small></label><input id="m${i}" type="checkbox" ${f[0] === "+" ? "" : "checked"}></div>`).join('');
   const place = key => rowsOf(key) + `<div data-slot="${key}"></div>` +
     MENU.groups.filter(g => g[1] === key).map(([k, , t]) => `<details${k.length === 1 ? ' open' : ''}><summary>${t}</summary>${place(k)}</details>`).join('');
   $('menu').innerHTML = place('g');
@@ -318,7 +319,7 @@ function lanesUi() {
 }
 let pics = 0, simNow = 1000, lastReal = performance.now(), climUntil = 0, songUntil = 0;
 function draw() {
-  MENU.rows.forEach(([f], i) => { const k = KSW.indexOf(f); if (k >= 0) ex.sw(k, $('m' + i).checked ? 0 : 1); });
+  MENU.rows.forEach(([f], i) => { const p = f[0] === '+', k = KSW.indexOf(p ? f.slice(1) : f); if (k >= 0) ex.sw(k, $('m' + i).checked === p ? 1 : 0); });
   ex.aa(AA ? 1 : 0); ex.moveMin(n('moveMin')); ex.tag(n('tag')); ex.theme(n('theme'));
   ex.drive(n('mode'), n('rpm'), n('gear')); ex.shift(n('shift'));
   ['dT', 'pT', 'ac', 'auto', 'fan', 'seatL', 'seatR', 'wheel'].forEach((id, i) => {
