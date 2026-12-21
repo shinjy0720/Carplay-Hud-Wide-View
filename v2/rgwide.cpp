@@ -432,6 +432,8 @@ void shiftFill(wv::View &v, const Opts &o, u32 now) {
   v.gear = g == 1 ? wv::kGearN : g == 2 ? wv::kGearR : g == 3 ? wv::kGearP
          : fwd ? (sm == 1 ? wv::kGearS : sm == 2 ? wv::kGearM : wv::kGearD) : 0;
   v.gearNum = v.svGearN;
+  if (o.modeWord && g_drSeenMs && now - g_drSeenMs < 2000u)  // the mode's word beside the gear box (구분선 모드 글씨 switch)
+    v.mode = g_drSport == 1 ? 3 : g_drSport == 2 ? 2 : g_drSport == 0 ? 1 : 0;
   if (fwd && s_num && v.svGearN != s_num) {
     s_up = v.svGearN > s_num;
     s_shiftMs = now ? now : 1;
