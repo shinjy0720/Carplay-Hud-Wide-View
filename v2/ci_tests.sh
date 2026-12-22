@@ -17,6 +17,7 @@ UPSTREAM=$UP CLUSTERHUD_SRC=$W/clusterhud ADAS_TOOLS=tools/adas python3 v2/test_
   WideView.test_sport_shift_light_flashes WideView.test_gear_pops_up_for_4_seconds WideView.test_camera_back_after_a_bending_ramp \
   WideView.test_shift_light_threshold_from_the_menu WideView.test_camera_kept_on_a_bend WideView.test_camera_stays_until_it_is_reached \
   WideView.test_navigation_restarting_gets_the_hud
+CLUSTERHUD_SVC=$W/clusterhud-svc python3 v2/test_chs_noclear.py   # 1.0.17: the built HUD service: no clear before each picture (6WB)
 UPSTREAM=$UP python3 v2/test_guard.py
 UPSTREAM=$UP python3 v2/test_reask.py   # 1.0.15: no route message 10 s after the request: asked once more
 python3 v2/test_hmi_rx.py    # 0.2.0-beta.17: the climate and the driving mode from the captured MOST bytes
