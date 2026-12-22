@@ -164,6 +164,44 @@ int rg_wide_get(struct rg_wide *w) {
 }
 #endif
 int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
+] + [
+    # 1.0.15 (the user 12/22: KakaoNavi guidance started on the phone before the ignition never reached the HUD; started after the
+    # CarPlay connection it did; 1.6 showed both). (a) the session in the log without debug_log: when the request went out, the first
+    # route message (or none), the claim and the watcher, a route message that was not handed on. (b) no route message 10 s after
+    # StartRouteGuidanceUpdates: the request once more (on the next incoming control packet, not between a driver packet's pieces).
+    ("static void on_rg(u32 mid, const u8 *p, u32 n) {\n  if (session_claimed)\n    rg_watch_once();\n",
+     "#ifndef WV_REASK_MS\n#define WV_REASK_MS 10000u /* Wide View 1.0.15: no route message this long after the request: asked once more */\n#endif\n"
+     "static u32 wv_rg_n, wv_inj_ms, wv_reinj; /* Wide View 1.0.15: route messages this process, when the request went out, asked again */\n"
+     "static void on_rg(u32 mid, const u8 *p, u32 n) {\n"
+     "  if (!wv_rg_n++) {\n"
+     "    char b[200];\n"
+     "    snprintf(b, sizeof b, \"RG first route message %04x, %u ms after the request (pid %d, claimed %d, watcher %d, asked again %u)\\n\", mid,\n"
+     "             wv_inj_ms ? (unsigned)(rg_now_ms() - wv_inj_ms) : 0u, (int)getpid(), session_claimed, (int)watch_state, wv_reinj);\n"
+     "    log_text(b);\n"
+     "  }\n"
+     "  if (session_claimed)\n    rg_watch_once();\n"),
+    ("static void kick(void) {\n  if (!session_claimed || __atomic_load_n(&watch_state, __ATOMIC_ACQUIRE) != 2)\n    return;\n",
+     "static void kick(void) {\n  if (!session_claimed || __atomic_load_n(&watch_state, __ATOMIC_ACQUIRE) != 2) {\n"
+     "    static int told; /* Wide View 1.0.15: once a process */\n"
+     "    if (!told) {\n      char b[120];\n      told = 1;\n"
+     "      snprintf(b, sizeof b, \"RG route message not handed on: claimed %d, watcher %d (pid %d)\\n\", session_claimed, (int)watch_state, (int)getpid());\n"
+     "      log_text(b);\n    }\n    return;\n  }\n"),
+    ("  /* Never retry a failed claim on a later message: an older session could steal a newer owner's alias. */\n  session_claimed = 1;\n",
+     "  /* Never retry a failed claim on a later message: an older session could steal a newer owner's alias. */\n  session_claimed = 1;\n"
+     "  { /* Wide View 1.0.15 */\n    char b[80];\n    snprintf(b, sizeof b, \"RG route file claimed by pid %d\\n\", (int)getpid());\n    log_text(b);\n  }\n"),
+    ("  injected = 1;\n  char b[96];\n",
+     "  injected = 1;\n  wv_inj_ms = rg_now_ms(); /* Wide View 1.0.15 */\n  char b[96];\n"),
+    ("  if (accepted && !injected) {\n    lock();\n",
+     "  if (accepted && injected && !wv_rg_n && !wv_reinj && wv_inj_ms && rg_now_ms() - wv_inj_ms >= WV_REASK_MS) { /* Wide View 1.0.15 */\n"
+     "    lock();\n"
+     "    if (!out_left && !out_hold_len) {\n"
+     "      wv_reinj = 1;\n"
+     "      log_text(\"RG no route message 10 s after the request: asking the iPhone once more\\n\");\n"
+     "      inject_start();\n"
+     "    }\n"
+     "    unlock();\n"
+     "  }\n"
+     "  if (accepted && !injected) {\n    lock();\n"),
 ]
 
 CHS = [
