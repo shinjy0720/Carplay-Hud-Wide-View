@@ -171,7 +171,7 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
     # StartRouteGuidanceUpdates: the request once more (on the next incoming control packet, not between a driver packet's pieces).
     ("static void on_rg(u32 mid, const u8 *p, u32 n) {\n  if (session_claimed)\n    rg_watch_once();\n",
      "#ifndef WV_REASK_MS\n#define WV_REASK_MS 10000u /* Wide View 1.0.15: no route message this long after the request: asked once more */\n#endif\n"
-     "static u32 wv_rg_n, wv_inj_ms, wv_reinj; /* Wide View 1.0.15: route messages this process, when the request went out, asked again */\n"
+     "static u32 wv_rg_n, wv_inj_ms, wv_reinj; /* Wide View 1.0.15, per link: route messages, when the request went out, asked again (1 now, 2 done) */\n"
      "static void on_rg(u32 mid, const u8 *p, u32 n) {\n"
      "  if (!wv_rg_n++) {\n"
      "    char b[200];\n"
@@ -190,7 +190,10 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
      "  /* Never retry a failed claim on a later message: an older session could steal a newer owner's alias. */\n  session_claimed = 1;\n"
      "  { /* Wide View 1.0.15 */\n    char b[80];\n    snprintf(b, sizeof b, \"RG route file claimed by pid %d\\n\", (int)getpid());\n    log_text(b);\n  }\n"),
     ("  injected = 1;\n  char b[96];\n",
-     "  injected = 1;\n  wv_inj_ms = rg_now_ms(); /* Wide View 1.0.15 */\n  char b[96];\n"),
+     "  injected = 1;\n  wv_inj_ms = rg_now_ms(); /* Wide View 1.0.15 */\n"
+     "  if (wv_reinj == 1) /* this is the second request of the link */\n    wv_reinj = 2;\n"
+     "  else /* a new link (SYN): its own first message and its own second request */\n    wv_rg_n = 0, wv_reinj = 0;\n"
+     "  char b[96];\n"),
     ("  if (accepted && !injected) {\n    lock();\n",
      "  if (accepted && injected && !wv_rg_n && !wv_reinj && wv_inj_ms && rg_now_ms() - wv_inj_ms >= WV_REASK_MS) { /* Wide View 1.0.15 */\n"
      "    lock();\n"
