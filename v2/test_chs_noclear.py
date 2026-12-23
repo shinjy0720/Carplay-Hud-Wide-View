@@ -35,12 +35,34 @@ static void pics(const char *fam, const char *nocl, uint8_t disp, int n, int cle
   }
   close_be();
 }
+/* 1.0.20: a picture whose batch (switch bmp_tx 4, or a 6WA) goes unanswered 3 s (type already decided) is sent again at once, not left off until a later one */
+static void dropped(void)
+{
+  static uint32_t px[248 * 116];
+  struct chs_picture p; struct chs_limit lim; unsigned i;
+  wipe(); set_pref("family", "mini-digital"); set_pref("bmp_tx", "4"); cluster(0x0101, 0);   /* pictures in the type 4 batches */
+  CHECK(open_be() == 0); run(500);
+  memset(&p, 0, sizeof p); p.w = 248; p.h = 116; p.stride = 248 * 4; p.argb = px;
+  for (i = 0; i < 248 * 116; i++) px[i] = 0xFF000000u | i;
+  CHECK(B->show_bitmap(C, CHS_DISPLAY_CLUSTER, CHS_AREA_MAP, &p, &lim) == CHS_OK); run(2500);   /* the type decided, the picture up */
+  for (i = 0; i < 248 * 116; i++) px[i] = 0xFF000000u | (i * 7);
+  clear_log();
+  F->silent_batch = 1;
+  CHECK(B->show_bitmap(C, CHS_DISPLAY_CLUSTER, CHS_AREA_MAP, &p, &lim) == CHS_OK); run(3500);   /* unanswered: dropped */
+  printf("dropped: batches %d, again %u\n", count("batch"), bcount("picture dropped: sent again"));
+  CHECK(bcount("picture dropped: sent again") == 1);
+  CHECK(count("batch") >= 2 && count("c05:0013") >= 2);   /* the same picture went again at once, in a new batch */
+  F->silent_batch = 0;
+  run(2500);
+  close_be();
+}
 int main(void)
 {
   snprintf(g_home, sizeof g_home, "%s", getenv("CLUSTERHUD_HOME"));
   pics("mini-digital", 0, CHS_DISPLAY_CLUSTER, 5, 1, 5);
   pics("mini-digital", "0", CHS_DISPLAY_CLUSTER, 5, 5, 5);
   pics("mini-f5x-hud", 0, CHS_DISPLAY_HUD, 5, 0, 5);
+  dropped();
   printf("%d failed\n", g_fail);
   return g_fail != 0;
 }
@@ -57,5 +79,5 @@ with tempfile.TemporaryDirectory() as d:
                            T + '/src/backend/null/null.c', *glob.glob(T + '/src/profile/*.c'), T + '/src/render/text.c',
                            T + '/tests/most/render_stub.c', t])
     subprocess.check_call([d + '/t'], env=dict(os.environ, CLUSTERHUD_HOME=d + '/home'), timeout=120)
-assert open(T + '/VERSION').read().strip() == '0.5.20'
+assert open(T + '/VERSION').read().strip() == '0.5.21'
 print('test_chs_noclear: ok')
