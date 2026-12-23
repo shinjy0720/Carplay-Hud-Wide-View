@@ -910,6 +910,9 @@ static bool canMap(const struct chs_display_caps &dc) {
 extern "C" int rgw_owns_hud(void) {
   return g_h.owns || (g_optMs && g_o.on && !g_h.gave_up && !g_h.said_no);
 }
+// 1.0.21 (the user 12/24: in no-route driving the HUD now and then stayed empty): a give-up was for the whole CarPlay session, and with
+// no route the plain 2.0 drawing shows nothing: the HUD empty until the phone connected again. Now tried again 60 s later.
+static u32 g_gaveUpMs;
 void hudFail(const char *why) {
   {  // 1.0.9: every refusal in the log, at most one line per 10 s with how many since the last (no debug_log needed)
     static u32 s_ms, s_n;
@@ -923,8 +926,9 @@ void hudFail(const char *why) {
   }
   if (++g_h.fails >= 8 && !g_h.gave_up) {
     g_h.gave_up = true;
+    g_gaveUpMs = g_aNow ? g_aNow : 1;
     char b[140];
-    snprintf(b, sizeof b, "wide view: %s 8 times in a row: the plain 2.0 drawing takes the HUD back for this session", why);
+    snprintf(b, sizeof b, "wide view: %s 8 times in a row: the plain 2.0 drawing takes the HUD back, tried again in 60 s", why);
     say(b);
   }
 }
@@ -1039,7 +1043,7 @@ bool navYielding(struct chs *c, u32 now) {
     return true;
   if (g_navYieldUntil) {
     g_navYieldUntil = 0;
-    say("wide view: 5 min given to the BMW navigation are over: the HUD claimed again");
+    say("wide view: 2 min given to the BMW navigation are over: the HUD claimed again");
   }
   if (g_graceUntil && (int)(g_graceUntil - now) > 0) {
     if (g_h.claimed)
@@ -1075,14 +1079,11 @@ void setupReclaim(struct chs *c, u32 now) {
   g_reclaimAt[0] = g_reclaimAt[1], g_reclaimAt[1] = g_reclaimAt[2], g_reclaimAt[2] = g_lastReclaim;
   if (g_reclaimAt[0] && now - g_reclaimAt[0] < 180000u) {  // the third within 3 min: the BMW navigation restarting
     g_reclaimAt[0] = g_reclaimAt[1] = g_reclaimAt[2] = 0;
-    if (++g_navYields >= 2) {
-      g_navYieldIgn = true;
-      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min again: the HUD left to it until the ignition "
-                         "changes");
-    } else {
-      g_navYieldUntil = (now + 300000u) | 1u;
-      navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min (restarting?): the HUD left to it for 5 min");
-    }
+    // 1.0.21 (the user 12/24: the HUD now and then empty for long in no-route driving): 2 min each time, never until the ignition
+    // changes (a second yield used to leave the HUD empty for the rest of the drive)
+    ++g_navYields;
+    g_navYieldUntil = (now + 120000u) | 1u;
+    navYieldRelease(c, "wide view: the BMW navigation set the HUD up 3 times in 3 min (restarting?): the HUD left to it for 2 min");
     return;
   }
   chs_release(c, g_disp, CHS_AREA_MAP);
@@ -1214,8 +1215,16 @@ extern "C" void rgw_step(struct chs *c, const struct chs_caps *caps, const struc
     g_h.owns = false;
     return;
   }
-  if (g_h.gave_up)
-    return;
+  if (g_h.said_no) {  // 1.0.21: the HUD takes pictures again (it said no at the start, before it was up): ours again
+    g_h.said_no = false;
+    say("wide view: the HUD takes pictures now");
+  }
+  if (g_h.gave_up) {
+    if (now - g_gaveUpMs < 60000u)
+      return;
+    g_h.gave_up = false, g_h.fails = 0, g_h.claim_ms = 0;
+    say("wide view: 60 s after giving up: the HUD claimed again");
+  }
   if (wvOtherOwner(c, now))  // 1.0.9
     return;
   if (navYielding(c, now))  // beta.46

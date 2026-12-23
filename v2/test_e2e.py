@@ -437,7 +437,7 @@ class WideView(T.EndToEnd):
     def test_navigation_restarting_gets_the_hud(self):
         # beta.46 (12/17, a tester's MINI: the BMW navigation went back to "starting" a while after each start with the engine running):
         # the BMW navigation setting its HUD up again and again (the HMI's hudsetup count) is a restarting navigation: the third claim-again
-        # within 3 min leaves the HUD to it (released) for 5 min. A claim-again soon after the last waits 30 s, not 4 s
+        # within 3 min leaves the HUD to it (released) for 2 min (1.0.21; was 5 min, then until the ignition). A claim-again soon after the last waits 30 s, not 4 s
         shm = Path('/dev/shmem')
         try:
             shm.mkdir(exist_ok=True)
@@ -460,7 +460,7 @@ class WideView(T.EndToEnd):
         self.assertEqual(self.rglog().count('the HUD claimed again'), 1)
         self.wait_rglog(lambda r: r.count('the HUD claimed again') == 2, timeout=26)
         f.write_text('hs1 4\n')  # the third within 3 min: left to the navigation
-        self.wait_rglog(lambda r: 'the HUD left to it for 5 min' in r, timeout=36)
+        self.wait_rglog(lambda r: 'the HUD left to it for 2 min' in r, timeout=36)
         n = self.rglog().count('HUD MAP claimed')
         time.sleep(4)
         self.assertEqual(self.rglog().count('HUD MAP claimed'), n)  # nothing claimed while it yields
