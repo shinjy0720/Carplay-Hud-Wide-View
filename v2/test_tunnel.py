@@ -77,9 +77,10 @@ static bool wvMostSet(u16 dst, u8 fb, u8 inst, u16 fkt, const u8 *d, u32 n) {
     report(ecu, no, 3);
     return true;
   }
-  if (ecu == 0x40 && hi == 0xd0 && lo == 0x74) {  // beta.63: the steering wheel heating
+  if (ecu == 0x40 && hi == 0xd0 && lo == 0x74) {  // beta.63: the steering wheel heating (1.0.18: flag2h2 = on as 02)
     bool on = access(FLAG2 "h", 0) == 0;
-    u8 a[8] = { 0x62, 0xd0, 0x74, (u8)on, (u8)on, 0xff, 0xff, 0x01 };
+    u8 lv = access(FLAG2 "h2", 0) == 0 ? 2 : (u8)on;
+    u8 a[8] = { 0x62, 0xd0, 0x74, lv, lv, 0xff, 0xff, 0x01 };
     report(ecu, a, 8);
     return true;
   }
@@ -166,6 +167,11 @@ int main() {
 
 
 MAIN_LV = r'''
+static int wheelNow() {
+  char b[120] = { 0 }; FILE *x = fopen(CLIM, "r"); if (!x) return -9; size_t k = fread(b, 1, sizeof b - 1, x); fclose(x); b[k] = 0;
+  unsigned q; int c[8];
+  return sscanf(b, "clim1 %u %d %d %d %d %d %d %d %d", &q, c, c + 1, c + 2, c + 3, c + 4, c + 5, c + 6, c + 7) == 9 ? c[7] : -9;
+}
 static int smNow() {
   char b[80] = { 0 }; FILE *x = fopen(DRIVE, "r"); if (!x) return -1; size_t k = fread(b, 1, sizeof b - 1, x); fclose(x); b[k] = 0;
   unsigned a, e, g, sm; int mo;
@@ -198,6 +204,11 @@ int main() {
   f = fopen(FLAG, "w"); fclose(f);
   if (!waitSm(1)) return 8;                                       // in again: S (the M forgotten)
   usleep(4500000);                                                // beta.67: the wheel heating asked three times (every 2 s)
+  unlink(FLAG2 "l");                                              // 1.0.18: the BDC answers later (off first: the first answer
+  usleep(6000000);                                                //   is kept, not shown), asked again after the back-off (3 s)
+  f = fopen(FLAG2 "h2", "w"); fclose(f);                          // then on, as 02
+  for (int i = 0; i < 80 && wheelNow() != 1; i++) usleep(100000);
+  if (wheelNow() != 1) return 9;
   return g_testBadSets ? 2 : 0;
 }
 '''
@@ -213,15 +224,17 @@ class Tunnel(unittest.TestCase):
         code = code.replace('"/dev/shmem/carplaymenu-diag.log"', '"%s/diag.log"' % d)
         code = code.replace('"/var/opt/hmi/data/rw/carplaymenu/hud_gear_off"', '"%s/gear_off"' % d)
         stubs = STUBS[:STUBS.index('// beta.24: the HMI')] + RING.replace('FLAG2', '"%s/flag2"' % d)
-        main = MAIN_LV.replace('DRIVE', '"%s/drive"' % d).replace('FLAG2', '"%s/flag2"' % d).replace('FLAG', '"%s/flag"' % d)
+        main = MAIN_LV.replace('DRIVE', '"%s/drive"' % d).replace('CLIM', '"%s/climate"' % d).replace('FLAG2', '"%s/flag2"' % d).replace('FLAG', '"%s/flag"' % d)
         main = main.replace('"%s/flag"2' % d, '"%s/flag2"' % d)
-        open(os.path.join(d, 't.cpp'), 'w').write(stubs + code + main)
+        open(os.path.join(d, 't.cpp'), 'w').write('#define WV_WHEEL_BACKOFF_MS 3000u\n' + stubs + code + main)
         subprocess.run(['c++', '-w', '-pthread', '-o', os.path.join(d, 't'), os.path.join(d, 't.cpp'), '-ldl'], check=True)
         p = subprocess.run([os.path.join(d, 't')], capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stdout[-2000:] + p.stderr[-2000:])
         self.assertIn('S/M: EGS 401d refused (31) three times: from the lever', p.stdout + p.stderr)
         self.assertIn('S/M: GWS d5ad 07', p.stdout + p.stderr)
-        self.assertIn('BDC d074 refused (22) three times: not asked again', p.stdout + p.stderr)  # beta.67
+        self.assertIn('BDC d074 refused (22) three times: asked again every 3 s', p.stdout + p.stderr)  # beta.67 / 1.0.18
+        self.assertIn('BDC d074 answers again after', p.stdout + p.stderr)
+        self.assertIn('steering wheel heating (BDC d074 02 02): on', p.stdout + p.stderr)       # 1.0.18: 02 = on
 
     def test_gear_s_and_m(self):
         d = tempfile.mkdtemp(prefix='wv-sm-')

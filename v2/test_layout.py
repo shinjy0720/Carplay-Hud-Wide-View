@@ -51,6 +51,17 @@ int main() {
     wv::draw(v);
     printf("left %s %d %d\n", rows[r], lit(0, 89, wv::kRowX, wv::H), lit(wv::kRowX, 89, wv::W, wv::H));
   }
+  // 1.0.18: the climate row's lit columns and each column's top / bottom (margins and gaps checked in Python)
+  route("Main Street");
+  v.clim = true; v.climDT = 225; v.climPT = 240; v.climAc = 1; v.climAuto = 1; v.climFan = 4; v.climSeatL = 3; v.climSeatR = 1; v.climWheel = 1;
+  wv::draw(v);
+  printf("climcols");
+  for (int x = 0; x < wv::W; x++) {
+    int t = -1, b = -1;
+    for (int y = 89; y < wv::H; y++) if (wv::g_px[y * wv::W + x] & 0x7fff) { if (t < 0) t = y; b = y; }
+    printf(" %d:%d", t, b);
+  }
+  printf("\n");
   // 2. a long name: scrolls in its box
   route("서울아산병원 아시아선수촌아파트 정문 올림픽공원 남문 방면");
   int over = wv::nameOver(v);
@@ -109,6 +120,25 @@ class Layout(unittest.TestCase):
     def test_arrival_time_from_field_5(self):
         etas = [l.split(' ', 1)[1] for l in self.out if l.startswith('eta')]
         self.assertEqual(etas, ['1:00', '4:59', '11:00', '[]'])
+
+    def test_climate_row_even(self):  # 1.0.18 (the user 12/23): 3 blank columns at both ends, equal gaps, every part on one middle
+        cols = [tuple(map(int, c.split(':'))) for c in next(l for l in self.out if l.startswith('climcols')).split()[1:]]
+        parts = []
+        for x, (t, _) in enumerate(cols):                          # lit columns; a blank run of 3 or less stays in one part
+            if t < 0:
+                continue
+            if parts and x - parts[-1][1] <= 4:
+                parts[-1] = (parts[-1][0], x)
+            else:
+                parts.append((x, x))
+        self.assertEqual(len(parts), 7, parts)
+        self.assertEqual(parts[0][0] - 30, 3)                       # after the speed's columns (kRowX 30)
+        self.assertEqual(247 - parts[-1][1], 3)
+        gaps = [parts[i][0] - parts[i - 1][1] - 1 for i in range(1, len(parts))]
+        self.assertLessEqual(max(gaps) - min(gaps), 1, gaps)
+        mids = [(min(cols[k][0] for k in range(a, b + 1) if cols[k][0] >= 0) + max(cols[k][1] for k in range(a, b + 1))) / 2
+                for a, b in parts]
+        self.assertLessEqual(max(mids) - min(mids), 0.5, mids)    # the wheel no longer 2 px high
 
 
 if __name__ == '__main__':
