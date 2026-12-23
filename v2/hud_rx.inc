@@ -644,7 +644,9 @@ bool wvMostRpmTurn() {  // true: MOST is the way (asked, or answering); false: u
   static u32 s_askFrom;  // the first ask without an answer since
   bool sent = wvMostGet((u16)g_wvVehSrc, 0x05, 0, 0xCD0);
   g_wvMostAskN++;
-  usleep(wvShiftView() ? 50000 : 150000);  // 1.0.11
+  // 1.0.20 (12/24, MINI 6WB in the RPM gauge mode, the HUD dark a moment now and then): 100 ms, not 50 — a picture takes the unit
+  // 200-400 ms, so a rev more often only crowded MOST while the pictures go (the batches then unanswered, the picture dropped)
+  usleep(wvShiftView() ? 100000 : 150000);
   now = nowMs();
   if (g_wvMostRpmMs && (int)(now - g_wvMostRpmMs) < 1000) {
     s_askFrom = 0;

@@ -6,7 +6,7 @@ Draws CarPlay route guidance on the HUD of BMW / MINI NBT Evo head units as **on
 
 The stock HUD guidance is a small arrow box and a text box. Wide View puts a whole bitmap into the cluster's **junction-view slot (248 × 116)**, which the cluster keeps for the factory navigation, and shows the turn arrow, distance, direction, lanes, speed cameras, average-speed zones, arrival and the next turn on one screen.
 
-- **Current version: 1.0.19** (2026-12-23) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **Current version: 1.0.20** (2026-12-24) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - Used in cars: MINI F5x (6WA analogue cluster + HUD, 6WB digital cluster + HUD)
 - Android Auto edition: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 edition: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F-series (X2) edition: BMW_F_Carplay_Hud_Wide_View (private)
 
@@ -67,6 +67,7 @@ The menu follows the iDrive language (Korean or English).
 
 | Version | Changes |
 |---|---|
+| 1.0.20 | HUD dark a moment now and then in the RPM gauge mode (MINI 6WB): a picture dropped unanswered goes again at once, the revs asked every 100 ms |
 | 1.0.19 | Route guidance capture (`route_capture` / debug log): every message whole in rghook.log, to see whether the apps send camera warnings |
 | 1.0.18 | Steering wheel heating stuck grey (F60 JCW): asked again every 30 s after refusals, any non-zero level counts as on · climate row: even margins and gaps, the wheel icon lowered |
 | 1.0.17 | MINI 6WB (digital cluster) HUD no longer blinks: no clear before each picture (clusterhud 0.5.20) |
@@ -85,7 +86,7 @@ Full history: [releases](https://github.com/shinjy0720/Carplay-Hud-Wide-View/rel
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (not kept in the repo)
 sh tools/preflight.sh                      # the release build + every test (about 9 min, needs /dev/shmem)
-python3 v2/build20.py out 1.0.19 tools/adas/data/cameras.bin   # build only
+python3 v2/build20.py out 1.0.20 tools/adas/data/cameras.bin   # build only
 sh v2/ci_tests.sh out                      # tests only
 ```
 
