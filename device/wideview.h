@@ -171,6 +171,36 @@ int textW(const WvFont *f, const char *s) {
   }
   return w;
 }
+// 1.0.18: where the ink of a text starts and ends, from the glyphs' lit bits (a glyph's box can hold blank columns): x from the
+// pen's start, r one past the last lit column (l = r = 0: nothing lit)
+void bitsCols(const u8 *bits, int w, int h, int &first, int &last) {  // the first and last column with a lit bit (first > last: none)
+  const int rowBytes = (w + 3) >> 2;
+  first = w, last = -1;
+  for (int j = 0; j < h; j++)
+    for (int i = 0; i < w; i++)
+      if ((bits[j * rowBytes + (i >> 2)] >> (6 - 2 * (i & 3))) & 3) {
+        if (i < first) first = i;
+        if (i > last) last = i;
+      }
+}
+void textInk(const WvFont *f, const char *s, int &l, int &r) {
+  int x = 0;
+  l = 1 << 20, r = 0;
+  for (u32 cp; (cp = nextCp(s));) {
+    const WvGlyph *g = glyph(f, cp);
+    if (g && g->w) {
+      int a, b;
+      bitsCols(kWvData + ((u32)g->offHi << 16 | g->offLo), g->w, g->h, a, b);
+      if (a <= b) {
+        if (x + g->bx + a < l) l = x + g->bx + a;
+        if (x + g->bx + b + 1 > r) r = x + g->bx + b + 1;
+      }
+    }
+    x += g ? g->adv : (f ? (int)f->size >> 1 : 0);
+  }
+  if (r == 0)
+    l = 0;
+}
 // align: 0 left, 1 centre, 2 right of x; y = baseline. Returns the end x.
 int text(const WvFont *f, int x, int y, const char *s, u16 c, int align = 0) {
   if (!f)
@@ -816,19 +846,18 @@ const WvFont *climTempText(int t, char *b, u32 cap) {  // "24°" / "22.5°" / "L
   scat(b, cap, "\xc2\xb0");  // °
   return font(true, 17);  // 17 px (0.2.0-beta.14: the row starts after the speed, kRowX)
 }
-int climTempW(int t) {  // its width (0: not shown)
+// 1.0.18: a temperature by its ink: the left one's ink from x, the right one's ink ending at x (inclusive); returns the ink's side
+// towards the row's middle (left: one past its last lit column; right: its first), or x when not shown
+int climTemp(int t, int x, bool right) {  // at baseline 109
   if (t < 0)
-    return 0;
+    return x;
   char b[12];
   const WvFont *f = climTempText(t, b, sizeof b);
-  return textW(f, b);
-}
-void climTemp(int t, int x, int align) {  // at baseline 109
-  if (t < 0)
-    return;
-  char b[12];
-  const WvFont *f = climTempText(t, b, sizeof b);
-  text(f, x, 109, b, climTempColor(t), align);
+  int il, ir;
+  textInk(f, b, il, ir);
+  int pen = right ? x + 1 - ir : x - il;
+  text(f, pen, 109, b, climTempColor(t));
+  return right ? pen + il : pen + ir;
 }
 // a seat's heating: 1 yellow, 2 orange, 3 red, off grey
 u16 climSeatColor(int lv) {
@@ -844,15 +873,19 @@ void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers
   // beta.18 (the user, 12/16): left to right the driver's temperature, the steering wheel's heating, the driver's seat, the fan, the
   // passenger's seat, A/C over AUTO, the passenger's temperature, with equal gaps between them (the parts the car sends: MOST has the
   // temperatures, AUTO and the fan so far; the seats, the A/C and the wheel are -1 and leave no hole)
-  const int xl = kRowX + 2, xr = W - 4;
-  climTemp(v.climDT, xl, 0);
-  climTemp(v.climPT, xr, 2);
+  // 1.0.18 (the user 12/23: margins even, the wheel a little high): both temperatures' ink 3 px from the row's edges (kRowX on the
+  // left, the picture's edge on the right), every part centred on y ~102.5 (wheel 94, fan's bars ending at 111), equal gaps between
+  // the inks, the remainder spread to the pixel
+  const int l = climTemp(v.climDT, kRowX + 3, false), r = climTemp(v.climPT, W - 4, true);  // 3 blank columns each side
   const WvFont *f10 = font(false, 10);
+  int acL, acR, auL, auR;  // 1.0.18: the column by its ink (A/C and AUTO centred on it), so its gaps match the others'
+  textInk(f10, "A/C", acL, acR);
+  textInk(f10, "AUTO", auL, auR);
   int wTxt = 0;
   if (v.climAc >= 0)
-    wTxt = textW(f10, "A/C");
-  if (v.climAuto >= 0 && textW(f10, "AUTO") > wTxt)
-    wTxt = textW(f10, "AUTO");
+    wTxt = acR - acL;
+  if (v.climAuto >= 0 && auR - auL > wTxt)
+    wTxt = auR - auL;
   // the parts in their order: 0 wheel, 1 driver's seat, 2 fan, 3 passenger's seat, 4 A/C and AUTO
   const int wd[5] = { v.climWheel >= 0 ? maskW(kWv_WHEEL) : 0, v.climSeatL >= 0 ? maskW(kWv_SEAT) : 0, v.climFan >= 0 ? 33 : 0,
                       v.climSeatR >= 0 ? maskW(kWv_SEAT) : 0, wTxt };
@@ -862,35 +895,36 @@ void climateRow(const View &v) {  // 0.2.0-beta.14: from kRowX (the speed covers
       n++, sum += wd[i];
   if (!n)
     return;
-  int l = xl + climTempW(v.climDT), r = xr - climTempW(v.climPT);
   u32 d = r - l - sum > 0 ? (u32)(r - l - sum) : 0u;  // unsigned, constant divisors: no __aeabi_idiv / uidiv on the unit
   static const u32 inv[6] = { 0, 32768, 21846, 16384, 13108, 10923 };  // 65536 / (n + 1): the compiler would merge constant divisors
-  int gap = (int)((d * inv[n]) >> 16);
-  if (gap < 2)
-    gap = 2;
-  int x = l + gap;
+  const u32 step = d * inv[n];  // one gap in 1/65536 px; each part placed at its own share so the remainder is spread, not left at the end
+  int k = 0, before = 0;
   for (int i = 0; i < 5; i++) {
     if (!wd[i])
       continue;
+    int gx = (int)((step * (u32)++k) >> 16);
+    if (gx < 2 * k)
+      gx = 2 * k;
+    int x = l + gx + before;
+    before += wd[i];
     if (i == 0)  // the steering wheel's heating: on red, off grey
-      mask(kWv_WHEEL, x, 92, v.climWheel > 0 ? cRed() : cClimOff());
+      mask(kWv_WHEEL, x, 94, v.climWheel > 0 ? cRed() : cClimOff());
     else if (i == 1 || i == 3) {  // a seat: its colour by the level, three dots under it
       int lv = i == 1 ? v.climSeatL : v.climSeatR;
       mask(kWv_SEAT, x, 91, climSeatColor(lv));
       climDots(x + 7, 112, lv, 3);
     } else if (i == 2)  // the fan: 7 bars rising to the right, the first `fan` filled white
-      for (int k = 0; k < 7; k++) {
-        int bx = x + k * 5, h = 4 + k * 2;
-        rect(bx, 113 - h, bx + 2, 113, k < v.climFan ? cWhite() : cClimOff());
+      for (int b = 0; b < 7; b++) {
+        int bx = x + b * 5, h = 4 + b * 2;
+        rect(bx, 111 - h, bx + 2, 111, b < v.climFan ? cWhite() : cClimOff());
       }
     else {  // A/C over AUTO, centred in their column; one of them alone at the row's middle
-      int cx = x + (int)((u32)wd[4] >> 1);
-      if (v.climAc >= 0)
-        text(f10, cx, v.climAuto >= 0 ? 101 : 107, "A/C", v.climAc ? cGreen() : cClimOff(), 1);  // on green, off grey
+      int cx2 = 2 * x + wd[4];  // twice the column's middle
+      if (v.climAc >= 0)  // on green, off grey
+        text(f10, (cx2 - acL - acR) >> 1, v.climAuto >= 0 ? 101 : 107, "A/C", v.climAc ? cGreen() : cClimOff());
       if (v.climAuto >= 0)
-        text(f10, cx, v.climAc >= 0 ? 113 : 107, "AUTO", v.climAuto ? cGreen() : cClimOff(), 1);
+        text(f10, (cx2 - auL - auR) >> 1, v.climAc >= 0 ? 113 : 107, "AUTO", v.climAuto ? cGreen() : cClimOff());
     }
-    x += wd[i] + gap;
   }
 }
 

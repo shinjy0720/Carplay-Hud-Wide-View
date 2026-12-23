@@ -1015,26 +1015,43 @@ void wvSmSet(u32 sm, int gate, int prog) {
 // beta.63 (car 12/18 20:15: BDC d074 00 00 ff ff 01 off, 01 01 ff ff 01 on, at once both ways): the steering wheel heating, asked
 // every 2 s through the same tunnel, into the climate row's wheel (g_wvCl[7]: 1 on, 0 off); the first answer is kept, not shown.
 // beta.67: a car without it (12/18 22:20: 7f 22 22) is not asked again after three refusals in a row
-u32 g_wvWheelN, g_wvWheelLogN, g_wvWheelNo;
+// 1.0.18 (the user 12/23: an F60 JCW showed the wheel grey all the time, an F60 Cooper S was fine): three refusals no longer end
+// it for the drive (22 is "conditions not correct", a BDC busy just after the start can say it): asked again every 30 s, and any
+// value other than 00 / ff counts as on (the F56's on is 01; another wheel or BDC software may give another level)
+#ifndef WV_WHEEL_BACKOFF_MS
+#define WV_WHEEL_BACKOFF_MS 30000u
+#endif
+u32 g_wvWheelN, g_wvWheelLogN, g_wvWheelNo, g_wvWheelNext;
 void wvWheelAsk(u32 node) {
-  if (g_wvWheelNo >= 3)
+  u32 now = nowMs();
+  if (g_wvWheelNext && (int)(g_wvWheelNext - now) > 0)
     return;
+  g_wvWheelNext = 0;
   u8 d[8], nrc = 0;
   int r = wvTunAsk22(0x40, 0xD074, d, sizeof d, &nrc, node, true);
   if (r == WV_UDS_REFUSED) {
-    if (++g_wvWheelNo == 3 && g_log) {
-      char m[120];
-      snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating: BDC d074 refused (%02x) three times: not asked again", nrc);
-      g_log(m);
+    if (++g_wvWheelNo >= 3) {
+      g_wvWheelNext = (now + WV_WHEEL_BACKOFF_MS) | 1u;
+      if (g_wvWheelNo == 3 && g_log) {
+        char m[140];
+        snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating: BDC d074 refused (%02x) three times: asked again every %u s",
+                 nrc, WV_WHEEL_BACKOFF_MS / 1000u);
+        g_log(m);
+      }
     }
     return;
   }
   if (r < 1)
     return;
+  if (g_wvWheelNo >= 3 && g_log) {
+    char m[120];
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating: BDC d074 answers again after %u refusals", g_wvWheelNo);
+    g_log(m);
+  }
   g_wvWheelNo = 0;
-  int v = d[0] == 1 ? 1 : d[0] == 0 ? 0 : -1;
+  int v = d[0] == 0 ? 0 : d[0] == 0xff ? -1 : 1;
   bool first = g_wvWheelN++ == 0;
-  if (v != g_wvCl[7] && g_log && g_wvWheelLogN++ < 40) {
+  if ((first || v != g_wvCl[7]) && g_log && g_wvWheelLogN++ < 40) {
     char m[120];
     snprintf(m, sizeof m, "CarPlayMenu: HUD: wide view: steering wheel heating (BDC d074 %02x %02x): %s", d[0], r > 1 ? d[1] : 0,
              v == 1 ? "on" : v == 0 ? "off" : "not known");
