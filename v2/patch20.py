@@ -205,6 +205,65 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
      "    unlock();\n"
      "  }\n"
      "  if (accepted && !injected) {\n    lock();\n"),
+] + [
+    # 1.0.19 (the user 12/23: a rival's HUD shows speed cameras "from TMAP / KakaoNavi / Naver Map"; do these apps send camera
+    # warnings inside the route guidance messages?): switch route_capture (or debug_log) writes every route guidance message whole
+    # into rghook.log, "RGCAP <ms> <id>" and each field (texts whole, other fields as hex up to 96 bytes), among Wide View's
+    # "camera up ... / camera gone" lines, so a drive past a camera shows what the app sent there. Read once; capped at 4 MB a run.
+    ("static void on_rg_locked(u32 mid, const u8 *p, u32 n);\n",
+     "static void on_rg_locked(u32 mid, const u8 *p, u32 n);\nstatic void wv_capture(u32 mid, const u8 *p, u32 n); /* Wide View 1.0.19 */\n"),
+    ("static int addk(int k, int r, int cap) {\n  k += r < 0 ? 0 : r;\n  return k >= cap ? cap - 1 : k;\n}\n",
+     r'''static int addk(int k, int r, int cap) {
+  k += r < 0 ? 0 : r;
+  return k >= cap ? cap - 1 : k;
+}
+static int wv_capture_on(void) { /* Wide View 1.0.19 */
+  static volatile int on = -1;
+  if (on < 0)
+    on = cfg_switch("route_capture") || rg_debug_log();
+  return on;
+}
+static u32 wv_cap_bytes;
+static void wv_capture(u32 mid, const u8 *p, u32 n) { /* caller holds st_lock: one line at a time */
+  static char b[2400];
+  if (!wv_capture_on() || wv_cap_bytes > 4u * 1024u * 1024u)
+    return;
+  int k = snprintf(b, sizeof b, "RGCAP %u %04x", (unsigned)rg_now_ms(), mid);
+  for (u32 i = 0; i + 4 <= n && k < (int)sizeof b - 220;) {
+    u32 ln = be16(p + i), id = be16(p + i + 2);
+    if (ln < 4 || i + ln > n)
+      break;
+    const u8 *d = p + i + 4;
+    u32 dn = ln - 4;
+    int str = dn > 1 && d[dn - 1] == 0;
+    for (u32 q = 0; str && q + 1 < dn; q++)
+      if (d[q] < 0x20)
+        str = 0;
+    if (str) {
+      k = addk(k, snprintf(b + k, sizeof b - k, " %u=\"", id), sizeof b);
+      for (u32 q = 0; q + 1 < dn && k < (int)sizeof b - 8; q++)
+        b[k++] = d[q] == '"' ? '\'' : (char)d[q];
+      b[k++] = '"';
+    } else {
+      k = addk(k, snprintf(b + k, sizeof b - k, " %u=", id), sizeof b);
+      for (u32 q = 0; q < dn && q < 96 && k < (int)sizeof b - 8; q++)
+        k = addk(k, snprintf(b + k, sizeof b - k, "%02x", d[q]), sizeof b);
+      if (dn > 96)
+        k = addk(k, snprintf(b + k, sizeof b - k, "..(%u)", dn), sizeof b);
+    }
+    i += ln;
+  }
+  b[k < (int)sizeof b - 2 ? k : (int)sizeof b - 2] = 0;
+  k = (int)strlen(b);
+  b[k++] = '\n', b[k] = 0;
+  wv_cap_bytes += (u32)k;
+  log_text(b);
+  if (wv_cap_bytes > 4u * 1024u * 1024u)
+    log_text("RGCAP stopped: 4 MB this run\n");
+}
+'''),
+    ("  st_lock();\n  on_rg_locked(mid, p, n);\n",
+     "  st_lock();\n  wv_capture(mid, p, n); /* Wide View 1.0.19 */\n  on_rg_locked(mid, p, n);\n"),
 ]
 
 CHS = [
