@@ -59,6 +59,29 @@ sub('/src/backend/most_hudterm/draw.c', [
     ('if (swap || ((c->pref_noclear || t->bs.flags || base) && t->bmp_shown[area])) {',
      'if (swap || ((c->pref_noclear == 1 || (!c->pref_noclear && (c->prof->quirks & CHS_QUIRK_BMP_NOCLEAR)) || t->bs.flags || base) &&\n'
      '               t->bmp_shown[area])) {')])
-open(t + '/VERSION', 'w').write('0.5.20\n')
+# 1.0.20 (12/24, the user: a MINI 6WB in the RPM gauge mode, the HUD now and then dark a moment while driving): with a new picture as fast
+# as the unit takes them, a batch the unit did not answer in 3 s had its picture dropped with the queue and nothing sent it again, so
+# the HUD stayed without it until a later picture got through. Now the dropped picture goes again at once from its compressed copy
+# (as after a type change), and the app hears the area is free again.
+sub('/src/backend/most_hudterm/term.c', [
+    ("""    if (t->bs.active) { /* the rest of the queue is gone: a picture with holes is not finished */
+      t->bs.active = 0;
+      most_log(c, 1, "most: 82/%02x: picture dropped", t->inst);
+    }
+    return;""",
+     """    if (t->bs.active) { /* the rest of the queue is gone: a picture with holes is not finished */
+      t->bs.active = 0;
+      /* Wide View (12/24): sent again at once from its compressed copy, not left off the HUD until a later picture */
+      if (t->bs.len && t->bs.area < CHS_AREAS && t->bmp_shown[t->bs.area] && t->c05_high != C05H_FAILED && t->bs.again < 2) {
+        t->bs.again++;
+        t->bmp_redo = (uint8_t)(t->bs.area + 1);
+        most_log(c, 1, "most: 82/%02x: picture dropped: sent again", t->inst);
+      } else {
+        most_log(c, 1, "most: 82/%02x: picture dropped", t->inst);
+      }
+      most_changed(c, CHS_CHG_PROBE);
+    }
+    return;""")])
+open(t + '/VERSION', 'w').write('0.5.21\n')
 print('[chs_swap] the MINI F5x HUD swaps by default (bmp_swap 0 = off), the MINI digital cluster takes pictures without a clear '
-      '(bmp_noclear 0 = off), VERSION 0.5.20')
+      '(bmp_noclear 0 = off), a dropped picture goes again, VERSION 0.5.21')
