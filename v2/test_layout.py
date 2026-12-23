@@ -53,7 +53,7 @@ int main() {
   }
   // 1.0.18: the climate row's lit columns and each column's top / bottom (margins and gaps checked in Python)
   route("Main Street");
-  v.clim = true; v.climDT = 225; v.climPT = 240; v.climAc = 1; v.climAuto = 1; v.climFan = 4; v.climSeatL = 3; v.climSeatR = 1; v.climWheel = 1;
+  v.clim = true; v.climDT = 220; v.climPT = 240; v.climAc = 1; v.climAuto = 1; v.climFan = 4; v.climSeatL = 3; v.climSeatR = 1; v.climWheel = 1;
   wv::draw(v);
   printf("climcols");
   for (int x = 0; x < wv::W; x++) {
