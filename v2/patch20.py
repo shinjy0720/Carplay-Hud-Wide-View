@@ -547,6 +547,11 @@ exit 0
 
 
 BUILD = [
+    # 1.0.28 test: the screen camera reader (v2/scamplayer.cpp + screencam.h) linked into libcppip.so (installed already; its own
+    # constructor does nothing without CPM_PIP_PORT), on the same OpenH264 objects
+    ('"${LD[@]}" -soname libcppip.so -o $OUT/libcppip.so out/pipplayer.o "${PIP_CHS_O[@]}" "${H264O[@]}" "${LIBS[@]}"\n',
+     '$CC "${HCF[@]}" -c src/scamplayer.cpp -o out/scamplayer.o  # Wide View 1.0.28: the screen camera reader\n'
+     '"${LD[@]}" -soname libcppip.so -o $OUT/libcppip.so out/pipplayer.o out/scamplayer.o "${PIP_CHS_O[@]}" "${H264O[@]}" "${LIBS[@]}"\n'),
     ('  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n',
      '  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n'
      '  # Wide View (Carplay-Hud-Wide-View v2/): the HUD as one 248 x 116 picture, through chs_bitmap\n'
@@ -607,7 +612,7 @@ def main():
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:
             f.write(t)
-    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h', 'mainscreen.h'):
+    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h', 'mainscreen.h', 'screencam.h', 'screencam_digits.h', 'scamplayer.cpp'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h', 'wvcars.h', 'wvsnow.h', 'wvuk.h', 'wvseason.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))

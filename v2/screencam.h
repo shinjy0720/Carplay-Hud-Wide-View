@@ -1,0 +1,310 @@
+/* screencam.h - Wide View 1.0.28: the speed camera warning a navigation app draws on the CarPlay screen, read from one decoded
+ * picture (I420, full-range BT.601 as the iPhone sends it). tools/adas/screen_camera.py is the same method in Python.
+ *
+ * TMAP draws a white disc in a thick red ring (the limit in black digits) with a solid red box below it (the distance, white
+ * digits + "m"); in the full screen the box touches the ring. Found anywhere in the picture (the CarPlay dashboard tile too):
+ *   1. red mask on the chroma planes (half size): Cr >= 190, Cb <= 135, luma 45..185
+ *   2. connected parts of it; a ring = a part whose top w x w is a square with 12..55 % red and a white middle; its box = the rows
+ *      below that are at least half red (the same part), or a solid red part just below (a part of its own)
+ *   3. digits: dark luma (<= 90) in the ring's middle band, light luma (>= 185) in the box; glyphs split at empty columns, the
+ *      short "m" left out by height; each glyph scaled to 12 x 18 and compared with the ten templates (sum of squared differences)
+ * Pure: no I/O, no allocation (the caller's work buffer), no division by a variable (the unit's libc has no EABI helpers): the
+ * one scaling step uses a 16.16 reciprocal table built with shifts and subtraction.
+ */
+#ifndef WV_SCREENCAM_H
+#define WV_SCREENCAM_H
+
+typedef unsigned char sc_u8;
+typedef unsigned short sc_u16;
+typedef unsigned int sc_u32;
+
+#define SC_GW 12
+#define SC_GH 18
+#define SC_MAXW 1280 /* the largest picture: 1280 x 720 */
+#define SC_MAXH 720
+#define SC_MAXCOMP 512
+#define SC_MAXWARN 4
+
+struct sc_warn {
+  int limit;     /* km/h */
+  int dist;      /* metres, -1 = not read */
+  int x, y, w;   /* the ring (picture pixels) */
+  int err;       /* the worst glyph's distance to its template (0..255*255) */
+};
+
+/* work memory: the caller gives one of these (about 1.5 MB) */
+struct sc_work {
+  sc_u16 lab[(SC_MAXW / 2) * (SC_MAXH / 2)];
+  sc_u8 red[(SC_MAXW / 2) * (SC_MAXH / 2)];
+  sc_u16 stack[(SC_MAXW / 2) * (SC_MAXH / 2)];
+  struct { int x0, y0, x1, y1, n; } comp[SC_MAXCOMP];
+  sc_u8 bin[256 * 128];
+};
+
+/* the templates: mean glyphs 0..9, 12 x 18, 0..255 (v2/screencam_digits.h, made by tools/adas/screen_camera.py --c) */
+#include "screencam_digits.h"
+
+/* a / b for small positive numbers without the EABI divide helper */
+static unsigned sc_udiv(unsigned a, unsigned b) {
+  unsigned q = 0, bit = 1;
+  if (!b)
+    return 0;
+  while (b <= a && !(b & 0x80000000u)) {
+    b <<= 1;
+    bit <<= 1;
+  }
+  while (bit) {
+    if (a >= b) {
+      a -= b;
+      q |= bit;
+    }
+    b >>= 1;
+    bit >>= 1;
+  }
+  return q;
+}
+
+/* glyph boxes in a binary image (w x h, row stride w): split at empty columns, kept when at least minh rows tall */
+static int sc_glyphs(const sc_u8 *bin, int w, int h, int minh, int box[][4], int maxn) {
+  int n = 0, x = 0;
+  while (x < w && n < maxn) {
+    int any = 0;
+    for (int y = 0; y < h; y++)
+      if (bin[y * w + x]) {
+        any = 1;
+        break;
+      }
+    if (!any) {
+      x++;
+      continue;
+    }
+    int x0 = x, y0 = h, y1 = -1;
+    for (; x < w; x++) {
+      int col = 0;
+      for (int y = 0; y < h; y++)
+        if (bin[y * w + x]) {
+          col = 1;
+          if (y < y0)
+            y0 = y;
+          if (y > y1)
+            y1 = y;
+        }
+      if (!col)
+        break;
+    }
+    if (y1 >= 0 && y1 - y0 + 1 >= minh) {
+      box[n][0] = x0;
+      box[n][1] = x;
+      box[n][2] = y0;
+      box[n][3] = y1 + 1;
+      n++;
+    }
+  }
+  return n;
+}
+
+/* one glyph scaled to 12 x 18 (each cell the share of set pixels in its source rectangle, 0..255) */
+static void sc_norm(const sc_u8 *bin, int w, const int *b, sc_u8 *g) {
+  int gw = b[1] - b[0], gh = b[3] - b[2];
+  for (int cy = 0; cy < SC_GH; cy++) {
+    int sy0 = b[2] + (int)sc_udiv((unsigned)(cy * gh), SC_GH), sy1 = b[2] + (int)sc_udiv((unsigned)((cy + 1) * gh + SC_GH - 1), SC_GH);
+    for (int cx = 0; cx < SC_GW; cx++) {
+      int sx0 = b[0] + (int)sc_udiv((unsigned)(cx * gw), SC_GW), sx1 = b[0] + (int)sc_udiv((unsigned)((cx + 1) * gw + SC_GW - 1), SC_GW);
+      unsigned on = 0, all = 0;
+      for (int y = sy0; y < sy1; y++)
+        for (int x = sx0; x < sx1; x++) {
+          on += bin[y * w + x];
+          all++;
+        }
+      g[cy * SC_GW + cx] = (sc_u8)(all ? sc_udiv(on * 255u, all) : 0);
+    }
+  }
+}
+
+/* the closest template: its digit, *err the sum of squared differences divided by 216 (a mean, 0..65025) */
+static int sc_digit(const sc_u8 *g, int *err) {
+  int best = -1;
+  unsigned be = 0xffffffffu;
+  for (int d = 0; d < 10; d++) {
+    unsigned e = 0;
+    for (int i = 0; i < SC_GW * SC_GH; i++) {
+      int v = (int)g[i] - (int)sc_digits[d][i];
+      e += (unsigned)(v * v);
+    }
+    if (e < be) {
+      be = e;
+      best = d;
+    }
+  }
+  *err = (int)sc_udiv(be, SC_GW * SC_GH);
+  return best;
+}
+
+/* read the digits of a binary line; the number, or -1. *err the worst glyph's */
+static int sc_number(const sc_u8 *bin, int w, int h, int minh, int *err, int maxd) {
+  int box[8][4], n = sc_glyphs(bin, w, h, minh, box, 8), v = 0;
+  sc_u8 g[SC_GW * SC_GH];
+  *err = 0;
+  if (n < 1 || n > maxd)
+    return -1;
+  for (int i = 0; i < n; i++) {
+    int e, d;
+    sc_norm(bin, w, box[i], g);
+    d = sc_digit(g, &e);
+    if (e > *err)
+      *err = e;
+    v = v * 10 + d;
+  }
+  return v;
+}
+
+static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
+  for (int k = 20; k <= 120; k += 10)
+    if (v == k)
+      return 1;
+  return 0;
+}
+
+/* the warnings in one picture (y: luma w x h, stride ys; u, v: chroma w/2 x h/2, stride uvs); how many, at most SC_MAXWARN */
+static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k,
+                   struct sc_warn *out, int maxerr) {
+  int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0;
+  if (w > SC_MAXW || h > SC_MAXH || w < 64 || h < 64)
+    return 0;
+  for (int y = 0; y < ch; y++)
+    for (int x = 0; x < cw; x++) {
+      int cr = V[y * uvs + x], cb = U[y * uvs + x], l = Y[(2 * y) * ys + 2 * x];
+      k->red[y * cw + x] = (sc_u8)(cr >= 190 && cb <= 135 && l >= 45 && l <= 185);
+      k->lab[y * cw + x] = 0;
+    }
+  /* connected parts (8-neighbours), flood fill with an explicit stack */
+  for (int y = 0; y < ch && nc < SC_MAXCOMP - 1; y++)
+    for (int x = 0; x < cw && nc < SC_MAXCOMP - 1; x++) {
+      if (!k->red[y * cw + x] || k->lab[y * cw + x])
+        continue;
+      int id = nc + 1, sp = 0, n = 0, x0 = x, x1 = x, y0 = y, y1 = y;
+      k->lab[y * cw + x] = (sc_u16)id;
+      /* the stack holds (x, y) pairs: an index (up to 640 x 360) would not fit 16 bits */
+      k->stack[sp++] = (sc_u16)x;
+      k->stack[sp++] = (sc_u16)y;
+      while (sp) {
+        int py = k->stack[--sp], px = k->stack[--sp];
+        n++;
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (py < y0) y0 = py;
+        if (py > y1) y1 = py;
+        for (int dy = -1; dy <= 1; dy++)
+          for (int dx = -1; dx <= 1; dx++) {
+            int qx = px + dx, qy = py + dy;
+            if (qx < 0 || qy < 0 || qx >= cw || qy >= ch)
+              continue;
+            int qi = qy * cw + qx;
+            if (k->red[qi] && !k->lab[qi] && sp + 2 <= (int)(sizeof k->stack / sizeof k->stack[0])) {
+              k->lab[qi] = (sc_u16)id;
+              k->stack[sp++] = (sc_u16)qx;
+              k->stack[sp++] = (sc_u16)qy;
+            }
+          }
+      }
+      k->comp[nc].x0 = x0;
+      k->comp[nc].y0 = y0;
+      k->comp[nc].x1 = x1 + 1;
+      k->comp[nc].y1 = y1 + 1;
+      k->comp[nc].n = n;
+      nc++;
+    }
+  for (int i = 0; i < nc && nw < SC_MAXWARN; i++) {
+    int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = i + 1;
+    if (cw2 < 15 || cw2 > 150 || chh * 100 < cw2 * 85 || chh * 100 > cw2 * 150)
+      continue;
+    int merged = chh * 100 > cw2 * 112, rh = merged ? cw2 : chh, px = 0;
+    for (int yy = y; yy < y + rh; yy++)
+      for (int xx = x; xx < x + cw2; xx++)
+        px += k->lab[yy * cw + xx] == id;
+    if (px * 100 < cw2 * rh * 12 || px * 100 > cw2 * rh * 55)
+      continue;
+    /* white middle: the middle half of the ring, in luma (full size) */
+    int wht = 0, all = 0;
+    for (int yy = 2 * (y + rh / 4); yy < 2 * (y + 3 * rh / 4); yy++)
+      for (int xx = 2 * (x + cw2 / 4); xx < 2 * (x + 3 * cw2 / 4); xx++) {
+        int cx = xx >> 1, cy = yy >> 1;
+        int l = Y[yy * ys + xx], cb = U[cy * uvs + cx], cr = V[cy * uvs + cx];
+        wht += l >= 200 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+        all++;
+      }
+    if (wht * 100 < all * 45)
+      continue;
+    /* the box (chroma coordinates) */
+    int bx = -1, by = 0, bw = 0, bh = 0;
+    if (merged) {
+      int ys0 = -1, ye = -1;
+      for (int yy = y + (rh * 7) / 10; yy < y + chh; yy++) {
+        int r = 0;
+        for (int xx = x; xx < x + cw2; xx++)
+          r += k->red[yy * cw + xx];
+        if (r * 2 >= cw2) {
+          if (ys0 < 0)
+            ys0 = yy;
+          ye = yy + 1;
+        }
+      }
+      if (ys0 >= 0) {
+        int xa = x + cw2, xb = x - 1;
+        for (int yy = ys0; yy < ye; yy++)
+          for (int xx = x; xx < x + cw2; xx++)
+            if (k->red[yy * cw + xx]) {
+              if (xx < xa) xa = xx;
+              if (xx > xb) xb = xx;
+            }
+        bx = xa, by = ys0, bw = xb - xa + 1, bh = ye - ys0;
+      }
+    } else {
+      for (int j = 0; j < nc; j++) {
+        int jx = k->comp[j].x0, jy = k->comp[j].y0, jw = k->comp[j].x1 - jx, jh = k->comp[j].y1 - jy;
+        int dc = (jx * 2 + jw) - (x * 2 + cw2);
+        if (j == i || dc * 4 > cw2 * 2 || -dc * 4 > cw2 * 2)
+          continue;
+        if (jy * 4 >= y * 4 + rh * 3 && jy * 5 <= y * 5 + rh * 6 && jw * 10 >= cw2 * 6 && jw * 10 <= cw2 * 14 && jh * 20 >= rh * 3 &&
+            jh * 2 <= rh && k->comp[j].n * 20 >= jw * jh * 11) {
+          bx = jx, by = jy, bw = jw, bh = jh;
+        }
+      }
+    }
+    /* the limit: dark luma in the ring's middle band (full size) */
+    int lx0 = 2 * x + (2 * cw2 * 15) / 100, lx1 = 2 * x + (2 * cw2 * 85) / 100, ly0 = 2 * y + (2 * rh * 42) / 100,
+        ly1 = 2 * y + (2 * rh * 82) / 100, lw = lx1 - lx0, lh = ly1 - ly0, e1 = 0, e2 = 0;
+    if (lw <= 0 || lh <= 0 || lw * lh > (int)sizeof k->bin)
+      continue;
+    for (int yy = 0; yy < lh; yy++)
+      for (int xx = 0; xx < lw; xx++)
+        k->bin[yy * lw + xx] = Y[(ly0 + yy) * ys + lx0 + xx] <= 90;
+    int lim = sc_number(k->bin, lw, lh, (2 * rh * 18) / 100, &e1, 3);
+    if (!sc_limit_ok(lim) || e1 > maxerr)
+      continue;
+    int dist = -1;
+    if (bx >= 0) {
+      int fx = 2 * bx, fy = 2 * by, fw = 2 * bw, fh = 2 * bh;
+      if (fw * fh <= (int)sizeof k->bin && fx + fw <= w && fy + fh <= h) {
+        for (int yy = 0; yy < fh; yy++)
+          for (int xx = 0; xx < fw; xx++)
+            k->bin[yy * fw + xx] = Y[(fy + yy) * ys + fx + xx] >= 185;
+        dist = sc_number(k->bin, fw, fh, (fh * 4) / 10, &e2, 4);
+        if (e2 > maxerr)
+          dist = -1;
+      }
+    }
+    if (dist < 0) /* a ring without a readable box: a camera icon on the map, not the warning */
+      continue;
+    out[nw].limit = lim;
+    out[nw].dist = dist;
+    out[nw].x = 2 * x;
+    out[nw].y = 2 * y;
+    out[nw].w = 2 * cw2;
+    out[nw].err = e1 > e2 ? e1 : e2;
+    nw++;
+  }
+  return nw;
+}
+
+#endif

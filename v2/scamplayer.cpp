@@ -1,0 +1,223 @@
+// Wide View 1.0.28: the screen camera reader, linked into libcppip.so (the PiP player's library, already installed; its own
+// constructor does nothing without CPM_PIP_PORT) and run as a process of its own:
+//   CPM_SCAM_PORT=<port> LD_PRELOAD=/fs/sda1/.../libcppip.so /bin/cat
+// started by the screen capture in Connectivity (v2/mainscreen.h). It connects to 127.0.0.1:<port> and reads access units
+// (u32 big-endian length, then one Annex-B keyframe with its parameter sets; length 0 = the end), decodes each in software
+// (OpenH264, h264sw.h, the upstream build's objects), reads the speed camera warning the navigation app drew (screencam.h) and
+// answers one byte. The constructor does all of it and exits; cat never runs.
+//   /dev/shmem/carplay-screencam   one line, replaced whole: "scam1 <seq> <ms> <n> [<limit> <dist m> <x> <y> <w> <err>]..."
+//   /dev/shmem/cppinch.log         "scam: ..." lines: what it read (a change of the warning), decode / read times, every 30 s
+// Reads only; the HUD does not draw from it yet (1.0.28 test).
+extern "C" {
+char *getenv(const char *);
+int open(const char *, int, ...);
+int close(int);
+long read(int, void *, unsigned long);
+long write(int, const void *, unsigned long);
+long lseek(int, long, int);
+int rename(const char *, const char *);
+void *malloc(__SIZE_TYPE__);
+void free(void *);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
+int snprintf(char *, __SIZE_TYPE__, const char *, ...);
+void *dlopen(const char *, int);
+void *dlsym(void *, const char *);
+void _exit(int);
+struct scam_ts {
+  long sec, nsec;
+};
+int clock_gettime(int, struct scam_ts *);
+}
+#include "h264sw.h"
+#include "screencam.h"
+
+extern "C" {
+__attribute__((weak, visibility("hidden"))) void __aeabi_memcpy8(void *d, const void *s, __SIZE_TYPE__ n) { memcpy(d, s, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memcpy4(void *d, const void *s, __SIZE_TYPE__ n) { memcpy(d, s, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memcpy(void *d, const void *s, __SIZE_TYPE__ n) { memcpy(d, s, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memclr8(void *p, __SIZE_TYPE__ n) { memset(p, 0, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memclr4(void *p, __SIZE_TYPE__ n) { memset(p, 0, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memclr(void *p, __SIZE_TYPE__ n) { memset(p, 0, n); }
+__attribute__((weak, visibility("hidden"))) void __aeabi_memset(void *p, __SIZE_TYPE__ n, int c) { memset(p, c, n); }
+}
+
+namespace {
+const long kLogMax = 4 * 1024 * 1024;
+const unsigned kAuMax = 1024 * 1024;
+
+unsigned nowMs() {
+  scam_ts t;
+  if (clock_gettime(2 /* CLOCK_MONOTONIC on QNX */, &t))
+    return 0;
+  return (unsigned)t.sec * 1000u + (unsigned)(t.nsec >> 20);  // ns / 2^20: close enough to ms for timing lines, no division
+}
+void logLine(const char *s) {  // into Connectivity's log (cppinch.log, which the installer's "로그 받기" fetches), as one more writer
+  int fd = open("/dev/shmem/cppinch.log", 0x109 /* O_WRONLY | O_CREAT | O_APPEND */, 0666);
+  if (fd < 0)
+    return;
+  if (lseek(fd, 0, 2) > kLogMax) {  // never grows it past this: Connectivity's own lines start it over
+    close(fd);
+    return;
+  }
+  unsigned long n = 0;
+  while (s[n])
+    n++;
+  write(fd, s, n);
+  write(fd, "\n", 1);
+  close(fd);
+}
+void putResult(const char *s) {
+  int fd = open("/dev/shmem/carplay-screencam.tmp", 0x301, 0644);
+  if (fd < 0)
+    return;
+  unsigned long n = 0;
+  while (s[n])
+    n++;
+  write(fd, s, n);
+  close(fd);
+  rename("/dev/shmem/carplay-screencam.tmp", "/dev/shmem/carplay-screencam");
+}
+
+struct Net {
+  int (*socket)(int, int, int);
+  int (*connect)(int, const void *, int);
+  long (*recv)(int, void *, unsigned long, int);
+  long (*send)(int, const void *, unsigned long, int);
+  bool load() {
+    const char *const libs[3] = { "libsocket.so.3", "libsocket.so.2", "libsocket.so" };
+    void *h = 0;
+    for (int i = 0; i < 3 && !h; i++)
+      h = dlopen(libs[i], 2);
+    if (!h)
+      h = dlopen(0, 2);
+    if (!h)
+      return false;
+    socket = (int (*)(int, int, int))dlsym(h, "socket");
+    connect = (int (*)(int, const void *, int))dlsym(h, "connect");
+    recv = (long (*)(int, void *, unsigned long, int))dlsym(h, "recv");
+    send = (long (*)(int, const void *, unsigned long, int))dlsym(h, "send");
+    return socket && connect && recv && send;
+  }
+};
+struct Sin {  // QNX's sockaddr_in (BSD: length byte first)
+  unsigned char len, family;
+  unsigned short port;
+  unsigned addr;
+  unsigned char zero[8];
+};
+
+bool readAll(Net &n, int fd, unsigned char *b, unsigned len) {
+  for (unsigned at = 0; at < len;) {
+    long k = n.recv(fd, b + at, len - at, 0);
+    if (k <= 0)
+      return false;
+    at += (unsigned)k;
+  }
+  return true;
+}
+
+void run(int port) {
+  char b[256];
+  Net net;
+  if (!net.load()) {
+    logLine("scam: no socket functions");
+    return;
+  }
+  int fd = net.socket(2, 1, 0);
+  Sin a;
+  memset(&a, 0, sizeof a);
+  a.len = sizeof a;
+  a.family = 2;
+  a.port = (unsigned short)((port & 255) << 8 | (port >> 8 & 255));
+  a.addr = 0x0100007f;
+  if (fd < 0 || net.connect(fd, &a, sizeof a) < 0) {
+    logLine("scam: could not connect to the capture");
+    return;
+  }
+  {  // below the HMI (10) and Connectivity: the reader is never in their way (setprio looked up, as the PiP player does)
+    void *lc = dlopen("libc.so.3", 2);
+    int (*sp)(int, int) = lc ? (int (*)(int, int))dlsym(lc, "setprio") : 0;
+    if (sp)
+      sp(0, 9);
+  }
+  unsigned char *au = (unsigned char *)malloc(kAuMax);
+  sc_work *work = (sc_work *)malloc(sizeof(sc_work));
+  void *dec = h264swOpen();
+  if (!au || !work || !dec) {
+    logLine("scam: no memory or no decoder");
+    return;
+  }
+  logLine("scam: reader started");
+  unsigned seq = 0, pics = 0, errs = 0, decSum = 0, findSum = 0, decMax = 0, findMax = 0, lastLog = nowMs();
+  int lastLimit = -1, lastDist = -1;
+  putResult("scam1 0 0 0\n");
+  for (;;) {
+    unsigned char h[4];
+    if (!readAll(net, fd, h, 4))
+      break;
+    unsigned n = (unsigned)h[0] << 24 | (unsigned)h[1] << 16 | (unsigned)h[2] << 8 | h[3];
+    if (!n || n > kAuMax || !readAll(net, fd, au, n))
+      break;
+    unsigned t0 = nowMs();
+    H264Pic p;
+    int r = h264swDecode(dec, au, n, &p);
+    unsigned t1 = nowMs();
+    sc_warn w[SC_MAXWARN];
+    int nw = 0;
+    if (r == 1) {
+      pics++;
+      nw = sc_find(p.y, p.u, p.v, p.w, p.h, p.ys, p.uvs, work, w, 9000);
+    } else if (r < 0)
+      errs++;
+    unsigned t2 = nowMs();
+    unsigned dd = t1 - t0, fd2 = t2 - t1;
+    decSum += dd, findSum += fd2;
+    if (dd > decMax) decMax = dd;
+    if (fd2 > findMax) findMax = fd2;
+    seq++;
+    int k = snprintf(b, sizeof b, "scam1 %u %u %d", seq, t2, nw);
+    for (int i = 0; i < nw && k < (int)sizeof b - 48; i++)
+      k += snprintf(b + k, sizeof b - k, " %d %d %d %d %d %d", w[i].limit, w[i].dist, w[i].x, w[i].y, w[i].w, w[i].err);
+    snprintf(b + k, sizeof b - k, "\n");
+    putResult(b);
+    int lim = nw ? w[0].limit : -1, dist = nw ? w[0].dist : -1;
+    if (lim != lastLimit || (nw && dist != lastDist)) {
+      char l[200];
+      if (nw)
+        snprintf(l, sizeof l, "scam: warning %d km/h %d m at %d,%d w %d (err %d, picture %dx%d, decode %u ms, read %u ms)", lim, dist,
+                 w[0].x, w[0].y, w[0].w, w[0].err, r == 1 ? p.w : 0, r == 1 ? p.h : 0, dd, fd2);
+      else
+        snprintf(l, sizeof l, "scam: no warning (decode %u ms, read %u ms)", dd, fd2);
+      logLine(l);
+      lastLimit = lim, lastDist = dist;
+    }
+    unsigned char ack = 1;
+    if (net.send(fd, &ack, 1, 0) != 1)
+      break;
+    if (t2 - lastLog >= 30000) {
+      char l[200];
+      snprintf(l, sizeof l, "scam: %u keyframes, %u pictures, %u errors; decode sum %u ms max %u, read sum %u ms max %u", seq, pics,
+               errs, decSum, decMax, findSum, findMax);
+      logLine(l);
+      lastLog = t2;
+    }
+  }
+  snprintf(b, sizeof b, "scam: feed ended after %u keyframes (%u pictures, %u errors)", seq, pics, errs);
+  logLine(b);
+  putResult("scam1 0 0 0\n");
+  h264swClose(dec);
+}
+
+__attribute__((constructor)) void scamMain() {
+  const char *p = getenv("CPM_SCAM_PORT");
+  if (!p)
+    return;
+  int port = 0;
+  for (; *p >= '0' && *p <= '9'; p++)
+    port = port * 10 + (*p - '0');
+  if (port > 0 && port < 65536)
+    run(port);
+  _exit(0);
+}
+}  // namespace
