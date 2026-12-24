@@ -21,6 +21,7 @@ CLUSTERHUD_SVC=$W/clusterhud-svc python3 v2/test_chs_noclear.py   # 1.0.17: the 
 UPSTREAM=$UP python3 v2/test_guard.py
 UPSTREAM=$UP python3 v2/test_reask.py   # 1.0.15: no route message 10 s after the request: asked once more
 UPSTREAM=$UP python3 v2/test_route_capture.py   # 1.0.19: route_capture: every route guidance message whole in rghook.log
+UPSTREAM=$UP python3 v2/test_mainscreen.py   # 1.0.22 test: the CarPlay screen's keyframes (switch screen_probe) from a made-up stream 110
 python3 v2/test_hmi_rx.py    # 0.2.0-beta.17: the climate and the driving mode from the captured MOST bytes
 python3 v2/test_capture.py   # 0.2.0-beta.22: busy MOST messages thinned in the capture
 python3 v2/test_rpm.py       # 0.2.0-beta.17: the revs from the DME over the diagnostic gateway (a fake one), Sport only

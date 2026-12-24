@@ -31,6 +31,8 @@ ROWS = [  # (file, label in English, label in Korean, place); ticked = the file 
     ('kombi_sli_off', 'Cluster speed limit', '계기판 제한속도 표시', 'g'),
     # 1.0.5 (the user 12/19: 현재 연비 gone from the cluster and its menu after the old service's Set 0400): the other hidden bits
     ('kombi_more_off', 'Cluster hidden items (current consumption ...)', '계기판 숨은 항목 (현재 연비 등)', 'g'),
+    # 1.0.22 test: the navigation app's CarPlay screen read in Connectivity (v2/mainscreen.h); two reboots (alt_screen, then Connectivity)
+    ('+screen_probe', 'App screen capture test (reboot twice)', '앱 화면 캡처 시험 (재부팅 2번)', 'g'),
     # with a route, above the divider
     ('hud_lanes_off', 'Lane guidance', '차로 안내', 'rt'),
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라', 'rt'),
