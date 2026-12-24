@@ -23,6 +23,7 @@ typedef unsigned int sc_u32;
 #define SC_MAXW 1280 /* the largest picture: 1280 x 720 */
 #define SC_MAXH 720
 #define SC_MAXCOMP 512
+#define SC_MINPART 12 /* red parts smaller than this (chroma pixels: traffic specks, text) take no slot */
 #define SC_MAXWARN 4
 
 struct sc_warn {
@@ -37,7 +38,7 @@ struct sc_work {
   sc_u16 lab[(SC_MAXW / 2) * (SC_MAXH / 2)];
   sc_u8 red[(SC_MAXW / 2) * (SC_MAXH / 2)];
   sc_u16 stack[(SC_MAXW / 2) * (SC_MAXH / 2)];
-  struct { int x0, y0, x1, y1, n; } comp[SC_MAXCOMP];
+  struct { int x0, y0, x1, y1, n, id; } comp[SC_MAXCOMP];  /* the parts big enough to be a ring or a box */
   sc_u8 bin[256 * 128];
 };
 
@@ -168,7 +169,7 @@ static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
 /* the warnings in one picture (y: luma w x h, stride ys; u, v: chroma w/2 x h/2, stride uvs); how many, at most SC_MAXWARN */
 static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k,
                    struct sc_warn *out, int maxerr) {
-  int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0;
+  int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0, ids = 0;
   if (w > SC_MAXW || h > SC_MAXH || w < 64 || h < 64)
     return 0;
   for (int y = 0; y < ch; y++)
@@ -178,11 +179,13 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       k->lab[y * cw + x] = 0;
     }
   /* connected parts (8-neighbours), flood fill with an explicit stack */
-  for (int y = 0; y < ch && nc < SC_MAXCOMP - 1; y++)
-    for (int x = 0; x < cw && nc < SC_MAXCOMP - 1; x++) {
+  /* 1.0.30: every part gets its own label (up to 65535), only the big ones a slot: many small red parts (a congested road on the
+     map) used to fill the 512 slots before the warning was reached */
+  for (int y = 0; y < ch && nc < SC_MAXCOMP && ids < 65535; y++)
+    for (int x = 0; x < cw && nc < SC_MAXCOMP && ids < 65535; x++) {
       if (!k->red[y * cw + x] || k->lab[y * cw + x])
         continue;
-      int id = nc + 1, sp = 0, n = 0, x0 = x, x1 = x, y0 = y, y1 = y;
+      int id = ++ids, sp = 0, n = 0, x0 = x, x1 = x, y0 = y, y1 = y;
       k->lab[y * cw + x] = (sc_u16)id;
       /* the stack holds (x, y) pairs: an index (up to 640 x 360) would not fit 16 bits */
       k->stack[sp++] = (sc_u16)x;
@@ -207,15 +210,18 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
             }
           }
       }
+      if (n < SC_MINPART)
+        continue;
       k->comp[nc].x0 = x0;
       k->comp[nc].y0 = y0;
       k->comp[nc].x1 = x1 + 1;
       k->comp[nc].y1 = y1 + 1;
       k->comp[nc].n = n;
+      k->comp[nc].id = id;
       nc++;
     }
   for (int i = 0; i < nc && nw < SC_MAXWARN; i++) {
-    int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = i + 1;
+    int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = k->comp[i].id;
     if (cw2 < 15 || cw2 > 150 || chh * 100 < cw2 * 85 || chh * 100 > cw2 * 150)
       continue;
     int merged = chh * 100 > cw2 * 112, rh = merged ? cw2 : chh, px = 0;

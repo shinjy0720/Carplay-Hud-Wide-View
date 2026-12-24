@@ -50,7 +50,7 @@ unsigned nowMs() {
   scam_ts t;
   if (clock_gettime(2 /* CLOCK_MONOTONIC on QNX */, &t))
     return 0;
-  return (unsigned)t.sec * 1000u + (unsigned)(t.nsec >> 20);  // ns / 2^20: close enough to ms for timing lines, no division
+  return (unsigned)t.sec * 1000u + (unsigned)t.nsec / 1000000u;  // a constant divisor: a multiply, no EABI helper
 }
 void logLine(const char *s) {  // into Connectivity's log (cppinch.log, which the installer's "로그 받기" fetches), as one more writer
   int fd = open("/dev/shmem/cppinch.log", 0x109 /* O_WRONLY | O_CREAT | O_APPEND */, 0666);

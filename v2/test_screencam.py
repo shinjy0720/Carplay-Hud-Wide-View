@@ -133,6 +133,16 @@ class ScreenCam(unittest.TestCase):
                     p.put(x, y, 236 if q < 14 else 98, 128 if q < 14 else 100, 128 if q < 14 else 222)
         self.assertEqual(self.run_pic(p), [])
 
+    def test_many_red_specks_before_it(self):  # 1.0.30: a congested road's red specks (above and left of it) take no slots
+        p = Pic(1180, 480, 1248)
+        for i in range(700):
+            x, y = 4 + (i % 70) * 12, 4 + (i // 70) * 8
+            for dy in range(2):
+                for dx in range(2):
+                    p.put(x + dx, y + dy, 98, 100, 222)
+        warning(p, self.tbl, 1069, 104, 94, 50, 300)
+        self.assertEqual([(g[0], g[1]) for g in self.run_pic(p)], [(50, 300)])
+
     def test_not_a_limit(self):  # 35 is no Korean limit: dropped
         p = Pic(1180, 480, 1180)
         warning(p, self.tbl, 700, 100, 94, 35, 100)

@@ -543,6 +543,7 @@ void climateRow(const View &v);
 void tachoRow(const View &v);
 void drawFree(const View &v);
 void bigSign(int x, int y, bool large, u32 limit, bool over);
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
   if (!v.rbExit || v.kind < kRound || v.kind > kRound + 7)
@@ -566,7 +567,8 @@ Box topNameBox(const View &v) {
   Box b;
   if (camLayout(v)) {
     int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
-    b.x = end + 6, b.y = 81, b.w = (lanes || v.sec ? 246 : 154) - b.x;  // 1.0.29: a section takes the whole top (no arrival column)
+    // 1.0.29: a section takes the whole top (no arrival column); 1.0.30: not over the gear's box (x 194.., down to y 79)
+    b.x = end + 6, b.y = 81, b.w = (lanes || (v.sec && !v.gear) ? 246 : 154) - b.x;
   } else {
     b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
@@ -658,24 +660,8 @@ void drawRoute(const View &v) {
         dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
       } else
         dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
-    } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes: the
-      // larger sign, "구간 평균 86 km/h" beside it, the remaining section as a bar to the right edge, "남은 1.8km" under its end
-      const u16 c = v.secOver ? cRed() : white;
-      const WvFont *t12 = font(false, 12);
-      const int x0 = 108, x1 = v.gear ? kEtaCx - 30 : W - 4;
-      bigSign(60, 5, false, v.secLimit, v.secOver);
-      char a[8];
-      utoa(a, sizeof a, v.secAvg);
-      int e = text(t12, x0, 27, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
-      e = text(font(true, 24), e, 27, a, c) + 3;
-      text(t12, e, 27, "km/h", c);
-      rect(x0, 35, x1, 39, cBarBg());
-      if (v.secFrac)
-        rect(x0, 35, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), 39, c);
-      int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
-      int sx = text(t12, x1 - w, 56, "\xeb\x82\xa8\xec\x9d\x80 ", white);
-      sx = text(t12, sx, 56, v.secNum, white) + 1;
-      text(t12, sx, 56, v.secUnit, white);
+    } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes
+      secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
   } else {
     mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
@@ -997,6 +983,25 @@ void bigSign(int x, int y, bool large, u32 limit, bool over) {
   const u32 sz = large ? (three ? 17 : 24) : (three ? 15 : 17);
   text(font(true, sz), x + (d >> 1), y + (d >> 1) + (int)(sz * 7 / 20), l, over ? cWhite() : cDark(), 1);
 }
+// 1.0.30: a section's block (routed top, and the cleared middle without a route): the larger sign at (sx, sy); from x0 "구간 평균 86 km/h"
+// on baseline ya, the remaining section as a bar (y yb..yb+4) to x1, "남은 3.2km" right-aligned at x1 on baseline yr
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr) {
+  const u16 white = cWhite(), c = v.secOver ? cRed() : white;
+  const WvFont *t12 = font(false, 12);
+  bigSign(sx, sy, false, v.secLimit, v.secOver);
+  char a[8];
+  utoa(a, sizeof a, v.secAvg);
+  int e = text(t12, x0, ya, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
+  e = text(font(true, 24), e, ya, a, c) + 3;
+  text(t12, e, ya, "km/h", c);
+  rect(x0, yb, x1, yb + 4, cBarBg());
+  if (v.secFrac)
+    rect(x0, yb, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), yb + 4, c);
+  int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
+  int rx = text(t12, x1 - w, yr, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+  rx = text(t12, rx, yr, v.secNum, white) + 1;
+  text(t12, rx, yr, v.secUnit, white);
+}
 // no route, nothing in the middle: the camera or section in the space above the divider, centred and larger
 void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseline 22), above the divider (87)
   const u16 white = cWhite();
@@ -1005,22 +1010,8 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
     bigSign(x, 36, false, v.camLimit, v.camOver);
     dist(x + 54, 66, v.camNum, v.camUnit, 26, 15, v.camOver ? cRed() : white);
   } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
-    const u16 c = v.secOver ? cRed() : white;
-    const WvFont *t12 = font(false, 12);
-    const int cw = 150, x = (W - (42 + 12 + cw)) >> 1, cx = x + 54;
-    bigSign(x, 34, false, v.secLimit, v.secOver);
-    char a[8];
-    utoa(a, sizeof a, v.secAvg);
-    int e = text(t12, cx, 50, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
-    e = text(font(true, 24), e, 50, a, c) + 3;
-    text(t12, e, 50, "km/h", c);
-    rect(cx, 57, cx + cw, 61, cBarBg());
-    if (v.secFrac)
-      rect(cx, 57, cx + (int)udiv((int)v.secFrac * cw, 96), 61, c);
-    int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
-    int sx = text(t12, cx + cw - w, 77, "\xeb\x82\xa8\xec\x9d\x80 ", white);
-    sx = text(t12, sx, 77, v.secNum, white) + 1;
-    text(t12, sx, 77, v.secUnit, white);
+    const int cw = 150, x = (W - (42 + 12 + cw)) >> 1;
+    secBlock(v, x, 34, x + 54, x + 54 + cw, 50, 57, 77);
   } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
