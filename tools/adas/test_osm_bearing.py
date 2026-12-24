@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as t:
     rows = [(cams[n][0], cams[n][1], 60, 1, B.BRG_UNKNOWN, 0, 0) for n in names]
     db = os.path.join(t, 'in.bin'); out = os.path.join(t, 'out.bin')
     open(db, 'wb').write(B.build(rows, 0.02))
-    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'osm_bearing.py'), '--osm', osm, '--db', db, '--out', out],
+    r = subprocess.run([sys.executable, os.path.join(HERE, 'osm_bearing.py'), '--osm', osm, '--db', db, '--out', out],
                        capture_output=True, text=True)
     print(r.stdout, r.stderr)
     assert r.returncode == 0
