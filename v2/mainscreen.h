@@ -49,6 +49,9 @@ static const u8 ms_start[4] = { 0, 0, 0, 1 };
 static void ms_log(const char *s);
 static u32 ms_now(void);                  /* ms clock (now_ms on the unit) */
 static int ms_gps_line(char *b, int n);   /* the current gps line, without its newline; 0 = none */
+static void ms_feed_begin(void);          /* 1.0.28: a kept keyframe for the screen camera reader (v2/scamplayer.cpp) */
+static void ms_feed_add(const u8 *d, u32 n);
+static void ms_feed_end(void);
 
 /* the GPS track between keyframes: lines queued by the keyframe thread, written before the next keyframe (one writer, one reader) */
 #define MS_TRACK 16
@@ -150,6 +153,7 @@ static void ms_write(struct ms_state *st, const u8 *d, u32 n) {
     write(st->fd, d, n);
     st->filen += n;
   }
+  ms_feed_add(d, n);
 }
 static const u8 ms_uuid[16] = { 'W', 'V', 'C', 'A', 'P', '-', 'G', 'P', 'S', '-', 'T', 'A', 'G', '-', '0', '1' };
 /* one text tag as an SEI NAL unit (H.264 type 6 / H.265 prefix SEI 39): payload type 5 (user data unregistered), our UUID, the text.
@@ -188,6 +192,7 @@ static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
   }
   if (st->fd < 0)
     return;
+  ms_feed_begin();
   ms_write(st, st->cfg, st->cfgn); /* the parameter sets first: a tag before them would not be in a decodable unit */
   {
     char g[80], t[128];
@@ -212,6 +217,7 @@ static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
       ms_write(st, f + p + 4, l);
       p += 4 + l;
     }
+  ms_feed_end();
   st->kept++;
   if (n > st->keymax)
     st->keymax = n;
@@ -344,6 +350,133 @@ static void ms_log(const char *s) {
   char b[260];
   snprintf(b, sizeof b, "mainscreen: %s", s);
   as_log(b);
+}
+
+/* 1.0.28: the screen camera reader. Each kept keyframe (parameter sets, tags, picture) also goes to libwvscam.so, a process of its
+ * own (LD_PRELOAD=libcppip.so /bin/cat with CPM_SCAM_PORT; v2/scamplayer.cpp is linked into the PiP player's library): it decodes the picture in software (OpenH264) and reads the speed
+ * camera warning the app draws (v2/screencam.h) into /dev/shmem/carplay-screencam. Never blocks this thread: the reader answers one
+ * byte per picture and a picture goes only when the last one was answered (else it is skipped); the send buffer holds a whole
+ * keyframe; a closed feed is started again at most every 30 s. Switch screen_probe (the capture) and not scam_off. */
+#define MS_SCAM_LIB "/fs/sda1/opt/hmi/data/ID5/Plugins/CarPlayMenu/libcppip.so" /* the reader is linked into it */
+#define MS_AU_MAX (1024 * 1024)
+static int g_ms_feed = -1, g_ms_busy, g_ms_take;
+static u32 g_ms_feed_tried, g_ms_aun, g_ms_fed, g_ms_skipped;
+static u8 *g_ms_au;
+static int ms_scam_start(void) {
+  if (!g_net.socket && !as_net_load())
+    return -1;
+  int lfd = g_net.socket(2, 1, 0);
+  if (lfd < 0)
+    return -1;
+  struct as_sin a;
+  memset(&a, 0, sizeof a);
+  a.len = sizeof a;
+  a.family = 2;
+  a.addr = 0x0100007f;
+  int al = sizeof a;
+  struct {
+    long sec, usec;
+  } tv = { 5, 0 };
+  if (g_net.bind(lfd, &a, sizeof a) < 0 || g_net.listen(lfd, 1) < 0 || g_net.getsockname(lfd, &a, &al) < 0 ||
+      g_net.setsockopt(lfd, 0xffff, 0x1006 /* SO_RCVTIMEO */, &tv, sizeof tv) < 0) {
+    close(lfd);
+    return -1;
+  }
+  int port = (a.port & 255) << 8 | a.port >> 8, r = -1;
+  char envPort[32], b[96];
+  snprintf(envPort, sizeof envPort, "CPM_SCAM_PORT=%d", port);
+  u8 hid[AS_FD_HIDE_MAX];
+  as_fds_hide(hid);
+  int (*sp)(int, const char *, const char *, ...) = (int (*)(int, const char *, const char *, ...))dlsym(dlopen("libc.so.3", 2), "spawnle");
+  const char *envp[] = { "LD_PRELOAD=" MS_SCAM_LIB, envPort, 0 };
+  if (sp)
+    r = sp(3 /* P_NOWAITO */, "/bin/cat", "cat", (char *)0, envp);
+  as_fds_restore(hid);
+  if (r == -1) {
+    ms_log("screen camera reader: could not be started");
+    close(lfd);
+    return -1;
+  }
+  struct as_sin peer;
+  int pl = sizeof peer;
+  int fd = g_net.accept(lfd, &peer, &pl);
+  close(lfd);
+  if (fd >= 0) {
+    int sb = 1024 * 1024;
+    g_net.setsockopt(fd, 0xffff, 0x1001 /* SO_SNDBUF */, &sb, sizeof sb);
+  }
+  snprintf(b, sizeof b, fd >= 0 ? "screen camera reader connected (port %d, pid %d)" : "screen camera reader did not connect (port %d, pid %d)",
+           port, r);
+  ms_log(b);
+  return fd;
+}
+static void ms_feed_begin(void) {
+  g_ms_take = 0;
+  if (flag_set("scam_off"))
+    return;
+  if (g_ms_feed < 0) {
+    u32 now = now_ms();
+    if (g_ms_feed_tried && now - g_ms_feed_tried < 30000)
+      return;
+    g_ms_feed_tried = now | 1;
+    if (!g_ms_au)
+      g_ms_au = (u8 *)malloc(MS_AU_MAX);
+    if (!g_ms_au)
+      return;
+    g_ms_feed = ms_scam_start();
+    g_ms_busy = 0;
+    if (g_ms_feed < 0)
+      return;
+  }
+  if (g_ms_busy) { /* the last picture's answer: one byte, without waiting */
+    u8 c;
+    long k = g_net.recv(g_ms_feed, &c, 1, 0x80 /* MSG_DONTWAIT */);
+    if (k == 1)
+      g_ms_busy = 0;
+    else if (k == 0) {
+      ms_log("screen camera reader: feed closed");
+      close(g_ms_feed);
+      g_ms_feed = -1;
+      return;
+    }
+  }
+  if (g_ms_busy) {
+    g_ms_skipped++;
+    return;
+  }
+  g_ms_take = 1;
+  g_ms_aun = 0;
+}
+static void ms_feed_add(const u8 *d, u32 n) {
+  if (!g_ms_take)
+    return;
+  if (g_ms_aun + n > MS_AU_MAX) {
+    g_ms_take = 0;
+    return;
+  }
+  memcpy(g_ms_au + g_ms_aun, d, n);
+  g_ms_aun += n;
+}
+static void ms_feed_end(void) {
+  if (!g_ms_take || g_ms_feed < 0 || !g_ms_aun)
+    return;
+  g_ms_take = 0;
+  u8 h[4] = { (u8)(g_ms_aun >> 24), (u8)(g_ms_aun >> 16), (u8)(g_ms_aun >> 8), (u8)g_ms_aun };
+  const u8 *parts[2] = { h, g_ms_au };
+  u32 lens[2] = { 4, g_ms_aun };
+  for (int i = 0; i < 2; i++)
+    for (u32 at = 0; at < lens[i];) {
+      long w = g_net.send(g_ms_feed, parts[i] + at, lens[i] - at, 0);
+      if (w <= 0) {
+        ms_log("screen camera reader: feed closed (send)");
+        close(g_ms_feed);
+        g_ms_feed = -1;
+        return;
+      }
+      at += (u32)w;
+    }
+  g_ms_busy = 1;
+  g_ms_fed++;
 }
 
 static volatile unsigned long long g_ms_id; /* stream 110's streamConnectionID (the SETUP in progress or the last one) */
@@ -483,9 +616,9 @@ static void ms_setup_after(void *session, const void *response) {
 static void ms_stats(void) {
   char b[260];
   snprintf(b, sizeof b, "%u pictures (%llu KB), %u keyframes (%llu KB, biggest %u B), %u kept in %s (%u KB), %u bad, %u configs, "
-                        "%u ms here, %u whole decrypts",
+                        "%u ms here, %u whole decrypts; camera reader %s, %u fed, %u skipped (busy)",
            g_ms.frames, g_ms.bytes >> 10, g_ms.keys, g_ms.keybytes >> 10, g_ms.keymax, g_ms.kept, MS_FILE, g_ms.filen >> 10, g_ms.bad,
-           g_ms.configs, g_ms.us / 1000u, g_ms.wholepass);
+           g_ms.configs, g_ms.us / 1000u, g_ms.wholepass, g_ms_feed >= 0 ? "on" : "off", g_ms_fed, g_ms_skipped);
   ms_log(g_ms_fd < 0 ? "no stream 110 connection seen on our accept" : g_ms.frames || g_ms.configs ? b : "no bytes seen on our recv");
   g_ms.us = 0;
 }
