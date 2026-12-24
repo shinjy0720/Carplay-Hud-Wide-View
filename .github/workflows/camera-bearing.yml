@@ -1,0 +1,39 @@
+name: camera bearing (OSM)
+# Fills the bearing of cameras on one-way / divided roads in tools/adas/data/cameras.bin from OpenStreetMap
+# (tools/adas/osm_bearing.py) and pushes the result to a branch for review. Run by hand after a new public camera list.
+on: workflow_dispatch
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  bearing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: pip install osmium
+      - name: test on a small map
+        run: python3 tools/adas/test_osm_bearing.py
+      - name: OpenStreetMap South Korea (Geofabrik)
+        run: |
+          curl -fsSL --retry 3 -o kr.osm.pbf https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+          ls -l kr.osm.pbf
+      - name: bearings
+        run: |
+          python3 tools/adas/osm_bearing.py --osm kr.osm.pbf --db tools/adas/data/cameras.bin \
+            --out tools/adas/data/cameras.bin --stats tools/adas/data/bearing-stats.txt
+          { echo '```'; cat tools/adas/data/bearing-stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          B=camera-bearing-${{ github.run_number }}
+          git checkout -b "$B"
+          git add tools/adas/data/cameras.bin tools/adas/data/bearing-stats.txt
+          git commit -m "카메라 방향: OSM 일방·분리 도로에 맞춰 bearing 채움 (run ${{ github.run_number }})"
+          git push origin "$B"
+          gh pr create --base main --head "$B" --title "카메라 방향 (OSM) run ${{ github.run_number }}" \
+            --body-file tools/adas/data/bearing-stats.txt || echo "PR not created by Actions; open it from the branch"
