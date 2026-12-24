@@ -541,6 +541,7 @@ void gearBox(const View &v, int x0, int y0);
 void climateRow(const View &v);
 void tachoRow(const View &v);
 void drawFree(const View &v);
+void bigSign(int x, int y, bool large, u32 limit, bool over);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
   if (!v.rbExit || v.kind < kRound || v.kind > kRound + 7)
@@ -564,7 +565,7 @@ Box topNameBox(const View &v) {
   Box b;
   if (camLayout(v)) {
     int end = 4 + distW(v.dNum, v.dUnit, 24, 14);
-    b.x = end + 6, b.y = 81, b.w = (lanes ? 246 : 154) - b.x;
+    b.x = end + 6, b.y = 81, b.w = (lanes || v.sec ? 246 : 154) - b.x;  // 1.0.29: a section takes the whole top (no arrival column)
   } else {
     b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
@@ -656,27 +657,24 @@ void drawRoute(const View &v) {
         dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
       } else
         dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
-    } else if (v.sec) {
+    } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes: the
+      // larger sign, "구간 평균 86 km/h" beside it, the remaining section as a bar to the right edge, "남은 1.8km" under its end
       const u16 c = v.secOver ? cRed() : white;
-      mask(kWv_DISC, 58, 6, cRed());
-      if (!v.secOver)
-        mask(kWv_FACE, 61, 9, white);
-      char l[8];
-      utoa(l, sizeof l, v.secLimit);
-      text(font(true, 11), 71, 24, l, v.secOver ? white : cDark(), 1);
-      mask(kWv_L_SECAVG, 90, 15, white);
+      const WvFont *t12 = font(false, 12);
+      const int x0 = 108, x1 = v.gear ? kEtaCx - 30 : W - 4;
+      bigSign(60, 5, false, v.secLimit, v.secOver);
       char a[8];
       utoa(a, sizeof a, v.secAvg);
-      int ax = text(font(true, 17), 90, 32, a, c) + 2;
-      mask(kWv_L_KMH, ax, 32, c);
-      rect(58, 40, 154, 43, cBarBg());
+      int e = text(t12, x0, 27, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
+      e = text(font(true, 24), e, 27, a, c) + 3;
+      text(t12, e, 27, "km/h", c);
+      rect(x0, 35, x1, 39, cBarBg());
       if (v.secFrac)
-        rect(58, 40, 58 + (int)v.secFrac, 43, c);
-      const WvFont *t10 = font(false, 10);  // "남은 3.2km": all in the text font's size 10, right-aligned at 154
-      int w = textW(t10, v.secNum) + 1 + textW(t10, v.secUnit);
-      int e = text(t10, 154 - w, 55, v.secNum, white) + 1;
-      text(t10, e, 55, v.secUnit, white);
-      mask(kWv_L_SECREM, 154 - w - 3 - maskW(kWv_L_SECREM), 55, white);
+        rect(x0, 35, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), 39, c);
+      int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
+      int sx = text(t12, x1 - w, 56, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+      sx = text(t12, sx, 56, v.secNum, white) + 1;
+      text(t12, sx, 56, v.secUnit, white);
     }
   } else {
     mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
@@ -704,7 +702,7 @@ void drawRoute(const View &v) {
     }
   } else if (v.gear) {  // beta.35: the gear in place of the arrival column (the lanes come first)
     gearBox(v, kEtaCx - 25, 8);
-  } else if (v.eta[0] || v.remNum[0]) {
+  } else if (!v.sec && (v.eta[0] || v.remNum[0])) {  // 1.0.29: not with a section
     const int cx = kEtaCx;
     // beta.40 (the user 12/17: hard to read): the labels 13 px (were 12), the time and the distance 17 px (were 14, the unit 12, was 10)
     mask(kWv_L_ETA, cx - (maskW(kWv_L_ETA) >> 1), 18, white);
