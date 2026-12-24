@@ -450,6 +450,7 @@ int laneId(int first, u32 n0, u32 n, u32 bits) {
 int laneMask(u32 n, u32 bits) { return laneId(kWv_LANE1_L, 1, n, bits); }    // x 158, 88 px
 int laneMaskC(u32 n, u32 bits) { return laneId(kWv_LANEC4_L, 4, n, bits); }  // a camera, 4+ lanes: x 100, 146 px
 int laneMaskW(u32 n, u32 bits) { return laneId(kWv_LANEF5_L, 5, n, bits); }  // no camera, 5+ lanes: x 56, 190 px
+int laneMaskS(u32 bits) { return laneId(kWv_LANES_L, 1, 1, bits); }          // 1.0.29: a section's lanes, the next-turn row, 20 x 24
 
 // ---- the state that makes one picture
 struct View {
@@ -684,7 +685,7 @@ void drawRoute(const View &v) {
     dist(kTopX + 56, 40, v.dNum, v.dUnit, 26, 15, white);
   }
   nameIn(v.name, topNameBox(v), kTopSizes, 4, v.nameScroll, white);
-  if (lanes) {
+  if (lanes && !v.sec) {  // 1.0.29: a section's lanes go under the divider
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
     static const int lwF[9] = { 0, 0, 0, 0, 0, 38, 31, 27, 23 };  // no camera, 5 lanes and more: from x 56 (gen_assets LANE_FREE_X0)
     static const int lwC[9] = { 0, 0, 0, 0, 36, 29, 24, 20, 18 };  // from x 100 (gen_assets LANE_CAM_X0)
@@ -718,6 +719,15 @@ void drawRoute(const View &v) {
     songRow(v);
   } else if (v.tacho) {
     tachoRow(v);
+  } else if (v.sec && lanes) {  // 1.0.29 (the user 12/25): a section has the top; its lanes in the next-turn row, centred
+    const int pitch = 26, x0 = (W - (int)v.nl * pitch) >> 1;
+    for (u32 i = 0; i < v.nl; i++) {
+      int x = x0 + (int)i * pitch + 3;
+      mask(laneMaskS(v.laneBits[i]), x, 91, v.laneRec[i] ? cGreen() : white);
+      if (i + 1 < v.nl)
+        for (int y = 92; y < 114; y += 5)
+          rect(x0 + (int)(i + 1) * pitch, y, x0 + (int)(i + 1) * pitch, y + 2, white);
+    }
   } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10; darker in beta.15: the HUD showed 170 grey near white)
     const u16 grey = rgb(135, 140, 146);  // beta.18: half way between beta.14's (170, 175, 182) and beta.15's (100, 104, 110)
     mask(exitRoad(v.nKind, 2), kRowX, 92, rgb(64, 67, 71));
@@ -1892,8 +1902,7 @@ bool wideRound(const Guide &g) {
     v.laneRec[i] = g.lanes[i].status >= 1;
   }
   wideAdas(v, false);
-  if (v.sec)
-    v.nl = 0;  // average speed check: the section alone, no lane row
+  // 1.0.29: with a section the lanes stay (drawn in the next-turn row)
   if (g.hasNext && wideOpts().next) {  // beta.65: the menu's 다음 턴
     v.next = true;
     v.nKind = wv::kindOf(g.nType, g.nAngle, g.nSide);
