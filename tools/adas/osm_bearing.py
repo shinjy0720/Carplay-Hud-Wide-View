@@ -86,12 +86,17 @@ def cell_of(lat, lon):
     return (int(math.floor(lat / CELL)), int(math.floor(lon / CELL)))
 
 
-def collect_segments(osm_path, want_cells):
-    """Return {cell: [(a, b, dir, way_id)]} for drivable road segments touching the wanted cells."""
+def collect_segments(osm_path, want_cells, osm_cams=None):
+    """Return {cell: [(a, b, dir, way_id, class)]} for drivable road segments touching the wanted cells.
+    osm_cams (list) gets the OSM speed camera nodes (lat, lon, direction tag) for checking."""
     import osmium
     segs = collections.defaultdict(list)
 
     class H(osmium.SimpleHandler):
+        def node(self, n):
+            if osm_cams is not None and n.tags.get('highway') == 'speed_camera':
+                osm_cams.append((n.location.lat, n.location.lon, n.tags.get('direction', '')))
+
         def way(self, w):
             hw = w.tags.get('highway')
             if hw not in DRIVABLE:
@@ -175,7 +180,8 @@ def main():
         for dl in (-1, 0, 1):
             for dn in (-1, 0, 1):
                 want.add((c0[0] + dl, c0[1] + dn))
-    segs = collect_segments(a.osm, want)
+    osm_cams = []
+    segs = collect_segments(a.osm, want, osm_cams)
 
     why = collections.Counter()
     bytype = collections.defaultdict(collections.Counter)
@@ -193,6 +199,39 @@ def main():
         struct.pack_into('<H', d, c['pos'] + 10, BRG_UNKNOWN if brg is None else brg)
     open(a.out, 'wb').write(bytes(d))
 
+    # independent check: OSM speed camera nodes sit on the carriageway they watch. Snap each to its road
+    # (distance about 0) and compare with the bearing given to a public-data camera within 30 m.
+    chk = collections.Counter()
+    pub = collections.defaultdict(list)
+    for c in cams:
+        b = struct.unpack_from('<H', d, c['pos'] + 10)[0]
+        pub[cell_of(c['lat'], c['lon'])].append((c, b))
+    for la, lo, tag in osm_cams:
+        ob, _ = decide({'lat': la, 'lon': lo}, segs, 3.0, 0.0)
+        if ob is None:
+            chk['osm camera not on a clear one-way road'] += 1
+            continue
+        c0 = cell_of(la, lo)
+        near = []
+        for dl in (-1, 0, 1):
+            for dn in (-1, 0, 1):
+                for c, b in pub.get((c0[0] + dl, c0[1] + dn), ()):
+                    k = math.cos(math.radians(la)) * M_PER_DEG_LAT
+                    dm = math.hypot((c['lon'] - lo) * k, (c['lat'] - la) * M_PER_DEG_LAT)
+                    if dm <= 30:
+                        near.append((dm, b))
+        if not near:
+            chk['osm camera, no public camera within 30 m'] += 1
+            continue
+        dm, b = min(near)
+        if b == BRG_UNKNOWN:
+            chk['public camera unknown'] += 1
+        elif angdiff(b, ob) < 60:
+            chk['AGREE'] += 1
+        elif angdiff(b, ob) > 120:
+            chk['OPPOSITE'] += 1
+        else:
+            chk['other angle'] += 1
     names = {1: 'speed', 2: 'signal', 3: 'speed+signal', 4: 'section start', 5: 'section end'}
     lines = ['cameras %d, bearing set %d (%.1f %%)' % (len(cams), why['set'], 100.0 * why['set'] / max(1, len(cams)))]
     for r, n in why.most_common():
@@ -200,6 +239,9 @@ def main():
     for t in sorted(bytype):
         tot = sum(bytype[t].values())
         lines.append('type %d %-14s %6d, set %6d (%.1f %%)' % (t, names.get(t, '?'), tot, bytype[t]['set'], 100.0 * bytype[t]['set'] / max(1, tot)))
+    lines.append('OSM speed camera nodes %d:' % len(osm_cams))
+    for r, n in chk.most_common():
+        lines.append('  %-44s %6d' % (r, n))
     lines.append('params: max-dist %.0f m, margin %.0f m%s; roads (c) OpenStreetMap contributors, ODbL' % (a.max_dist, a.margin, ', no ramps' if a.no_links else ''))
     text = '\n'.join(lines) + '\n'
     sys.stdout.write(text)
