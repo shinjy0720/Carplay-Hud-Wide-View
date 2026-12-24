@@ -1,0 +1,450 @@
+/* mainscreen.h — Wide View 1.0.22 test (switch screen_probe, menu "앱 화면 캡처 시험"): can the head unit read what the navigation
+ * app draws on the CarPlay screen (a speed camera sign, its limit)? Part of libcppinch.so (v2/patch20.py puts it at the end of
+ * src/altscreen.h); nothing of it runs without the switch.
+ *
+ * The CarPlay screen (stream 110) comes from the iPhone as H.264 in the screen-stream messages the alternate-screen probe already reads
+ * for stream 111 (a 128-byte header, the body: opcode 1 = the avcC / hvcC configuration in the clear, opcode 0 = a picture,
+ * ChaCha20-Poly1305 with the stream key, the nonce a counter of the pictures, the header as AAD). The stock code reads the connection and
+ * hands the pictures to the head unit's decoder; this file only looks at the same bytes on their way:
+ *   - SETUP of stream 110 (the alternate-screen probe's hook): its streamConnectionID before the stock call, its dataPort after it;
+ *   - PairingSessionDeriveKey (the probe's hook): the key the stock code derives for that ID ("DataStream-Salt<id>",
+ *     "DataStream-Output-Encryption-Key"), kept in memory only;
+ *   - accept (interposed, libsocket's): the connection accepted on that port is stream 110's;
+ *   - recv (interposed, libsocket's): the bytes read on that connection are copied into our own parser.
+ * Of each picture only the first 64 bytes are decrypted (one ChaCha20 block: the first NAL unit's type); a keyframe is decrypted and
+ * checked whole and kept as the configuration + the picture (Annex-B) in /dev/shmem/mainscreen.h264, every keyframe after the other
+ * (each one decodes on its own; past 24 MB the file starts again). Every 3 s a thread asks the iPhone for a keyframe of the main screen
+ * ({type: forceKeyFrame}, as the stock receiver does), so the file holds a picture every ~3 s. Every 10 s a log line (cppinch.log):
+ * pictures, keyframes, their sizes, the time spent here. The menu's "로그 USB에 옮기기" copies the file (v2/usb20.sh).
+ * Nothing is sent to the iPhone but the keyframe requests; the stock code reads and decodes as before.
+ * If the stock code reads the connection with another call than recv, the log says "no bytes seen" (the next test then). */
+#ifndef MAINSCREEN_H
+#define MAINSCREEN_H
+
+#define MS_FILE "/dev/shmem/mainscreen.h264"
+#define MS_CAP (24u << 20)
+#define MS_MSG_MAX (1u << 20)
+
+struct ms_state {
+  u8 *acc; /* bytes of the current message (MS_MSG_MAX) */
+  u32 n, skip;
+  unsigned long long counter; /* the picture nonce: +1 a picture */
+  u8 cfg[1024];
+  u32 cfgn;
+  int hevc, fd;
+  u32 filen;
+  u32 frames, keys, kept, bad, configs, firstpass, wholepass;
+  unsigned long long bytes, keybytes;
+  u32 keymax, us; /* biggest keyframe kept; microseconds spent in ms_feed since the last log */
+};
+static struct ms_state g_ms = { 0, 0, 0, 0, { 0 }, 0, 0, -1 };
+static u8 g_ms_key[32];
+static volatile int g_ms_key_ok;
+static const u8 ms_start[4] = { 0, 0, 0, 1 };
+
+static void ms_log(const char *s);
+
+static void ms_config(struct ms_state *st, const u8 *b, u32 n) { /* as the probe's as_plain_config: the parameter sets as Annex-B */
+  u32 at = 4, p, out = 0, rn;
+  int hevc = -1;
+  const u8 *r;
+  for (; at + 4 <= n; at++)
+    if (b[at] == 'a' && b[at + 1] == 'v' && b[at + 2] == 'c' && b[at + 3] == 'C') {
+      hevc = 0;
+      break;
+    } else if (b[at] == 'h' && b[at + 1] == 'v' && b[at + 2] == 'c' && b[at + 3] == 'C') {
+      hevc = 1;
+      break;
+    }
+  if (hevc >= 0) {
+    r = b + at + 4;
+    rn = n - at - 4;
+  } else if (n > 6 && b[0] == 1) {
+    hevc = 0;
+    r = b;
+    rn = n;
+  } else
+    return;
+  if (!hevc) {
+    if (rn < 7)
+      return;
+    p = 5;
+    for (int pass = 0; pass < 2 && p < rn; pass++) {
+      u32 cnt = pass ? r[p] : r[p] & 0x1f;
+      p++;
+      for (u32 i = 0; i < cnt && p + 2 <= rn; i++) {
+        u32 l = (u32)r[p] << 8 | r[p + 1];
+        if (p + 2 + l > rn || out + 4 + l > sizeof st->cfg)
+          return;
+        memcpy(st->cfg + out, ms_start, 4);
+        memcpy(st->cfg + out + 4, r + p + 2, l);
+        out += 4 + l;
+        p += 2 + l;
+      }
+    }
+  } else {
+    if (rn < 23)
+      return;
+    u32 arrays = r[22];
+    p = 23;
+    for (u32 a = 0; a < arrays && p + 3 <= rn; a++) {
+      u32 cnt = (u32)r[p + 1] << 8 | r[p + 2];
+      p += 3;
+      for (u32 i = 0; i < cnt && p + 2 <= rn; i++) {
+        u32 l = (u32)r[p] << 8 | r[p + 1];
+        if (p + 2 + l > rn || out + 4 + l > sizeof st->cfg)
+          return;
+        memcpy(st->cfg + out, ms_start, 4);
+        memcpy(st->cfg + out + 4, r + p + 2, l);
+        out += 4 + l;
+        p += 2 + l;
+      }
+    }
+  }
+  st->cfgn = out;
+  st->hevc = hevc;
+  st->configs++;
+}
+
+static int ms_nal_key(const struct ms_state *st, u8 h) { return st->hevc ? (h >> 1 & 0x3f) >= 16 && (h >> 1 & 0x3f) <= 23 : (h & 0x1f) == 5; }
+/* a slice that is not a keyframe: H.264 type 1, H.265 types 0..9 */
+static int ms_nal_plain(const struct ms_state *st, u8 h) { return st->hevc ? (h >> 1 & 0x3f) <= 9 : (h & 0x1f) == 1; }
+
+/* 1 keyframe, 0 not, -1 not known from these bytes (the first NAL unit is a parameter set, SEI or delimiter) */
+static int ms_kind(const struct ms_state *st, const u8 *f, u32 n) {
+  u32 at;
+  if (n >= 5 && !f[0] && !f[1] && !f[2] && f[3] == 1)
+    at = 4;
+  else if (n >= 5)
+    at = 4; /* 4-byte length, then the NAL unit */
+  else
+    return 0;
+  return ms_nal_key(st, f[at]) ? 1 : ms_nal_plain(st, f[at]) ? 0 : -1;
+}
+
+static void ms_write(struct ms_state *st, const u8 *d, u32 n) {
+  if (st->fd >= 0 && n) {
+    write(st->fd, d, n);
+    st->filen += n;
+  }
+}
+/* a whole, checked keyframe: the configuration + its NAL units as Annex-B, after the ones before (each decodes on its own) */
+static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
+  if (st->fd >= 0 && st->filen + st->cfgn + n + 64 > MS_CAP) {
+    close(st->fd);
+    st->fd = -1;
+  }
+  if (st->fd < 0) {
+    st->fd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+    st->filen = 0;
+  }
+  if (st->fd < 0)
+    return;
+  ms_write(st, st->cfg, st->cfgn);
+  if (n >= 4 && !f[0] && !f[1] && !f[2] && f[3] == 1)
+    ms_write(st, f, n);
+  else
+    for (u32 p = 0; p + 4 < n;) {
+      u32 l = (u32)f[p] << 24 | (u32)f[p + 1] << 16 | (u32)f[p + 2] << 8 | f[p + 3];
+      if (!l || p + 4 + l > n)
+        break;
+      ms_write(st, ms_start, 4);
+      ms_write(st, f + p + 4, l);
+      p += 4 + l;
+    }
+  st->kept++;
+  if (n > st->keymax)
+    st->keymax = n;
+}
+
+/* one picture message: header h (128 bytes, the AAD), body b (the picture + the 16-byte tag) */
+static void ms_picture(struct ms_state *st, const u8 *h, u8 *b, u32 body) {
+  u8 nonce[12] = { 0 }, ks[64], head[64];
+  u32 n = body - 16;
+  cp_put32(nonce + 4, (u32)st->counter);
+  cp_put32(nonce + 8, (u32)(st->counter >> 32));
+  st->frames++;
+  st->bytes += n;
+  /* the first 64 bytes of the picture: ChaCha20 block 1 (block 0 is Poly1305's key) */
+  u32 k = n < 64 ? n : 64;
+  cp_block(g_ms_key, 1, nonce, ks);
+  for (u32 i = 0; i < k; i++)
+    head[i] = b[i] ^ ks[i];
+  int kind = ms_kind(st, head, k);
+  st->firstpass++;
+  if (kind != 0) { /* a keyframe, or not known: the whole picture, checked */
+    st->wholepass++;
+    if (!cp_open(g_ms_key, nonce, h, 128, b, body)) {
+      int key = 0;
+      if (n >= 5 && !b[0] && !b[1] && !b[2] && b[3] == 1) {
+        for (u32 i = 0; i + 4 < n && !key; i++)
+          key = !b[i] && !b[i + 1] && b[i + 2] == 1 && ms_nal_key(st, b[i + 3]);
+      } else
+        for (u32 p = 0; p + 4 < n && !key;) {
+          u32 l = (u32)b[p] << 24 | (u32)b[p + 1] << 16 | (u32)b[p + 2] << 8 | b[p + 3];
+          if (!l || p + 4 + l > n)
+            break;
+          key = ms_nal_key(st, b[p + 4]);
+          p += 4 + l;
+        }
+      if (key) {
+        st->keys++;
+        st->keybytes += n;
+        if (st->cfgn)
+          ms_keep(st, b, n);
+      }
+    } else
+      st->bad++;
+  }
+  st->counter++; /* every picture authenticates in a working stream: the stock decoder takes them all */
+}
+
+/* bytes of stream 110 as the stock code reads them */
+static void ms_feed(struct ms_state *st, const u8 *d, u32 n) {
+  if (!st->acc && !(st->acc = (u8 *)malloc(MS_MSG_MAX)))
+    return;
+  while (n) {
+    if (st->skip) {
+      u32 k = n < st->skip ? n : st->skip;
+      st->skip -= k;
+      d += k;
+      n -= k;
+      continue;
+    }
+    u32 k = MS_MSG_MAX - st->n < n ? MS_MSG_MAX - st->n : n;
+    memcpy(st->acc + st->n, d, k);
+    st->n += k;
+    d += k;
+    n -= k;
+    for (;;) {
+      if (st->n < 128)
+        break;
+      u32 body = cp_le32(st->acc), op = st->acc[4];
+      if (body > MS_MSG_MAX - 128) { /* too big to keep: dropped, and the nonce counted (the stock code decodes it) */
+        st->skip = body - (st->n - 128);
+        st->n = 0;
+        if (op == 0)
+          st->counter++;
+        st->bad++;
+        break;
+      }
+      if (st->n < 128 + body)
+        break;
+      if (op == 1)
+        ms_config(st, st->acc + 128, body);
+      else if (op == 0 && body >= 16) {
+        if (g_ms_key_ok)
+          ms_picture(st, st->acc, st->acc + 128, body);
+        else
+          st->counter++;
+      }
+      u32 used = 128 + body;
+      for (u32 i = used; i < st->n; i++)
+        st->acc[i - used] = st->acc[i];
+      st->n -= used;
+    }
+  }
+}
+
+/* a new connection of stream 110: the parser from the start (the nonce counts from 0 on each connection) */
+static void ms_reset(struct ms_state *st) {
+  st->n = st->skip = 0;
+  st->counter = 0;
+  st->cfgn = 0;
+}
+
+#ifndef MS_HOST_CORE /* ---- the hooks (the unit test builds only the part above) ---- */
+
+extern int memcmp(const void *, const void *, unsigned long);
+
+static int ms_on(void) {
+  static int on = -1;
+  if (on < 0)
+    on = flag_set("screen_probe");
+  return on;
+}
+static void ms_log(const char *s) {
+  char b[260];
+  snprintf(b, sizeof b, "mainscreen: %s", s);
+  as_log(b);
+}
+
+static volatile unsigned long long g_ms_id; /* stream 110's streamConnectionID (the SETUP in progress or the last one) */
+static volatile int g_ms_port;              /* its dataPort, from the stock answer */
+static volatile int g_ms_fd = -1;           /* the connection accepted on that port */
+static volatile int g_ms_inside;            /* a recv of stream 110 being parsed (the log line waits) */
+static volatile u32 g_ms_gen;
+
+static long (*ms_recv_real)(int, void *, unsigned long, int);
+static int (*ms_accept_real)(int, void *, int *);
+static int (*ms_getsockname_real)(int, void *, int *);
+long recv(int, void *, unsigned long, int);
+int accept(int, void *, int *);
+static void ms_net(void) {
+  if (ms_recv_real && ms_accept_real)
+    return;
+  static const char *const libs[] = { "libsocket.so.3", "libsocket.so.2", "libsocket.so" };
+  for (u32 i = 0; i < 3 && !(ms_recv_real && ms_accept_real); i++) {
+    void *h = dlopen(libs[i], 2);
+    if (!h)
+      continue;
+    ms_recv_real = (long (*)(int, void *, unsigned long, int))dlsym(h, "recv");
+    ms_accept_real = (int (*)(int, void *, int *))dlsym(h, "accept");
+    ms_getsockname_real = (int (*)(int, void *, int *))dlsym(h, "getsockname");
+  }
+  if (ms_recv_real == recv) /* never ourselves */
+    ms_recv_real = 0;
+  if (ms_accept_real == accept)
+    ms_accept_real = 0;
+}
+
+long recv(int fd, void *buf, unsigned long n, int flags) {
+  if (!ms_recv_real)
+    ms_net();
+  if (!ms_recv_real)
+    return -1;
+  long r = ms_recv_real(fd, buf, n, flags);
+  if (r > 0 && fd == g_ms_fd && g_ms_fd >= 0 && !(flags & 0x2 /* MSG_PEEK: read again later */)) {
+    u32 t0 = now_ms();
+    g_ms_inside = 1;
+    ms_feed(&g_ms, (const u8 *)buf, (u32)r);
+    g_ms_inside = 0;
+    g_ms.us += (now_ms() - t0) * 1000u;
+  }
+  return r;
+}
+
+int accept(int s, void *addr, int *len) {
+  if (!ms_accept_real)
+    ms_net();
+  if (!ms_accept_real)
+    return -1;
+  int fd = ms_accept_real(s, addr, len);
+  if (fd >= 0 && g_ms_port && ms_getsockname_real) {
+    struct as_sin a;
+    int l = sizeof a;
+    memset(&a, 0, sizeof a);
+    if (!ms_getsockname_real(s, &a, &l) && ((a.port & 0xff) << 8 | a.port >> 8) == g_ms_port) {
+      ms_reset(&g_ms);
+      g_ms_fd = fd;
+      char b[120];
+      snprintf(b, sizeof b, "stream 110 connected on port %d (fd %d)%s", g_ms_port, fd, g_ms_key_ok ? "" : ", no key yet");
+      ms_log(b);
+    }
+  }
+  return fd;
+}
+
+/* PairingSessionDeriveKey's hook: stream 110's key, kept in memory only */
+static void ms_derived(const void *salt, unsigned long sl, const void *info, unsigned long il, unsigned long kl, const u8 *out, int r) {
+  if (r || !ms_on() || kl != 32 || !g_ms_id)
+    return;
+  char want[48];
+  int wl = snprintf(want, sizeof want, "DataStream-Salt%llu", g_ms_id);
+  static const char kInfo[] = "DataStream-Output-Encryption-Key";
+  if ((unsigned long)wl != sl || memcmp(salt, want, sl) || il != sizeof kInfo - 1 || memcmp(info, kInfo, il))
+    return;
+  memcpy(g_ms_key, out, 32);
+  g_ms_key_ok = 1;
+  ms_log("stream 110 key derived");
+}
+
+/* before the stock SETUP: stream 110's connection ID */
+static void ms_setup_before(const void *streams) {
+  if (!ms_on() || !as_is(streams, g_cf.array_type()))
+    return;
+  for (long i = 0; i < g_cf.count(streams); i++) {
+    const void *s = g_cf.at(streams, i);
+    int e = 0;
+    if (as_is(s, g_cf.dict_type()) && as_get_int(s, "type", &e) == AS_TYPE_MAIN) {
+      long long id = as_get_int(s, "streamConnectionID", &e);
+      if (!e && id) {
+        g_ms_id = (unsigned long long)id;
+        g_ms_key_ok = 0;
+        g_ms_fd = -1;
+      }
+    }
+  }
+}
+
+static void *ms_key_thread(void *arg);
+/* after it: stream 110's dataPort, and the keyframe requests for the session */
+static void ms_setup_after(void *session, const void *response) {
+  if (!ms_on() || !session || !as_is(response, g_cf.dict_type()))
+    return;
+  const void *rs = as_get(response, "streams");
+  if (!as_is(rs, g_cf.array_type()))
+    return;
+  for (long i = 0; i < g_cf.count(rs); i++) {
+    const void *s = g_cf.at(rs, i);
+    int e = 0;
+    if (as_is(s, g_cf.dict_type()) && as_get_int(s, "type", &e) == AS_TYPE_MAIN) {
+      long long port = as_get_int(s, "dataPort", &e);
+      if (!e && port > 0 && port < 65536) {
+        g_ms_port = (int)port;
+        char b[120];
+        snprintf(b, sizeof b, "stream 110 set up: dataPort %d, connection %llu%s", (int)port, g_ms_id, g_ms_key_ok ? ", key known" : ", no key");
+        ms_log(b);
+        if (!g_as_send || !g_as_retain) {
+          void *h = dlopen("libconn_carplay.so", 2);
+          g_as_send = h ? (as_send_fn)dlsym(h, "AirPlayReceiverSessionSendCommand") : 0;
+          g_as_retain = h ? (const void *(*)(const void *))dlsym(h, "CFRetain") : 0;
+        }
+        if (g_as_send && g_as_retain) {
+          g_ms_gen++;
+          g_as_retain(session);
+          long long tid;
+          if (pthread_create((int *)&tid, 0, ms_key_thread, session))
+            g_cf.release(session);
+        } else
+          ms_log("AirPlayReceiverSessionSendCommand not found: no keyframe requests (the iPhone's own keyframes only)");
+      }
+    }
+  }
+}
+
+static void ms_stats(void) {
+  char b[260];
+  snprintf(b, sizeof b, "%u pictures (%llu KB), %u keyframes (%llu KB, biggest %u B), %u kept in %s (%u KB), %u bad, %u configs, "
+                        "%u ms here, %u whole decrypts",
+           g_ms.frames, g_ms.bytes >> 10, g_ms.keys, g_ms.keybytes >> 10, g_ms.keymax, g_ms.kept, MS_FILE, g_ms.filen >> 10, g_ms.bad,
+           g_ms.configs, g_ms.us / 1000u, g_ms.wholepass);
+  ms_log(g_ms_fd < 0 ? "no stream 110 connection seen on our accept" : g_ms.frames || g_ms.configs ? b : "no bytes seen on our recv");
+  g_ms.us = 0;
+}
+
+/* every 3 s a keyframe request on the session's event channel ({type: forceKeyFrame}, no uuid = the main screen); a line every 10 s */
+static void *ms_key_thread(void *arg) {
+  void *ses = arg;
+  u32 gen = g_ms_gen, tick = 0, sent = 0;
+  ms_log("keyframe requests every 3 s");
+  while (gen == g_ms_gen) {
+    usleep(100000);
+    if (++tick % 100 == 0)
+      ms_stats();
+    if (tick % 30 || g_as_quiet)
+      continue;
+    void *d = g_cf.dict_new(0, 0, g_cf.key_cb, g_cf.val_cb), *t = g_cf.str(0, "forceKeyFrame", AS_UTF8);
+    int r = -6728;
+    if (d && t) {
+      as_set(d, "type", t);
+      r = as_send_now(ses, d, as_ui_done, (void *)"forceKeyFrame (main)");
+    }
+    if (d)
+      g_cf.release(d);
+    if (t)
+      g_cf.release(t);
+    if (++sent <= 3 || r) {
+      char b[80];
+      snprintf(b, sizeof b, "forceKeyFrame -> %d (%u)", r, sent);
+      ms_log(b);
+    }
+    if (r == -6709 || r == -6735) /* the session is gone */
+      break;
+  }
+  g_cf.release(ses);
+  return 0;
+}
+
+#endif /* MS_HOST_CORE */
+#endif /* MAINSCREEN_H */

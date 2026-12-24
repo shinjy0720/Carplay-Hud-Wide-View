@@ -43,6 +43,8 @@ FILES_HUD="CarPlayMenu.manifest CarPlayMenu.xml CarPlayMenu_ALL_Texts.zip CarPla
 MOSTLOG=${USB_MOSTLOG:-/dev/shmem/carplaymenu-most.log}
 DIAGLOG=${USB_DIAGLOG:-/dev/shmem/carplaymenu-diag.log}  # beta.50: the menu's 진단 연결 시험
 CHSLOG=${USB_CHSLOG:-/dev/shmem/clusterhud.log}
+PINCHLOG=${USB_PINCHLOG:-/dev/shmem/cppinch.log}  # 1.0.22: Connectivity's log (the app screen capture test)
+SHOTS=${USB_SHOTS:-/dev/shmem}                      # 1.0.22: mainscreen.h264 / cluster.h264 of that test
 CPA=${USB_CPA:-/dev/shmem/carplaymenu-cpa.sh}   # beta.48: the menu's copy of the release's carplay-advanced.sh (uninstall)
 RESTART_CMD=${USB_RESTART:-}                    # PC 시험용: 재시작 대신 실행할 명령  # beta.42: the clusterhud service's own log (as the app's '로그 받기')
 # 앱(InstallEngine.FLAG_SWITCHES)과 같은 목록: "파일이 있으면 켬" 스위치는 기본값 0 이면 파일을 지운다
@@ -261,6 +263,7 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
              "$MOSTLOG:MOST 기록 (carplaymenu-most.log, 메뉴 'MOST 기록')" \
              "$DIAGLOG:진단 연결 시험 (carplaymenu-diag.log, 메뉴 '진단 연결 시험')" \
              "$CHSLOG:clusterhud 서비스 로그 (clusterhud.log)" \
+             "$PINCHLOG:Connectivity 로그 (cppinch.log, 앱 화면 캡처 시험)" \
              "$ULOG:USB 업데이트 설치 로그 (carplaymenu-update.log)"; do
       p=${f%%:*}; title=${f#*:}
       [ -s "$p" ] || continue
@@ -298,6 +301,11 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
       echo "${w##*/} $v"
     done
   } > "$out" 2>/dev/null
+  # 1.0.22 test (menu '앱 화면 캡처 시험'): the CarPlay screen's keyframes and the cluster screen, as they are (H.264)
+  for f in mainscreen.h264 cluster.h264; do
+    [ -s "$SHOTS/$f" ] || continue
+    cp "$SHOTS/$f" "$d/screen-$ts-$f" 2>/dev/null && n=$((n + 1))
+  done
   if [ "$n" -eq 0 ]; then
     rm -f "$out"
     result "fail no logs yet: connect CarPlay, drive a while, then press again"

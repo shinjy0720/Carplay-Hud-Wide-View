@@ -407,9 +407,36 @@ CPM = [
      "void wvNoMap() {\n"
      "  static const char *const mv[2][2] = { { \"hud_video\", \"hud_video.off\" }, { \"alt_screen\", \"alt_screen.off\" } };\n"
      "  char a[128], b[128];\n"
+     "  // 1.0.22 test (menu \"앱 화면 캡처 시험\", switch screen_probe): CarPlay's screens read in Connectivity (v2/mainscreen.h);\n"
+     "  // libcppinch.so is preloaded only with alt_screen, so the switch writes it: stream 111 taken and decrypted to\n"
+     "  // /dev/shmem/cluster.h264, the cluster map asked for (show 1), 4 MB; nothing drawn (no hud_video)\n"
+     "  snprintf(a, sizeof a, \"%s/screen_probe\", kCfgDir);\n"
+     "  const bool probe = flagGet(a);\n"
+     "  if (probe) {\n"
+     "    static const char kProbe[] = \"640 480 2 1 2 4 1\\n\";\n"
+     "    char have[64];\n"
+     "    long hn = 0;\n"
+     "    snprintf(a, sizeof a, \"%s/alt_screen\", kCfgDir);\n"
+     "    int fd = open(a, 0);\n"
+     "    if (fd >= 0) {\n"
+     "      hn = read(fd, have, sizeof have);\n"
+     "      close(fd);\n"
+     "    }\n"
+     "    bool same = hn == (long)sizeof kProbe - 1;\n"
+     "    for (long i = 0; same && i < hn; i++)\n"
+     "      same = have[i] == kProbe[i];\n"
+     "    if (!same &&\n"
+     "        (fd = open(a, O_WRONLY | O_CREAT | O_TRUNC, 0644)) >= 0) {\n"
+     "      write(fd, kProbe, sizeof kProbe - 1);\n"
+     "      close(fd);\n"
+     "      logLine(\"CarPlayMenu: Wide View: app screen capture test on: alt_screen written (Connectivity with libcppinch.so after the next boot)\");\n"
+     "    }\n"
+     "  }\n"
      "  for (int i = 0; i < 2; i++) {\n"
      "    snprintf(a, sizeof a, \"%s/%s\", kCfgDir, mv[i][0]);\n"
      "    snprintf(b, sizeof b, \"%s/%s\", kCfgDir, mv[i][1]);\n"
+     "    if (i == 1 && probe)\n"
+     "      continue;  // 1.0.22 test: the app screen capture keeps alt_screen (written below)\n"
      "    if (flagGet(a)) {\n"
      "      unlink(b);\n"
      "      rename(a, b);\n"
@@ -487,6 +514,26 @@ BUILD = [
 # not run a minute) and goes to safe mode at 3. Wide View is the newest code (0.1.0-beta.6 looped), so 2 in a row write wideview_off
 # (the HMI's listener and the mm-ipod picture both stop; 2.0 as it was) and wv_guard_off (the reason, for the log and the menu).
 # It stays off until "Wide View picture" is ticked again. The third failed boot still goes to safe mode.
+# 1.0.22 test (switch screen_probe): the CarPlay screen's keyframes in Connectivity (v2/mainscreen.h, at the end of altscreen.h)
+ALT = [
+    ("typedef int (*as_derive_fn)(void *, const void *, unsigned long, const void *, unsigned long, unsigned long, u8 *);\n",
+     "static void ms_derived(const void *, unsigned long, const void *, unsigned long, unsigned long, const u8 *, int); /* mainscreen.h */\n"
+     "static void ms_setup_before(const void *);\n"
+     "static void ms_setup_after(void *, const void *);\n"
+     "typedef int (*as_derive_fn)(void *, const void *, unsigned long, const void *, unsigned long, unsigned long, u8 *);\n"),
+    ("  int r = f(ps, salt, sl, info, il, kl, out);\n",
+     "  int r = f(ps, salt, sl, info, il, kl, out);\n"
+     "  ms_derived(salt, sl, info, il, kl, out, r); /* Wide View 1.0.22 test: stream 110's key (screen_probe only) */\n"),
+    ("  void *before = response ? *response : 0; /* dumped only if the call set it: an unset out value may be anything */\n",
+     "  ms_setup_before(streams); /* Wide View 1.0.22 test */\n"
+     "  void *before = response ? *response : 0; /* dumped only if the call set it: an unset out value may be anything */\n"),
+    ("  as_quiet_end(held, r, began);\n",
+     "  as_quiet_end(held, r, began);\n"
+     "  if (!r && response && *response != before)\n"
+     "    ms_setup_after(session, *response); /* Wide View 1.0.22 test */\n"),
+]
+
+
 BOOT = [
     ("  rm -f $D/restart_asked\n  if [ $n -ge 3 ]; then\n",
      "  rm -f $D/restart_asked\n"
@@ -508,13 +555,14 @@ def main():
         os.path.join(src, 'hud.h'): edited(rd(os.path.join(src, 'hud.h')), HUD, 'hud.h'),
         os.path.join(src, 'cpm.cpp'): edited(rd(os.path.join(src, 'cpm.cpp')), CPM, 'cpm.cpp'),
         os.path.join(root, 'build.sh'): edited(rd(os.path.join(root, 'build.sh')), BUILD, 'build.sh'),
+        os.path.join(src, 'altscreen.h'): edited(rd(os.path.join(src, 'altscreen.h')), ALT, 'altscreen.h') + '\n#include "mainscreen.h" /* Wide View 1.0.22 test */\n',
         os.path.join(root, 'plugin', 'boot.sh'): edited(rd(os.path.join(root, 'plugin', 'boot.sh')), BOOT, 'boot.sh'),
         os.path.join(root, 'plugin', 'restart.sh'): RESTART,
     }
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:
             f.write(t)
-    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h'):
+    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h', 'mainscreen.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h', 'wvcars.h', 'wvsnow.h', 'wvuk.h', 'wvseason.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))
