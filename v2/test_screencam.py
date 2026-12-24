@@ -15,7 +15,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
 
 HERE = Path(__file__).resolve().parent
 HARNESS = r'''
@@ -40,52 +39,55 @@ int main(int argc, char **argv) {
 def digits_table():
     t = (HERE / 'screencam_digits.h').read_text()
     rows = re.findall(r'\{([0-9 ,]+)\}', t)
-    return [np.array([int(v) for v in r.split(',')], np.uint8).reshape(18, 12) for r in rows]
+    return [[int(v) for v in r.split(',')] for r in rows]  # 18 rows of 12, row by row
 
 
 class Pic:
-    """an I420 picture of a dark map (stride ys >= w, as OpenH264 gives)"""
+    """an I420 picture of a dark map (stride ys >= w, as OpenH264 gives); plain Python, no numpy (CI)"""
 
     def __init__(self, w, h, ys):
         self.w, self.h, self.ys = w, h, ys
-        self.Y = np.full((h, ys), 60, np.uint8)
-        self.U = np.full((h // 2, ys // 2), 128, np.uint8)
-        self.V = np.full((h // 2, ys // 2), 128, np.uint8)
+        self.Y = bytearray([60]) * (ys * h)
+        self.U = bytearray([128]) * ((ys // 2) * (h // 2))
+        self.V = bytearray([128]) * ((ys // 2) * (h // 2))
 
-    def fill(self, mask, y, u, v):  # mask: h x w bool (luma size)
-        self.Y[:, :self.w][mask] = y
-        cm = mask[0::2, 0::2]
-        self.U[:, :self.w // 2][cm] = u
-        self.V[:, :self.w // 2][cm] = v
-
-    def text(self, digits, x, y, gh, val, tbl):
-        gw = gh * 2 // 3
-        for i, c in enumerate(str(val)):
-            g = tbl[int(c)].astype(float) / 255
-            big = g[(np.arange(gh) * 18) // gh][:, (np.arange(gw) * 12) // gw] > 0.5  # nearest-neighbour scale
-            m = np.zeros((self.h, self.w), bool)
-            m[y:y + gh, x + i * (gw + gw // 5):x + i * (gw + gw // 5) + gw] = big
-            yield m
+    def put(self, x, y, l, u, v):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.Y[y * self.ys + x] = l
+            if not (x & 1) and not (y & 1):
+                i = (y >> 1) * (self.ys // 2) + (x >> 1)
+                self.U[i], self.V[i] = u, v
 
     def bytes(self):
-        return self.Y.tobytes() + self.U.tobytes() + self.V.tobytes()
+        return bytes(self.Y + self.U + self.V)
+
+
+def text(p, tbl, x, y, gh, val, l, u, v):
+    gw = gh * 2 // 3
+    for i, c in enumerate(str(val)):
+        g, x0 = tbl[int(c)], x + i * (gw + gw // 5)
+        for yy in range(gh):
+            for xx in range(gw):
+                if g[(yy * 18 // gh) * 12 + xx * 12 // gw] > 127:  # nearest-neighbour scale
+                    p.put(x0 + xx, y + yy, l, u, v)
 
 
 def warning(p, tbl, cx, top, d, limit, dist, touching=True):
-    yy, xx = np.mgrid[0:p.h, 0:p.w]
     r = d / 2
     cy = top + r
-    rr = np.hypot(xx - cx, yy - cy)
-    p.fill(rr <= r, 236, 128, 128)                       # the white disc
-    p.fill((rr <= r) & (rr >= r * 0.82), 98, 100, 222)    # the red ring
-    for m in p.text(None, int(cx - r * 0.42), int(top + d * 0.5), int(d * 0.3), limit, tbl):
-        p.fill(m, 20, 128, 128)                          # black limit digits
-    bt = int(top + d * (0.83 if touching else 1.05))
-    bh = int(d * 0.36)
-    box = (xx >= cx - r) & (xx < cx + r) & (yy >= bt) & (yy < bt + bh)
-    p.fill(box, 98, 100, 222)
-    for m in p.text(None, int(cx - r * 0.7), bt + int(bh * 0.2), int(bh * 0.55), dist, tbl):
-        p.fill(m, 250, 128, 128)                         # white distance digits
+    for y in range(int(top) - 1, int(top + d) + 2):
+        for x in range(int(cx - r) - 1, int(cx + r) + 2):
+            q = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+            if q <= r * 0.82:
+                p.put(x, y, 236, 128, 128)   # the white disc
+            elif q <= r:
+                p.put(x, y, 98, 100, 222)    # the red ring
+    text(p, tbl, int(cx - r * 0.42), int(top + d * 0.5), int(d * 0.3), limit, 20, 128, 128)
+    bt, bh = int(top + d * (0.83 if touching else 1.05)), int(d * 0.36)
+    for y in range(bt, bt + bh):
+        for x in range(int(cx - r), int(cx + r)):
+            p.put(x, y, 98, 100, 222)
+    text(p, tbl, int(cx - r * 0.7), bt + int(bh * 0.2), int(bh * 0.55), dist, 250, 128, 128)
 
 
 class ScreenCam(unittest.TestCase):
@@ -124,10 +126,11 @@ class ScreenCam(unittest.TestCase):
     def test_icon_without_box_and_empty(self):
         p = Pic(1180, 480, 1248)
         self.assertEqual(self.run_pic(p), [])
-        yy, xx = np.mgrid[0:480, 0:1180]
-        rr = np.hypot(xx - 260, yy - 250)
-        p.fill(rr <= 18, 236, 128, 128)
-        p.fill((rr <= 18) & (rr >= 14), 98, 100, 222)
+        for y in range(230, 271):
+            for x in range(240, 281):
+                q = ((x - 260) ** 2 + (y - 250) ** 2) ** 0.5
+                if q <= 18:
+                    p.put(x, y, 236 if q < 14 else 98, 128 if q < 14 else 100, 128 if q < 14 else 222)
         self.assertEqual(self.run_pic(p), [])
 
     def test_not_a_limit(self):  # 35 is no Korean limit: dropped
