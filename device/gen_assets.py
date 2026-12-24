@@ -254,6 +254,7 @@ LANE_DIRS = [('left',), ('straight',), ('right',), ('left', 'straight'), ('strai
 LANE_X0, LANE_X1, LANE_Y0, LANE_Y1 = 158, 246, 8, 46
 LANE_FREE_X0 = 56
 LANE_CAM_X0 = 100
+LANE_ROW_W, LANE_ROW_H = 20, 24  # 1.0.29: the lanes in the next-turn row (y 90..114)
 
 
 def main():
@@ -321,6 +322,8 @@ def main():
         lw = int((LANE_X1 - LANE_FREE_X0) / n)
         for dirs in LANE_DIRS:
             mask('LANEF%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
+    for dirs in LANE_DIRS:  # 1.0.29: a section's lanes in the next-turn row (under the divider), one size for every count
+        mask('LANES_%s' % '_'.join(d[0].upper() for d in dirs), lane_mask(dirs, LANE_ROW_W, LANE_ROW_H), LANE_ROW_W, LANE_ROW_H)
     mask('NOTE', note_mask(18, 22), 18, 22)
     mask('PLAYER', player_mask(14, 24), 14, 24)  # the song row (0.2.0-beta.13)
     lv, w = player_big(48)
