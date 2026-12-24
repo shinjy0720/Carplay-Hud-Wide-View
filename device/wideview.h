@@ -1078,9 +1078,10 @@ inline void seasonDot(int x, int y, u16 c) {
 }
 void seasonAnim(const View &v) {
   const u32 t = v.snowMs >> 6;  // 1/16 s
-  if (v.theme == 3 || v.theme == 4) {  // 봄: 벚꽃잎 20장, 아래로 천천히 + 왼쪽으로 바람
-    const u16 pk = rgb(255, 176, 204), pk2 = rgb(236, 132, 170);
-    for (u32 n = 0; n < 20; n++) {
+  if (v.theme == 3 || v.theme == 4) {  // 봄: 벚꽃잎 24장, 아래로 천천히 + 왼쪽으로 바람
+    // 12/24 (사용자 '벚꽃이 잘 안 보임'): 2점 → 다섯 점 꽃잎 + 진분홍 테두리 + 흰 가운데(분홍 벚나무 바탕 위에서도 보이게), 뒤집히며 세 모양
+    const u16 pk = rgb(255, 190, 214), hi = rgb(255, 244, 248), rim = rgb(196, 62, 120);
+    for (u32 n = 0; n < 24; n++) {
       u32 h = seasonHash(n);
       u32 sp = 2u + ((h >> 3) & 3u);                                   // 아래 2..5 px/s
       u32 wd = 3u + ((h >> 7) & 3u);                                   // 왼쪽 3..6 px/s
@@ -1088,9 +1089,22 @@ void seasonAnim(const View &v) {
       int x = (int)((((h >> 16) * 248u) >> 16) + 600u - ((t * wd >> 4) % 248u)) % 248;
       int sw = (int)(((t >> 2) + n) & 7u);
       y += sw < 2 ? 0 : sw < 4 ? 1 : sw < 6 ? 0 : -1;                  // 살랑
-      const bool flip = ((t >> 3) + n) & 1u;                           // 뒤집히며 모양이 바뀜
-      seasonDot(x, y, pk);
-      seasonDot(flip ? x + 1 : x, flip ? y : y + 1, pk2);
+      switch (((t >> 3) + n) % 3u) {                                   // 뒤집히며 모양이 바뀜
+        case 0:  // 둥근 꽃잎(가로)
+          seasonDot(x - 1, y, rim), seasonDot(x, y, pk), seasonDot(x + 1, y, pk), seasonDot(x + 2, y, rim);
+          seasonDot(x, y - 1, rim), seasonDot(x + 1, y - 1, pk), seasonDot(x, y + 1, pk), seasonDot(x + 1, y + 1, rim);
+          seasonDot(x + 1, y, hi);
+          break;
+        case 1:  // 세운 꽃잎
+          seasonDot(x, y - 1, rim), seasonDot(x, y, pk), seasonDot(x, y + 1, pk), seasonDot(x, y + 2, rim);
+          seasonDot(x - 1, y, pk), seasonDot(x + 1, y + 1, pk), seasonDot(x - 1, y + 1, rim), seasonDot(x + 1, y, rim);
+          seasonDot(x, y, hi);
+          break;
+        default:  // 옆으로 선 꽃잎(얇게)
+          seasonDot(x - 1, y + 1, rim), seasonDot(x, y, pk), seasonDot(x + 1, y, hi), seasonDot(x + 2, y - 1, rim);
+          seasonDot(x, y + 1, pk), seasonDot(x + 1, y - 1, pk);
+          break;
+      }
     }
   } else if (v.theme == 5) {  // 여름 해변: 갈매기 두 마리가 위쪽을 천천히 가로지름, 날갯짓
     const u16 wh = rgb(235, 238, 242);
@@ -1111,21 +1125,45 @@ void seasonAnim(const View &v) {
       int x = (int)((((h >> 16) * 248u) >> 16) + 400u - ((t * sp >> 6) % 248u)) % 248;
       seasonDot(x, y, rn), seasonDot(x, y + 1, rn), seasonDot(x - 1, y + 2, rn);
     }
-  } else if (v.theme == 7 || v.theme == 8) {  // 가을: 낙엽 14장, 흔들리며 떨어지고 빙글 돌아 모양이 바뀜
-    const u16 cols[3] = {rgb(236, 124, 34), rgb(242, 190, 44), rgb(204, 66, 34)};
-    for (u32 n = 0; n < 14; n++) {
+  } else if (v.theme == 7 || v.theme == 8) {  // 가을: 낙엽 18장, 흔들리며 떨어지고 빙글 돌아 모양이 바뀜
+    // 12/24 (사용자 '단풍·은행잎이 잘 안 보임'): 2~3점 → 은행잎(5칸 부채+잎자루)·단풍잎(다섯 갈래 별) 5x5 크기, 그늘·잎자루는 반 밝기(검은 하늘=HUD 투명 위에서도 모양이 남게)
+    const u16 cols[3] = {rgb(255, 214, 40), rgb(255, 128, 24), rgb(230, 40, 28)};  // 은행 노랑, 주황 단풍, 빨간 단풍
+    for (u32 n = 0; n < 18; n++) {
       u32 h = seasonHash(n + 200u);
-      u16 c = cols[(h >> 5) % 3u], d = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));
+      const u32 kind = (h >> 5) % 3u;
+      u16 c = cols[kind], d = (u16)(0x8000u | ((c & 0x7BDEu) >> 1));    // 그늘·잎자루: 반 밝기(검은 하늘에서도 보이게)
       u32 sp = 3u + ((h >> 3) & 3u);                                   // 아래 3..6 px/s
       int y = (int)(((t * sp >> 4) + ((h >> 16) & 127u)) % 86u);
       int x = (int)(((h >> 16) * 248u) >> 16);
       int sw = (int)(((t >> 2) + n * 3u) & 15u);                       // 좌우로 크게 흔들림 -4..4
       x += sw < 4 ? sw : sw < 12 ? 8 - sw : sw - 16;
-      switch (((t >> 2) + n) & 3u) {                                   // 빙글: 네 모양
-        case 0: seasonDot(x, y, c), seasonDot(x + 1, y, c), seasonDot(x, y + 1, d); break;
-        case 1: seasonDot(x, y, c), seasonDot(x, y + 1, c), seasonDot(x + 1, y + 1, d); break;
-        case 2: seasonDot(x, y, c), seasonDot(x + 1, y, d); break;
-        default: seasonDot(x + 1, y, c), seasonDot(x, y + 1, c), seasonDot(x + 1, y + 1, d); break;
+      const u32 turn = ((t >> 2) + n) & 3u;                            // 빙글: 네 모양
+      if (kind == 0) {  // 은행잎: 5칸 부채 + 가운데 갈라짐 + 잎자루
+        if (turn == 0 || turn == 2) {
+          const int dy = turn == 0 ? 1 : -1;                           // 부채가 위 / 아래
+          seasonDot(x - 2, y - dy, c), seasonDot(x - 1, y - dy, c), seasonDot(x + 1, y - dy, c), seasonDot(x + 2, y - dy, c);
+          for (int i = -2; i <= 2; i++) seasonDot(x + i, y, c);
+          seasonDot(x - 1, y + dy, d), seasonDot(x, y + dy, c), seasonDot(x + 1, y + dy, d);
+          seasonDot(x, y + 2 * dy, d);                                 // 잎자루
+        } else {
+          const int dx = turn == 1 ? 1 : -1;                           // 옆으로 누운 부채
+          seasonDot(x - dx, y - 2, c), seasonDot(x - dx, y - 1, c), seasonDot(x - dx, y + 1, c), seasonDot(x - dx, y + 2, c);
+          for (int i = -2; i <= 2; i++) seasonDot(x, y + i, c);
+          seasonDot(x + dx, y - 1, d), seasonDot(x + dx, y, c), seasonDot(x + dx, y + 1, d);
+          seasonDot(x + 2 * dx, y, d);
+        }
+      } else {  // 단풍잎: 다섯 갈래 별(5x5) + 잎자루
+        const bool tilt = turn & 1u;
+        for (int i = -1; i <= 1; i++) seasonDot(x + i, y, c), seasonDot(x + i, y - 1, i ? d : c);
+        seasonDot(x, y + 1, c);
+        if (!tilt) {
+          seasonDot(x, y - 2, c), seasonDot(x - 2, y - 2, c), seasonDot(x + 2, y - 2, c);   // 위 세 갈래
+          seasonDot(x - 2, y, c), seasonDot(x + 2, y, c);                                  // 양옆 갈래
+          seasonDot(x - 1, y + 1, d), seasonDot(x + 1, y + 1, d), seasonDot(x, y + 2, d);  // 아래 + 잎자루
+        } else {
+          seasonDot(x + 1, y - 2, c), seasonDot(x - 1, y - 2, c), seasonDot(x + 2, y - 1, c), seasonDot(x - 2, y + 1, c);
+          seasonDot(x + 2, y + 1, c), seasonDot(x - 1, y + 2, d), seasonDot(x + 1, y + 2, d);
+        }
       }
     }
   }
