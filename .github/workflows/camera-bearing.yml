@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: pip install osmium
+        run: python3 -m pip install osmium
       - name: test on a small map
         run: python3 tools/adas/test_osm_bearing.py
       - name: OpenStreetMap South Korea (Geofabrik)
