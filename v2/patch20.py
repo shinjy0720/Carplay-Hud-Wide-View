@@ -206,6 +206,51 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
      "  }\n"
      "  if (accepted && !injected) {\n    lock();\n"),
 ] + [
+    # 1.0.27 (the user 12/24: guidance started on the phone before the ignition: TMAP shows, KakaoNavi and Naver Map stay on the
+    # no-route picture). 1.0.15 asks again only when no route message comes at all; these apps seem to send the route's state
+    # (active, current maneuver n) but not maneuver n itself. Route active with a current maneuver never received for 10 s: the
+    # updates stopped (StopRouteGuidanceUpdates 0x5203) and started again (0x5200), so the app sends its maneuvers from the start.
+    # Once a link; logged.
+    ("static void inject_start(void) {\n",
+     "static void inject_stop(void) { /* Wide View 1.0.27: StopRouteGuidanceUpdates, the same link packet as inject_start's */\n"
+     "  u8 m[32], pk[48];\n"
+     "  u32 k = 6;\n"
+     "  k += tlv16(m + k, 0, RG_COMP_ID);\n"
+     "  m[0] = 0x40;\n  m[1] = 0x40;\n  wbe16(m + 2, k);\n  wbe16(m + 4, 0x5203);\n"
+     "  pk[0] = 0xff;\n  pk[1] = 0x5a;\n  pk[4] = ACK;\n  pk[5] = (u8)(last_out_seq + 1);\n  pk[6] = (u8)last_in_seq;\n  pk[7] = (u8)ctl_sess;\n"
+     "  memcpy(pk + 9, m, k);\n  fix_packet(pk, 9 + k + 1);\n  r_write(transport_fd, pk, 9 + k + 1);\n"
+     "  last_out_seq = (last_out_seq + 1) & 0xff;\n  delta = (delta + 1) & 0xff;\n"
+     "  log_text(\"inject StopRouteGuidanceUpdates\\n\");\n"
+     "}\n"
+     "static void inject_start(void) {\n"),
+    ("static u32 wv_rg_n, wv_inj_ms, wv_reinj; /* Wide View 1.0.15,",
+     "static volatile u32 wv_noman_ms, wv_mreask; /* Wide View 1.0.27: since when the route is active without its current maneuver; restarted (per link) */\n"
+     "static u32 wv_rg_n, wv_inj_ms, wv_reinj; /* Wide View 1.0.15,"),
+    ("  lanes_track();\n  publish();\n}\n",
+     "  lanes_track();\n  publish();\n"
+     "  if (st.route_state == 1 && st.has_cur && !man_get(st.cur_idx)->used) { /* Wide View 1.0.27 */\n"
+     "    if (!wv_noman_ms)\n      wv_noman_ms = rg_now_ms() | 1;\n"
+     "  } else\n    wv_noman_ms = 0;\n"
+     "}\n"),
+    ("    wv_rg_n = 0, wv_reinj = 0;\n",
+     "    wv_rg_n = 0, wv_reinj = 0, wv_noman_ms = 0, wv_mreask = 0;\n"),
+    ("  if (accepted && !injected) {\n    lock();\n    if (!out_left && !out_hold_len) /* not between",
+     "  if (accepted && injected && !wv_mreask && wv_noman_ms && rg_now_ms() - wv_noman_ms >= WV_REASK_MS) { /* Wide View 1.0.27 */\n"
+     "    lock();\n"
+     "    if (!out_left && !out_hold_len) {\n"
+     "      char b[120];\n"
+     "      wv_mreask = 1;\n"
+     "      snprintf(b, sizeof b, \"RG route active 10 s without maneuver %u: stopping and starting the updates\\n\", st.cur_idx);\n"
+     "      log_text(b);\n"
+     "      inject_stop();\n"
+     "      wv_reinj = 1; /* inject_start then counts it as this link's second request, not a new link */\n"
+     "      inject_start();\n"
+     "      wv_noman_ms = 0;\n"
+     "    }\n"
+     "    unlock();\n"
+     "  }\n"
+     "  if (accepted && !injected) {\n    lock();\n    if (!out_left && !out_hold_len) /* not between"),
+] + [
     # 1.0.19 (the user 12/23: a rival's HUD shows speed cameras "from TMAP / KakaoNavi / Naver Map"; do these apps send camera
     # warnings inside the route guidance messages?): switch route_capture (or debug_log) writes every route guidance message whole
     # into rghook.log, "RGCAP <ms> <id>" and each field (texts whole, other fields as hex up to 96 bytes), among Wide View's

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.0.15: StartRouteGuidanceUpdates asked once more when no route message came after it (the user 12/22: KakaoNavi guidance started
+"""1.0.15 / 1.0.27: StartRouteGuidanceUpdates asked once more when no route message came after it (the user 12/22: KakaoNavi guidance started
 on the phone before the ignition never reached the HUD; started after the CarPlay connection it did).
 
 The patched rghook.c's read() hook on this computer, as the upstream link test builds it: the phone's control packets go in through
@@ -108,6 +108,7 @@ class ReAsk(unittest.TestCase):
             pass
         b.close()
         p.wait(timeout=5)
+        self.stops = sum(1 for i in range(len(got) - 5) if got[i:i + 2] == b'\x40\x40' and got[i + 4:i + 6] == b'\x52\x03')
         return sum(1 for i in range(len(got) - 5) if got[i:i + 2] == b'\x40\x40' and got[i + 4:i + 6] == b'\x52\x00')
 
     def accepted(self):
@@ -119,7 +120,23 @@ class ReAsk(unittest.TestCase):
 
     def test_route_message_no_second_request(self):
         rgu = control(0x5201, tlv(1, b'\x01') + tlv(13, struct.pack('>H', 0)))
-        n = self.session(self.accepted() + [rgu, 0.5, control(0xAE01), 0.5, control(0xAE01)])
+        man = control(0x5202, tlv(1, struct.pack('>H', 0)) + tlv(2, b'Road\x00'))
+        n = self.session(self.accepted() + [rgu, man, 0.5, control(0xAE01), 0.5, control(0xAE01)])
+        self.assertEqual(n, 1)
+        self.assertEqual(self.stops, 0)
+
+    def test_active_without_its_maneuver_restarts_once(self):
+        # 1.0.27: KakaoNavi / Naver Map started before the ignition: the state says maneuver 3 is current, maneuver 3 never comes
+        rgu = control(0x5201, tlv(1, b'\x01') + tlv(13, struct.pack('>H', 3)))
+        n = self.session(self.accepted() + [rgu, 0.5, rgu, control(0xAE01), 0.5, rgu, control(0xAE01), control(0xAE01)])
+        self.assertEqual(self.stops, 1)
+        self.assertEqual(n, 2)
+
+    def test_active_with_its_maneuver_later_no_restart(self):
+        rgu = control(0x5201, tlv(1, b'\x01') + tlv(13, struct.pack('>H', 3)))
+        man = control(0x5202, tlv(1, struct.pack('>H', 3)) + tlv(2, b'Road\x00'))
+        n = self.session(self.accepted() + [rgu, 0.1, man, 0.5, rgu, control(0xAE01), 0.5, control(0xAE01)])
+        self.assertEqual(self.stops, 0)
         self.assertEqual(n, 1)
 
     def test_not_before_the_time(self):
