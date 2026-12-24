@@ -401,9 +401,11 @@ static int ms_scam_start(void) {
   int pl = sizeof peer;
   int fd = g_net.accept(lfd, &peer, &pl);
   close(lfd);
-  if (fd >= 0) {
-    int sb = 1024 * 1024;
-    g_net.setsockopt(fd, 0xffff, 0x1001 /* SO_SNDBUF */, &sb, sizeof sb);
+  if (fd >= 0) { /* a whole keyframe in the send buffer, so send() returns at once; QNX may cap it lower (kern.ipc.maxsockbuf) */
+    static const int sizes[3] = { 1024 * 1024, 512 * 1024, 256 * 1024 };
+    for (int i = 0; i < 3; i++)
+      if (g_net.setsockopt(fd, 0xffff, 0x1001 /* SO_SNDBUF */, &sizes[i], sizeof sizes[i]) == 0)
+        break;
   }
   snprintf(b, sizeof b, fd >= 0 ? "screen camera reader connected (port %d, pid %d)" : "screen camera reader did not connect (port %d, pid %d)",
            port, r);
