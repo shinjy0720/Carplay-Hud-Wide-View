@@ -6,7 +6,7 @@ Draws CarPlay route guidance on the HUD of BMW / MINI NBT Evo head units as **on
 
 The stock HUD guidance is a small arrow box and a text box. Wide View puts a whole bitmap into the cluster's **junction-view slot (248 × 116)**, which the cluster keeps for the factory navigation, and shows the turn arrow, distance, direction, lanes, speed cameras, average-speed zones, arrival and the next turn on one screen.
 
-- **Current version: 1.0.22** (2026-12-24) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **Current version: 1.0.23** (2026-12-24) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - Used in cars: MINI F5x (6WA analogue cluster + HUD, 6WB digital cluster + HUD)
 - Android Auto edition: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 edition: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F-series (X2) edition: BMW_F_Carplay_Hud_Wide_View (private)
 
@@ -67,6 +67,7 @@ The menu follows the iDrive language (Korean or English).
 
 | Version | Changes |
 |---|---|
+| 1.0.23 | App screen capture test applied at once (an automatic app reset, no reboot by hand) |
 | 1.0.22 | App screen capture test (off by default): the navigation app's CarPlay screen keyframes kept on the head unit (can its camera signs be read?) |
 | 1.0.21 | No-route driving, the HUD now and then empty for long: yielding to the BMW navigation 2 min each time (never until the ignition), retried 60 s after 8 refused claims |
 | 1.0.20 | HUD dark a moment now and then in the RPM gauge mode (MINI 6WB): a picture dropped unanswered goes again at once, the revs asked every 100 ms |
@@ -88,7 +89,7 @@ Full history: [releases](https://github.com/shinjy0720/Carplay-Hud-Wide-View/rel
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (not kept in the repo)
 sh tools/preflight.sh                      # the release build + every test (about 9 min, needs /dev/shmem)
-python3 v2/build20.py out 1.0.22 tools/adas/data/cameras.bin   # build only
+python3 v2/build20.py out 1.0.23 tools/adas/data/cameras.bin   # build only
 sh v2/ci_tests.sh out                      # tests only
 ```
 

@@ -60,6 +60,24 @@ bool wvRowSet(int k) {
   bool on = !wvRowOn(k);
   flagSet(p, on == kWvRows[k].present);
   wvKombiSync();
+  {  // 1.0.22 (the user: "재부팅 2번은 알아서?"): the app screen capture applies at once: alt_screen written or put away (wvNoMap),
+     // Connectivity linked with libcppinch.so (hudConn: the link is made now), then the app reset as "Restart to apply" does, so
+     // Connectivity starts with it: no reboot by hand
+    const char *f = kWvRows[k].file, *w = "screen_probe";
+    while (*f && *f == *w)
+      f++, w++;
+    if (!*f && !*w) {
+      wvNoMap();
+      snprintf(p, sizeof p, "%s/alt_screen", kCfgDir);
+      g_altScreen = flagGet(p);
+      hudConn();
+      g_app->updateModel(kWvRows[k].model, on);
+      logLine(on ? "CarPlayMenu: Wide View: app screen capture test ON: restarting the HMI and CarPlay"
+                 : "CarPlayMenu: Wide View: app screen capture test OFF: restarting the HMI and CarPlay");
+      static const char kNoParcel[64] = { 0 };  // onRestart does not read its parcel
+      return onRestart(0, *reinterpret_cast<const bmw::Parcel *>(kNoParcel));
+    }
+  }
   if (k == 0 && on) {  // Wide View on again: the bootloop guard's mark goes (boot.sh wrote it with wideview_off)
     snprintf(p, sizeof p, "%s/wv_guard_off", kCfgDir);
     if (flagGet(p)) {
