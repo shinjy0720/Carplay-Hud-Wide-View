@@ -30,10 +30,15 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8;
 #include "mainscreen.h"
 #undef open
 static void ms_log(const char *s) { printf("log %s\n", s); }
+static u32 g_t = 1000;
+static u32 ms_now(void) { return g_t += 2000; }
+static int ms_gps_line(char *b, int n) { snprintf(b, n, "gps1 %u 3757050 12697800 90 42 4 1", g_t / 1000); return 1; }
 int main(int argc, char **argv) {
   FILE *k = fopen(argv[2], "rb"), *r = fopen(argv[1], "rb");
   if (!k || !r || fread(g_ms_key, 1, 32, k) != 32) return 2;
   g_ms_key_ok = 1;
+  ms_track_push("g 1500 gps1 1 3757000 12697800 88 40 4 1");
+  ms_track_push("g 2500 gps1 2 3757010 12697800 89 41 4 1");
   static u8 buf[1 << 22];
   size_t n = fread(buf, 1, sizeof buf, r), at = 0, step = 1;
   while (at < n) {   /* pieces of 1, 2, 3 ... 4097 bytes, as recv may return them */
@@ -116,6 +121,17 @@ class MainScreen(unittest.TestCase):
                                   'stream=nb_read_frames', '-of', 'csv=p=0', out], capture_output=True, text=True)
             self.assertEqual(dec.returncode, 0, dec.stderr)
             self.assertEqual(int(dec.stdout.strip()), keys)
+            # 1.0.26: a "k" tag per kept keyframe, the queued track once, read back by tools/adas/capture_tags.py
+            sys.path.insert(0, str(HERE.parent / 'tools' / 'adas'))
+            import capture_tags
+            tags = capture_tags.read_tags(open(out, 'rb').read())
+            ks = [t for t in tags if t['kind'] == 'k']
+            gs = [t for t in tags if t['kind'] == 'g']
+            self.assertEqual([t['frame'] for t in ks], list(range(1, keys + 1)))
+            self.assertEqual(len(gs), 2)
+            self.assertEqual(ks[0]['gps']['heading'], 90)
+            self.assertAlmostEqual(ks[0]['gps']['lat'], 37.5705)
+            self.assertEqual(gs[1]['gps']['kmh'], 41)
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

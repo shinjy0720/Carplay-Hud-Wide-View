@@ -13,9 +13,13 @@
  *   - recv (interposed, libsocket's): the bytes read on that connection are copied into our own parser.
  * Of each picture only the first 64 bytes are decrypted (one ChaCha20 block: the first NAL unit's type); a keyframe is decrypted and
  * checked whole and kept as the configuration + the picture (Annex-B) in /dev/shmem/mainscreen.h264, every keyframe after the other
- * (each one decodes on its own; past 24 MB the file starts again). Every 3 s a thread asks the iPhone for a keyframe of the main screen
- * ({type: forceKeyFrame}, as the stock receiver does), so the file holds a picture every ~3 s. Every 10 s a log line (cppinch.log):
+ * (each one decodes on its own; past 24 MB the file starts again). Every 2 s a thread asks the iPhone for a keyframe of the main screen
+ * ({type: forceKeyFrame}, as the stock receiver does), so the file holds a picture every ~2 s (3 s before 1.0.26). Every 10 s a log line (cppinch.log):
  * pictures, keyframes, their sizes, the time spent here. The menu's "로그 USB에 옮기기" copies the file (v2/usb20.sh).
+ * 1.0.26: where the car was. Before each kept keyframe an SEI NAL unit (user data unregistered, UUID "WVCAP-GPS-TAG-01", text) says
+ * "k <keyframe no> <ms> <gps line>", and the GPS track read every second since the keyframe before comes first as "g <ms> <gps line>"
+ * tags (the gps line as the HMI writes /dev/shmem/carplaymenu-gps: gps1 seq lat-e5 lon-e5 heading km/h fix ignitions). Decoders skip
+ * them; tools/adas/capture_tags.py reads them back. Keyframes are asked for every 2 s (was 3).
  * Nothing is sent to the iPhone but the keyframe requests; the stock code reads and decodes as before.
  * If the stock code reads the connection with another call than recv, the log says "no bytes seen" (the next test then). */
 #ifndef MAINSCREEN_H
@@ -43,6 +47,25 @@ static volatile int g_ms_key_ok;
 static const u8 ms_start[4] = { 0, 0, 0, 1 };
 
 static void ms_log(const char *s);
+static u32 ms_now(void);                  /* ms clock (now_ms on the unit) */
+static int ms_gps_line(char *b, int n);   /* the current gps line, without its newline; 0 = none */
+
+/* the GPS track between keyframes: lines queued by the keyframe thread, written before the next keyframe (one writer, one reader) */
+#define MS_TRACK 16
+static char g_ms_track[MS_TRACK][96];
+static volatile u32 g_ms_th, g_ms_tt; /* head (written by the queue side), tail (by ms_keep) */
+static void ms_track_push(const char *t) {
+  u32 h = g_ms_th;
+  if (h - g_ms_tt >= MS_TRACK) /* full (no keyframe for 16 s): this line is not kept */
+    return;
+  char *d = g_ms_track[h % MS_TRACK];
+  u32 i = 0;
+  for (; t[i] && i < sizeof g_ms_track[0] - 1; i++)
+    d[i] = t[i];
+  d[i] = 0;
+  __sync_synchronize();
+  g_ms_th = h + 1;
+}
 
 static void ms_config(struct ms_state *st, const u8 *b, u32 n) { /* as the probe's as_plain_config: the parameter sets as Annex-B */
   u32 at = 4, p, out = 0, rn;
@@ -128,6 +151,31 @@ static void ms_write(struct ms_state *st, const u8 *d, u32 n) {
     st->filen += n;
   }
 }
+static const u8 ms_uuid[16] = { 'W', 'V', 'C', 'A', 'P', '-', 'G', 'P', 'S', '-', 'T', 'A', 'G', '-', '0', '1' };
+/* one text tag as an SEI NAL unit (H.264 type 6 / H.265 prefix SEI 39): payload type 5 (user data unregistered), our UUID, the text.
+ * Printable text only, so there is no 00 00 to escape. */
+static void ms_tag(struct ms_state *st, const char *t) {
+  u8 b[160];
+  u32 n = 0, l = 0;
+  while (t[l] && l < 120)
+    l++;
+  memcpy(b, ms_start, 4);
+  n = 4;
+  if (st->hevc) {
+    b[n++] = 39 << 1;
+    b[n++] = 1;
+  } else
+    b[n++] = 6;
+  b[n++] = 5;
+  b[n++] = (u8)(16 + l); /* 16 + 120 < 255: one size byte */
+  memcpy(b + n, ms_uuid, 16);
+  n += 16;
+  for (u32 i = 0; i < l; i++)
+    b[n++] = (u8)t[i] >= 32 && (u8)t[i] < 127 ? (u8)t[i] : '?';
+  b[n++] = 0x80; /* rbsp trailing bits */
+  ms_write(st, b, n);
+}
+
 /* a whole, checked keyframe: the configuration + its NAL units as Annex-B, after the ones before (each decodes on its own) */
 static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
   if (st->fd >= 0 && st->filen + st->cfgn + n + 64 > MS_CAP) {
@@ -140,7 +188,19 @@ static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
   }
   if (st->fd < 0)
     return;
-  ms_write(st, st->cfg, st->cfgn);
+  ms_write(st, st->cfg, st->cfgn); /* the parameter sets first: a tag before them would not be in a decodable unit */
+  {
+    char g[80], t[128];
+    while (g_ms_tt != g_ms_th) { /* the track since the keyframe before */
+      __sync_synchronize();
+      ms_tag(st, g_ms_track[g_ms_tt % MS_TRACK]);
+      g_ms_tt = g_ms_tt + 1;
+    }
+    if (!ms_gps_line(g, sizeof g))
+      g[0] = 0;
+    snprintf(t, sizeof t, "k %u %u %s", st->kept + 1, ms_now(), g[0] ? g : "nogps");
+    ms_tag(st, t);
+  }
   if (n >= 4 && !f[0] && !f[1] && !f[2] && f[3] == 1)
     ms_write(st, f, n);
   else
@@ -262,6 +322,23 @@ static int ms_on(void) {
   if (on < 0)
     on = flag_set("screen_probe");
   return on;
+}
+static u32 ms_now(void) { return now_ms(); }
+static int ms_gps_line(char *b, int n) { /* /dev/shmem/carplaymenu-gps (the HMI's MOST client, about 1 s): its first line */
+  int fd = open("/dev/shmem/carplaymenu-gps", 0 /* O_RDONLY */, 0), r;
+  if (fd < 0)
+    return 0;
+  r = (int)read(fd, b, n - 1);
+  close(fd);
+  if (r <= 0)
+    return 0;
+  b[r] = 0;
+  for (int i = 0; i < r; i++)
+    if (b[i] == '\n' || b[i] == '\r') {
+      b[i] = 0;
+      break;
+    }
+  return b[0] == 'g';
 }
 static void ms_log(const char *s) {
   char b[260];
@@ -413,16 +490,31 @@ static void ms_stats(void) {
   g_ms.us = 0;
 }
 
-/* every 3 s a keyframe request on the session's event channel ({type: forceKeyFrame}, no uuid = the main screen); a line every 10 s */
+/* every 2 s a keyframe request on the session's event channel ({type: forceKeyFrame}, no uuid = the main screen); a line every 10 s;
+ * every second the GPS line, queued for the next keyframe's tags when it changed */
 static void *ms_key_thread(void *arg) {
   void *ses = arg;
   u32 gen = g_ms_gen, tick = 0, sent = 0;
-  ms_log("keyframe requests every 3 s");
+  char last[80];
+  last[0] = 0; /* no = { 0 }: that is a call to __aeabi_memclr8, which the unit's libc lacks */
+  ms_log("keyframe requests every 2 s, GPS tags every 1 s");
   while (gen == g_ms_gen) {
     usleep(100000);
     if (++tick % 100 == 0)
       ms_stats();
-    if (tick % 30 || g_as_quiet)
+    if (tick % 10 == 0) {
+      char g[80], t[96];
+      u32 i = 0;
+      int got = ms_gps_line(g, sizeof g);
+      while (got && g[i] && g[i] == last[i])
+        i++;
+      if (got && (g[i] || last[i])) { /* changed */
+        snprintf(t, sizeof t, "g %u %s", now_ms(), g);
+        ms_track_push(t);
+        snprintf(last, sizeof last, "%s", g);
+      }
+    }
+    if (tick % 20 || g_as_quiet)
       continue;
     void *d = g_cf.dict_new(0, 0, g_cf.key_cb, g_cf.val_cb), *t = g_cf.str(0, "forceKeyFrame", AS_UTF8);
     int r = -6728;
