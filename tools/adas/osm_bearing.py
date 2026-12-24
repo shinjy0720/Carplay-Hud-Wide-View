@@ -40,7 +40,7 @@ def read_db(path):
     for i in range(n):
         p = cam_off + i * 16
         lat, lon, lim, typ, brg, l10, sec = struct.unpack_from('<iiBBHHH', d, p)
-        cams.append(dict(i=i, pos=p, lat=lat / 1e5, lon=lon / 1e5, lim=lim, typ=typ, brg=brg))
+        cams.append(dict(i=i, pos=p, lat=lat / 1e5, lon=lon / 1e5, lim=lim, typ=typ, brg=brg, l10=l10))
     return d, cams
 
 
@@ -111,37 +111,44 @@ def collect_segments(osm_path, want_cells):
                     cells.add(cell_of(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
                 hit = cells & want_cells
                 for c in hit:
-                    segs[c].append((a, b, dr, w.id))
+                    segs[c].append((a, b, dr, w.id, hw))
 
     H().apply_file(osm_path, locations=True)
     return segs
 
 
-def decide(cam, segs, max_dist, margin, near=30.0):
-    """Bearing in whole degrees, or None. Also returns a short reason for the statistics."""
+def decide(cam, segs, max_dist, margin, near=30.0, no_links=False, info=None):
+    """Bearing in whole degrees, or None. Also returns a short reason for the statistics.
+    info (dict) gets the chosen road class, its distance and the distance of the nearest opposite road."""
     lat, lon = cam['lat'], cam['lon']
     c0 = cell_of(lat, lon)
     best = {}   # way id -> (dist, options)
     for dl in (-1, 0, 1):
         for dn in (-1, 0, 1):
-            for a, b, dr, wid in segs.get((c0[0] + dl, c0[1] + dn), ()):
+            for a, b, dr, wid, hw in segs.get((c0[0] + dl, c0[1] + dn), ()):
                 d = seg_dist_m(lat, lon, a, b)
                 if d > near:
                     continue
                 br = bearing(a[0], a[1], b[0], b[1])
                 opts = [br] if dr == 1 else [(br + 180.0) % 360.0] if dr == -1 else [br, (br + 180.0) % 360.0]
                 if wid not in best or d < best[wid][0]:
-                    best[wid] = (d, opts, dr)
+                    best[wid] = (d, opts, dr, hw)
     if not best:
         return None, 'no road within %d m' % near
     cands = sorted(best.values(), key=lambda x: x[0])
-    d1, opts1, dr1 = cands[0]
+    d1, opts1, dr1, hw1 = cands[0]
+    if info is not None:
+        info['hw'] = hw1; info['d1'] = d1
+        opp = [d for d, opts, dr, hw in cands[1:] if any(angdiff(o, opts1[0]) >= 120.0 for o in opts)]
+        info['dopp'] = opp[0] if opp else -1
     if dr1 == 0:
         return None, 'nearest road is two-way'
     if d1 > max_dist:
         return None, 'nearest one-way road too far'
+    if no_links and hw1.endswith('_link'):
+        return None, 'nearest one-way road is a ramp'
     B = opts1[0]
-    for d, opts, dr in cands[1:]:
+    for d, opts, dr, hw in cands[1:]:
         if d > d1 + margin:
             break
         if any(angdiff(o, B) >= 120.0 for o in opts):
@@ -157,6 +164,8 @@ def main():
     ap.add_argument('--stats')
     ap.add_argument('--max-dist', type=float, default=15.0)
     ap.add_argument('--margin', type=float, default=6.0)
+    ap.add_argument('--no-links', action='store_true', help='leave cameras whose nearest one-way road is a ramp unknown')
+    ap.add_argument('--debug-csv', help='one line per camera: lat, lon, type, bearing, reason, road class, distances')
     a = ap.parse_args()
 
     d, cams = read_db(a.db)
@@ -170,8 +179,15 @@ def main():
 
     why = collections.Counter()
     bytype = collections.defaultdict(collections.Counter)
+    dbg = open(a.debug_csv, 'w') if a.debug_csv else None
+    if dbg:
+        dbg.write('lat,lon,type,limit,len10,bearing,reason,road,d1,dopp\n')
     for c in cams:
-        brg, reason = decide(c, segs, a.max_dist, a.margin)
+        info = {}
+        brg, reason = decide(c, segs, a.max_dist, a.margin, no_links=a.no_links, info=info)
+        if dbg:
+            dbg.write('%.5f,%.5f,%d,%d,%d,%s,%s,%s,%.1f,%.1f\n' % (c['lat'], c['lon'], c['typ'], c['lim'], c['l10'],
+                      '' if brg is None else brg, reason, info.get('hw', ''), info.get('d1', -1), info.get('dopp', -1)))
         why[reason] += 1
         bytype[c['typ']][reason] += 1
         struct.pack_into('<H', d, c['pos'] + 10, BRG_UNKNOWN if brg is None else brg)
@@ -184,7 +200,7 @@ def main():
     for t in sorted(bytype):
         tot = sum(bytype[t].values())
         lines.append('type %d %-14s %6d, set %6d (%.1f %%)' % (t, names.get(t, '?'), tot, bytype[t]['set'], 100.0 * bytype[t]['set'] / max(1, tot)))
-    lines.append('params: max-dist %.0f m, margin %.0f m; roads (c) OpenStreetMap contributors, ODbL' % (a.max_dist, a.margin))
+    lines.append('params: max-dist %.0f m, margin %.0f m%s; roads (c) OpenStreetMap contributors, ODbL' % (a.max_dist, a.margin, ', no ramps' if a.no_links else ''))
     text = '\n'.join(lines) + '\n'
     sys.stdout.write(text)
     if a.stats:
