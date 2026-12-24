@@ -1206,9 +1206,19 @@ void snowFall(const View &v, u32 count) {
     x += sw < 3 ? sw : sw < 6 ? 4 - sw : sw - 8;
     if (x < 0 || x >= W)
       continue;
-    g_px[y * W + x] = flake;
-    if ((h & 7u) == 0 && x + 1 < W && y + 1 < 87)  // a few bigger ones
-      g_px[y * W + x + 1] = flake, g_px[(y + 1) * W + x] = soft, g_px[(y + 1) * W + x + 1] = soft;
+    // 12/24 (사용자 '눈도 좀 키워'): 1점 → 2x2 송이, 넷 중 하나는 3x3 십자 + 흐린 모서리, 여덟 중 하나는 5칸 별 모양 결정
+    const u32 sz = (h >> 9) & 7u;
+    if (sz == 0) {  // 큰 결정: 가운데 2x2 + 위아래·좌우로 한 칸씩 + 대각 흐린 점
+      for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) seasonDot(x + i, y + j, flake);
+      seasonDot(x, y - 1, flake), seasonDot(x + 1, y - 1, soft), seasonDot(x, y + 2, soft), seasonDot(x + 1, y + 2, flake);
+      seasonDot(x - 1, y, flake), seasonDot(x - 1, y + 1, soft), seasonDot(x + 2, y, soft), seasonDot(x + 2, y + 1, flake);
+      seasonDot(x - 1, y - 1, soft), seasonDot(x + 2, y + 2, soft), seasonDot(x + 2, y - 1, soft), seasonDot(x - 1, y + 2, soft);
+    } else if (sz <= 2) {  // 중간: 3x3 십자 + 흐린 모서리
+      seasonDot(x, y, flake), seasonDot(x - 1, y, flake), seasonDot(x + 1, y, flake), seasonDot(x, y - 1, flake), seasonDot(x, y + 1, flake);
+      seasonDot(x - 1, y - 1, soft), seasonDot(x + 1, y + 1, soft), seasonDot(x + 1, y - 1, soft), seasonDot(x - 1, y + 1, soft);
+    } else {  // 작은 송이: 2x2(아래 줄은 흐리게)
+      seasonDot(x, y, flake), seasonDot(x + 1, y, flake), seasonDot(x, y + 1, soft), seasonDot(x + 1, y + 1, flake);
+    }
   }
 }
 // the line at the top when nothing warns (12/19): wideview_tag picks it. The red word is MINI's Chili Red (the gear M's red).
