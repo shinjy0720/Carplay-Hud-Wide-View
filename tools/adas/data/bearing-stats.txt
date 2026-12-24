@@ -1,0 +1,18 @@
+cameras 32818, bearing set 7004 (21.3 %)
+  nearest road is two-way           23084
+  set                                7004
+  opposite direction nearby          1490
+  no road within 30 m                 781
+  nearest one-way road too far        459
+type 1 speed           12539, set   1849 (14.7 %)
+type 2 signal          19047, set   4322 (22.7 %)
+type 4 section start     645, set    428 (66.4 %)
+type 5 section end       587, set    405 (69.0 %)
+OSM speed camera nodes 739:
+  osm camera not on a clear one-way road          417
+  AGREE                                           128
+  osm camera, no public camera within 30 m        105
+  public camera unknown                            59
+  OPPOSITE                                         21
+  other angle                                       9
+params: max-dist 15 m, margin 6 m; roads (c) OpenStreetMap contributors, ODbL
