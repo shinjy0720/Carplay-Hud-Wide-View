@@ -598,7 +598,7 @@ void tachoRow(const View &v);
 void drawFree(const View &v);
 void bigSign(int x, int y, bool large, u32 limit, bool over);
 void signSized(int x, int y, int d, int did, int fid, u32 sz2, u32 sz3, u32 limit, bool over);
-void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr);
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr, bool big = false);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
   if (!v.rbExit || v.kind < kRound || v.kind > kRound + 7)
@@ -1063,33 +1063,36 @@ void bigSign(int x, int y, bool large, u32 limit, bool over) {
 }
 // 1.0.30: a section's block (routed top, and the cleared middle without a route): the larger sign at (sx, sy); from x0 "구간 평균 86 km/h"
 // on baseline ya, the remaining section as a bar (y yb..yb+4) to x1, "남은 3.2km" right-aligned at x1 on baseline yr
-void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr) {
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr, bool big) {
+  // big (1.0.32, the user 12/25: no route, larger): the 50 px sign, 16 px words, 26 px average, a 6 px bar
   const u16 white = cWhite(), c = v.secOver ? cRed() : white;
-  const WvFont *t12 = font(false, 12);
-  bigSign(sx, sy, false, v.secLimit, v.secOver);
+  const WvFont *tl = font(false, big ? 16 : 12), *tu = big ? font(false, 15) : tl;
+  const int bh = big ? 6 : 4;
+  bigSign(sx, sy, big, v.secLimit, v.secOver);
   char a[8];
   utoa(a, sizeof a, v.secAvg);
-  int e = text(t12, x0, ya, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
-  e = text(font(true, 24), e, ya, a, c) + 3;
-  text(t12, e, ya, "km/h", c);
-  rect(x0, yb, x1, yb + 4, cBarBg());
+  int e = text(tl, x0, ya, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
+  e = text(font(true, big ? 26 : 24), e, ya, a, c) + 3;
+  text(tu, e, ya, "km/h", c);
+  rect(x0, yb, x1, yb + bh, cBarBg());
   if (v.secFrac)
-    rect(x0, yb, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), yb + 4, c);
-  int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
-  int rx = text(t12, x1 - w, yr, "\xeb\x82\xa8\xec\x9d\x80 ", white);
-  rx = text(t12, rx, yr, v.secNum, white) + 1;
-  text(t12, rx, yr, v.secUnit, white);
+    rect(x0, yb, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), yb + bh, c);
+  int w = textW(tl, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(tl, v.secNum) + 1 + textW(tl, v.secUnit);  // 남은
+  int rx = text(tl, x1 - w, yr, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+  rx = text(tl, rx, yr, v.secNum, white) + 1;
+  text(tl, rx, yr, v.secUnit, white);
 }
 // no route, nothing in the middle: the camera or section in the space above the divider, centred and larger
 void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseline 22), above the divider (87)
   const u16 white = cWhite();
   if (v.cam) {  // the sign and its distance side by side, the pair centred
-    int gw = 42 + 12 + distW(v.camNum, v.camUnit, 26, 15), x = (W - gw) >> 1;
-    bigSign(x, 36, false, v.camLimit, v.camOver);
-    dist(x + 54, 66, v.camNum, v.camUnit, 26, 15, v.camOver ? cRed() : white);
+    // 1.0.32 (the user 12/25): larger: the 50 px sign, the distance in the gear's 44 px digits
+    int gw = 50 + 14 + distW(v.camNum, v.camUnit, 44, 15), x = (W - gw) >> 1;
+    bigSign(x, 32, true, v.camLimit, v.camOver);
+    dist(x + 64, 74, v.camNum, v.camUnit, 44, 15, v.camOver ? cRed() : white);
   } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
-    const int cw = 150, x = (W - (42 + 12 + cw)) >> 1;
-    secBlock(v, x, 34, x + 54, x + 54 + cw, 50, 57, 77);
+    const int cw = 168, x = (W - (50 + 12 + cw)) >> 1;  // 1.0.32: larger (the user 12/25)
+    secBlock(v, x, 32, x + 62, x + 62 + cw, 53, 60, 82, true);
   } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
@@ -1327,34 +1330,30 @@ void drawFree(const View &v) {
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
     makerLine(v);
     centerWarn(v);
-  } else if (v.cam || v.sec || v.lim) {
+  } else if (v.cam || v.sec || v.lim) {  // 1.0.32 (the user 12/25): larger over the car: the 36 px sign, 26 px distance / 24 px average
     u32 lim = v.cam ? v.camLimit : v.sec ? v.secLimit : v.limVal;
     bool over = v.cam ? v.camOver : v.sec ? v.secOver : true;
-    mask(kWv_DISC, 4, 4, cRed());
-    if (!over)
-      mask(kWv_FACE, 7, 7, white);
-    char l[8];
-    utoa(l, sizeof l, lim);
-    text(font(true, 11), 17, 22, l, over ? white : cDark(), 1);
+    signSized(4, 2, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, lim, over);
     if (v.cam) {
-      dist(36, 25, v.camNum, v.camUnit, 17, 12, over ? cRed() : white);
+      dist(48, 31, v.camNum, v.camUnit, 26, 15, over ? cRed() : white);
     } else if (v.sec) {
       const u16 c = over ? cRed() : white;
-      mask(kWv_L_SECAVG, 36, 12, white);  // labels: y is the baseline
+      const WvFont *t12 = font(false, 12);
       char t[8];
       utoa(t, sizeof t, v.secAvg);
-      int ax = text(font(true, 17), 36, 31, t, c) + 2;
-      int ke = ax + maskW(kWv_L_KMH);
-      mask(kWv_L_KMH, ax, 31, c);
-      int bx0 = ke + 8, bx1 = v.gear ? kEtaCx - 30 : W - 4;  // the remaining section: a bar to the right edge (beta.35: to the gear)
-      rect(bx0, 22, bx1, 26, cBarBg());
+      int e = text(t12, 48, 21, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 5;  // 구간 평균
+      e = text(font(true, 24), e, 21, t, c) + 2;
+      text(t12, e, 21, "km/h", c);
+      const int bx0 = 48, bx1 = v.gear ? kEtaCx - 30 : W - 4;  // the remaining section: a bar to the right edge (to the gear)
+      rect(bx0, 27, bx1, 32, cBarBg());
       if (v.secFrac)
-        rect(bx0, 22, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 26, c);
-      const WvFont *t10 = font(false, 10);
-      int w = textW(t10, v.secNum) + 1 + textW(t10, v.secUnit);
-      int e = text(t10, bx1 - w, 16, v.secNum, white) + 1;
-      text(t10, e, 16, v.secUnit, white);
-      mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
+        rect(bx0, 27, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 32, c);
+      if (!v.gear) {  // 남은 1.8km at the right (with the gear there is no room)
+        int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);
+        int rx = text(t12, bx1 - w, 21, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+        rx = text(t12, rx, 21, v.secNum, white) + 1;
+        text(t12, rx, 21, v.secUnit, white);
+      }
     }
   } else {  // nothing to warn about: the maker's line, centred at the top (also with the middle cleared)
     makerLine(v);  // centred at the top: the menu's choice (Made by. Musthav in royal blue, MINI. NOT NORMAL, MINI. BIG LOVE, or nothing)
