@@ -629,6 +629,14 @@ struct Box {
   int x, y, w;
 };
 bool camLayout(const View &v) { return v.cam || v.sec || v.nl >= 5; }
+// where the divider's mode word (mid / green / sports, at its right end) begins (1.1.1: one place for it); none shown: 250, so
+// "stop 4 px before it" leaves the usual right edge 246
+int modeWordX(const View &v) {
+  if (v.mode < 1 || v.mode > 3)
+    return 250;
+  const WvMask &m = kWvMasks[kWv_MODE_MID + v.mode - 1];
+  return 246 - (m.bx + (int)m.w);
+}
 // the current turn's name: draw() and rgwide.cpp's scrolling use the same box
 Box topNameBox(const View &v) {
   const bool lanes = v.nl > 0;
@@ -641,12 +649,8 @@ Box topNameBox(const View &v) {
     b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
-  if (v.mode >= 1 && v.mode <= 3) {  // 1.0.32 (the user 12/25: a long name ran under "sports"): stop before the divider's mode word
-    const WvMask &m = kWvMasks[kWv_MODE_MID + v.mode - 1];
-    const int right = 246 - (m.bx + (int)m.w) - 4;
-    if (b.x + b.w > right)
-      b.w = right - b.x;
-  }
+  if (b.x + b.w > modeWordX(v) - 4)  // 1.0.32 (the user 12/25: a long name ran under "sports"): stop before the divider's mode word
+    b.w = modeWordX(v) - 4 - b.x;
   return b;
 }
 Box nextNameBox(const View &v) {
@@ -692,8 +696,7 @@ void modeWord(const View &v) {
   if (v.mode < 1 || v.mode > 3)
     return;
   const int id = kWv_MODE_MID + v.mode - 1;
-  const WvMask &m = kWvMasks[id];
-  const int x = 246 - (m.bx + (int)m.w), lead = x + kWvModeLead[v.mode - 1];
+  const int x = modeWordX(v), lead = x + kWvModeLead[v.mode - 1];
   const u16 c = v.mode == 3 ? cRed() : v.mode == 2 ? cGreen() : cWhite();
   for (int y = 87; y <= 88; y++)  // the line ends where the word begins
     for (int i = lead + 1; i < W; i++)
@@ -1103,7 +1106,10 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
     dist(x + 64, 74, v.camNum, v.camUnit, 44, 15, v.camOver ? cRed() : white);
   } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
     const int cw = 168, x = (W - (50 + 12 + cw)) >> 1;  // 1.0.32: larger (the user 12/25)
-    secBlock(v, x, 32, x + 62, x + 62 + cw, 53, 60, 82, true);
+    int x1 = x + 62 + cw;
+    if (x1 > modeWordX(v) - 4)  // 1.1.1: "남은 3.2km" (baseline 82) stops before the divider's mode word (it ran into "mid")
+      x1 = modeWordX(v) - 4;
+    secBlock(v, x, 32, x + 62, x1, 53, 60, 82, true);
   } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
