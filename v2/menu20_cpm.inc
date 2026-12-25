@@ -191,6 +191,36 @@ void status(int k) {
   for (int j = 0; j < 3; j++)
     rowsShow(&kLabels[j], 1, j == k);
 }
+// 1.1.1 (the user 12/25): the log copy's labels under its row (menu20.py LOG_LABELS): 0 copying, 1 done, 2 no USB stick, 3 cannot
+// write, 4 no logs yet, 5 another failure; -1 hides them all
+const unsigned kLogLabels[6] = { @LOGLBL@ };
+void logStatus(int k) {
+  for (int j = 0; j < 6; j++)
+    rowsShow(&kLogLabels[j], 1, j == k);
+}
+bool has(const char *s, const char *w) {  // no strstr here
+  for (; *s; s++) {
+    int i = 0;
+    while (w[i] && s[i] == w[i])
+      i++;
+    if (!w[i])
+      return true;
+  }
+  return false;
+}
+int logKind(int st, const char *line) {  // usb20.sh logs(): its result line
+  if (st == 2)
+    return 1;
+  if (st != 3)
+    return 5;
+  if (has(line, "no USB stick"))
+    return 2;
+  if (has(line, "read-only") || has(line, "could not be written") || has(line, "cannot make"))
+    return 3;
+  if (has(line, "no logs yet"))
+    return 4;
+  return 5;
+}
 const char *const kCpa = "/dev/shmem/carplaymenu-cpa.sh";
 const char *volatile g_act = "update";
 volatile unsigned g_model = kModel;
@@ -232,14 +262,18 @@ bool writeScript() {
 void *thread(void *) {
   unsigned run = __atomic_add_fetch(&g_runs, 1, __ATOMIC_ACQ_REL);
   char m[220], line[180];
-  const bool update = g_act[0] == 'u' && g_act[1] == 'p';
+  const bool update = g_act[0] == 'u' && g_act[1] == 'p', logs = g_act[0] == 'l';
   if (update)
     status(0);  // beta.67: "업데이트 중입니다..."
+  if (logs)
+    logStatus(0);  // 1.1.1: "로그 옮기는 중입니다..."
   unlink(kRes);
   if (!writeScript()) {
     logLine("CarPlayMenu: USB: the script could not be written to /dev/shmem");
     if (update)
       status(2);
+    if (logs)
+      logStatus(5);
     g_busy = 0;
     return 0;
   }
@@ -268,6 +302,8 @@ void *thread(void *) {
       logLine("CarPlayMenu: USB: the menu may not start it: connect CarPlay and press it again");
       if (update)
         status(2);
+      if (logs)
+        logStatus(5);
       g_busy = 0;
       return 0;
     }
@@ -283,6 +319,8 @@ void *thread(void *) {
   logLine(m);
   if (update)  // beta.67: done (it stays until the restart) or failed
     status(st == 2 ? 1 : 2);
+  if (logs)  // 1.1.1: done, or why not (it stays until the next press)
+    logStatus(logKind(st, line));
   g_busy = 0;
   if (st == 2 && g_app) {
     unsigned md = g_model;
@@ -637,6 +675,7 @@ void wvRegister(bmw::PluginApp *self) {
 void wvTicks(bmw::PluginApp *self) {
   self->updateModel(usbup::kModel, false);  // beta.18
   usbup::status(-1);  // beta.67: the update's labels hidden until it runs
+  usbup::logStatus(-1);  // 1.1.1: the log copy's too
   wvColTicks(self);  // beta.19
   self->updateModel(usbup::kModelLogs, false);
   self->updateModel(usbup::kModelRm, false);  // beta.48

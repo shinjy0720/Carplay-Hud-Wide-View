@@ -72,7 +72,7 @@ The menu follows the iDrive language (Korean or English).
 
 | Version | Changes |
 |---|---|
-| 1.1.1 | Cleared centre + zone: "남은 3.2km" no longer runs into the mode word |
+| 1.1.1 | Cleared centre + zone: "남은 3.2km" no longer runs into the mode word · "Copy logs to USB" shows its progress and result (why it failed) under the row |
 | 1.1.0 | Same as 1.0.33, the version name only |
 | 1.0.33 | Clean-up: the glow's colour with no distance yet, the glow worked out once per arrow |
 | 1.0.32 | Glow on the smaller arrow too, the zone's lanes right of the cluster speed, cameras and zones larger, long names slide |

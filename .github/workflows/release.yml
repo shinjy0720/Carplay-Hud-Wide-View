@@ -71,6 +71,17 @@ jobs:
           if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
           printf '\n---\n빌드: st1ng 2.0 + v2/patch20.py (이 레포만으로). 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' >> NOTES.md
 
+      - name: Same version again (the user 12/25: a fix without a new version) - the tag moves to this commit
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'false' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/v${VER}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v${VER}" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            echo "tag v${VER} moved to $GITHUB_SHA (the release's files are replaced below)"
+          fi
+
       - name: Publish
         if: ${{ github.event_name != 'pull_request' && github.event.inputs.publish != 'false' }}
         uses: softprops/action-gh-release@v2
@@ -79,6 +90,7 @@ jobs:
           name: CP Wide View V${{ env.VER }}
           prerelease: ${{ contains(env.VER, '-') }}
           body_path: NOTES.md
+          overwrite_files: true
           files: |
             out/mini-hud-payload-V${{ env.VER }}.zip
             out/SHA256SUMS.txt
