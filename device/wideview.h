@@ -43,6 +43,38 @@ inline u16 mix(u16 d, u16 c, u32 a) {
   return (u16)(0x8000u | (r << 10) | (g << 5) | b);
 }
 
+// glow (the user 12/25, test): around the pixels of colour src in the box, black pixels within r (1..4) px get halo, dimmer
+// further out (the HUD adds light: a dim pixel is a faint glow). g_glow: 0 off, 1 the arrow's own colour, 2 cyan
+int g_glow = 0;
+void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo, int r) {
+  static const u8 fall[5] = { 0, 110, 62, 34, 18 };  // brightness /256 at distance 1..4
+  static u8 near[W * H];
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W) x1 = W;
+  if (y1 > H) y1 = H;
+  const u32 hr = (halo >> 10) & 31, hg = (halo >> 5) & 31, hb = halo & 31;
+  for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++) {
+      u8 best = 0;
+      if (g_px[y * W + x] == kBlack)
+        for (int dy = -r; dy <= r; dy++)
+          for (int dx = -r; dx <= r; dx++) {
+            int qx = x + dx, qy = y + dy, d2 = dx * dx + dy * dy;
+            if (qx < 0 || qy < 0 || qx >= W || qy >= H || d2 > r * r || g_px[qy * W + qx] != src)
+              continue;
+            int d = d2 <= 1 ? 1 : d2 <= 4 ? 2 : d2 <= 9 ? 3 : 4;
+            if (fall[d] > best)
+              best = fall[d];
+          }
+      near[y * W + x] = best;
+    }
+  for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++)
+      if (u8 f = near[y * W + x])
+        g_px[y * W + x] = (u16)(0x8000u | (((hr * f) >> 8) << 10) | (((hg * f) >> 8) << 5) | ((hb * f) >> 8));
+}
+
 void clear() {
   for (u32 i = 0; i < (u32)(W * H); i++)
     g_px[i] = kBlack;
@@ -666,6 +698,8 @@ void drawRoute(const View &v) {
   } else {
     mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
     mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
+    if (g_glow)
+      glow(kTopX - 4, 4, kTopX + 52, 84, v.green ? cGreen() : white, g_glow == 2 ? rgb(60, 210, 255) : (v.green ? cGreen() : white), 4);
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)
       ringNumber(v, kTopX + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
     dist(kTopX + 56, 40, v.dNum, v.dUnit, 26, 15, white);
