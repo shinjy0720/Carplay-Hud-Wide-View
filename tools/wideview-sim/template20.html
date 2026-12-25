@@ -145,7 +145,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="cam">카메라</label><input id="cam" type="checkbox" checked><span></span></div>
 <div class="row"><label for="camLim">제한속도</label><input id="camLim" type="number" value="60" min="10" max="130" step="10"><span></span></div>
 <div class="row"><label for="camDist">카메라까지</label><input id="camDist" type="range" min="0" max="1000" step="50" value="150"><output id="camDistV"></output></div>
-<div class="row"><label for="over">과속 중</label><input id="over" type="checkbox"><span></span></div>
+<div class="row"><label for="over">과속 중 (주행 속도가 제한보다 빠르면 저절로)</label><input id="over" type="checkbox"><span></span></div>
 <div class="row"><label for="sec">구간단속</label><input id="sec" type="checkbox"><span></span></div>
 <div class="row"><label for="secLim">구간 제한</label><input id="secLim" type="number" value="80" min="10" max="130" step="10"><span></span></div>
 <div class="row"><label for="secAvg">구간 평균</label><input id="secAvg" type="range" min="0" max="130" step="1" value="74"><output id="secAvgV"></output></div>
@@ -337,7 +337,8 @@ function draw() {
   ex.set(32, +$('remUnit').value);
   const k = AA ? 0 : n('nl'); ex.set(8, k); lanes.slice(0, k).forEach((l, i) => ex.lane(i, l.r, l.b));
   ex.set(4, AA ? 0 : on('next')); ex.set(5, n('nType')); ex.set(7, n('nAngle')); ex.set(6, n('nStep')); setStr(1, $('nRoad').value);  // AA (user 12/19): no next turn, no lanes
-  const cam = on('cam'), sec = on('sec'), over = on('over');
+  // 1.0.32 (the user 12/25): speeding as in the car: the driving speed over the limit (rgadas.h v.over), or the box ticked
+  const cam = on('cam'), sec = on('sec'), over = on('over') || n('spd') > n(sec ? 'secLim' : 'camLim') ? 1 : 0;
   ex.set(20, cam || sec || over ? 1 : 0);
   ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(50, Math.round(n('camDist') / 50) * 50) : 0); ex.set(24, over);
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50);
