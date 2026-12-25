@@ -164,6 +164,16 @@ USB_LABELS = [
     (1731, 1734, 607, 'Update done: press Restart to apply', '업데이트 완료. 재시작하여 적용을 눌러주세요.'),
     (1732, 1735, 608, 'Update failed: Copy logs to USB to see why', '업데이트 실패. 로그 USB에 옮기기로 확인하세요.'),
 ]
+# 1.1.1 (the user 12/25: "로그저장은 눌러도 반응이 딱히 없는게 맞나"): the same under "로그 USB에 옮기기" (menu20_cpm.inc usbup::logStatus,
+# from usb20.sh's result line): (component, text model, text, English, Korean)
+LOG_LABELS = [
+    (1736, 1742, 609, 'Copying logs to USB...', '로그 옮기는 중입니다...'),
+    (1737, 1743, 610, 'Logs copied: mini_hud_logs folder on the USB stick', '로그를 옮겼습니다. USB의 mini_hud_logs 폴더를 보세요.'),
+    (1738, 1744, 611, 'Failed: no USB stick found', '실패: USB를 찾지 못했습니다.'),
+    (1739, 1745, 612, 'Failed: cannot write to the USB stick', '실패: USB에 쓸 수 없습니다 (쓰기 금지?).'),
+    (1740, 1746, 613, 'Failed: no logs yet (connect CarPlay, drive, press again)', '실패: 아직 로그가 없습니다. 카플레이 연결 후 달린 뒤 다시.'),
+    (1741, 1747, 614, 'Failed: see /dev/shmem/carplaymenu-usb.log', '실패: 이유는 HUD 로그에 있습니다.'),
+]
 
 
 def row_ids(k):  # action, component, bool model, text model, text
@@ -269,7 +279,7 @@ def xml(s):
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
     for a, c, m, t, x, en, kr in USB_ROWS:
         mods += ['<raBoolModel id="%d"/>' % m, '<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x)]
-    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x) for c, t, x, en, kr in USB_LABELS]  # beta.67
+    mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (t, x) for c, t, x, en, kr in USB_LABELS + LOG_LABELS]
     mods += ['<textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (TXM_MOV, TXT_MOV)]
     for j in range(len(MOVES)):
         a, c, m, t, x = mov_ids(j)
@@ -381,6 +391,12 @@ def xml(s):
     lbl = ''.join('\n%s<label id="%d" model="%d" text=""><properties><property id="2" value="false"/>'
                   '</properties></label>' % (m.group(1), c, t) for c, t, x, en, kr in USB_LABELS)  # (hidden at start by wvTicks)
     usb = usb[:i] + lbl + usb[i:]
+    # 1.1.1: the log copy's labels right under its row, the same way
+    first = '\n%s<checkbox action="%d" ' % (m.group(1), USB_ROWS[1][0])
+    i = usb.index('\n', usb.index(first) + len(first))
+    lbl = ''.join('\n%s<label id="%d" model="%d" text=""><properties><property id="2" value="false"/>'
+                  '</properties></label>' % (m.group(1), c, t) for c, t, x, en, kr in LOG_LABELS)
+    usb = usb[:i] + lbl + usb[i:]
     s = s[:m.start()] + usb + s[m.start():]
     return s
 
@@ -401,7 +417,7 @@ def texts(s, ko_path):
     for a, c, m, t, x, en, kr in USB_ROWS:
         add[x] = en
         ko[x] = kr
-    for c, t, x, en, kr in USB_LABELS:  # beta.67
+    for c, t, x, en, kr in USB_LABELS + LOG_LABELS:  # beta.67, 1.1.1
         add[x] = en
         ko[x] = kr
     add[TXT_MOV] = 'Car crossing time (no route)'
@@ -465,6 +481,7 @@ def cpm(s):
     code = code.replace('@LA@', '%d' % USB_ROWS[1][0]).replace('@LM@', '%d' % USB_ROWS[1][2])
     code = code.replace('@RA@', '%d' % USB_ROWS[2][0]).replace('@RM@', '%d' % USB_ROWS[2][2])
     code = code.replace('@USBLBL@', ', '.join('%du' % c for c, t, x, en, kr in USB_LABELS))  # beta.67
+    code = code.replace('@LOGLBL@', ', '.join('%du' % c for c, t, x, en, kr in LOG_LABELS))  # 1.1.1
     code = code.replace('@ROWSTUBS@', ', '.join('onWvRow<%d>' % k for k in range(len(ROWS))))
     code = code.replace('@MIDSTUBS@', ', '.join('onWvMid<%d>' % k for k in range(len(MIDS))))
     code = code.replace('@PICKSTUBS@', ', '.join('onWvPick<%d>' % k for k in range(len(picks))))
