@@ -140,7 +140,7 @@ u8 cfgDigit(const char *name, u8 lo, u8 hi, u8 dflt) {
 }
 
 struct Opts {
-  bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear, modeWord;
+  bool on, eta, lanes, song, addr, blink, move, clim, tacho, gear, modeWord, glow;
   // beta.64 (the user 12/18: the menu in 경로 안내중 / 안심 주행중, each 상단 / 하단): the no-route ones (rgw_step puts them in place of
   // song / clim / tacho / gear without a route), the next turn (was eta's), the cameras with and without a route, the drive time
   bool songF, climF, tachoF, gearF, next, adasR, adasF, drive;
@@ -172,6 +172,7 @@ const Opts &opts(u32 now) {
     g_o.tacho = !has("hud_tacho_off");
     g_o.gear = !has("hud_gear_off");  // beta.35
     g_o.modeWord = !has("hud_mode_word_off");  // beta.42
+    g_o.glow = wv::g_glow = !has("hud_glow_off");  // 1.0.31: the arrow's glow (ticked by default)
     g_o.songF = !has("free_song_off"), g_o.climF = !has("free_climate_off"), g_o.tachoF = !has("free_tacho_off");  // beta.64
     g_o.gearF = !has("free_gear_off"), g_o.next = !has("hud_next_off"), g_o.drive = !has("free_drive_off");
     g_o.adasR = !has("hud_adas_off"), g_o.adasF = !has("free_adas_off");
@@ -749,7 +750,8 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   u32 id = manId(g.type, g.road);
   bool near = id == s_gId && s_gM <= 150u;
   s_gId = id, s_gM = m;
-  v.green = o.blink && turn && m <= 50 && near;  // 2.0: one surface, no blink pair: the last 50 m green (see v2/README.md)
+  // 2.0: one surface, no blink pair: the last 50 m green (see v2/README.md); 1.0.31 (the user 12/25): not with the glow (its red says it)
+  v.green = o.blink && !o.glow && turn && m <= 50 && near;
   if ((m >= 100 && m < 1000) || v.green)
     m = udiv(m + 5, 10) * 10;
   wv::fmtDist(m, v.dNum, sizeof v.dNum, &v.dUnit);
