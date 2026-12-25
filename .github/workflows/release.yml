@@ -71,7 +71,7 @@ jobs:
           if [ -f "$f" ]; then cp "$f" NOTES.md; else echo "CarPlay HUD Wide View ${VER}" > NOTES.md; fi
           printf '\n---\n빌드: st1ng 2.0 + v2/patch20.py (이 레포만으로). 플러그인 라이선스: PolyForm Noncommercial 1.0.0. 글꼴: Pretendard (SIL OFL 1.1).\n' >> NOTES.md
 
-      - name: Same version again (the user 12/25: a fix without a new version) - the tag moves to this commit
+      - name: Same version again - the tag moves to this commit (a fix without a new version, 12/25)
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'false' }}
         shell: bash
         env:
