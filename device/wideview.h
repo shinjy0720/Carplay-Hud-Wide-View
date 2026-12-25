@@ -48,6 +48,8 @@ inline u16 mix(u16 d, u16 c, u32 a) {
 // a bright outline (2 px), then a soft fall over 4 more. Not the next turn's small arrow.
 bool g_glow = true;
 u16 glowByDist(const char *num, const char *unit) {  // blue far, then yellow-green, amber, orange, red near
+  if (!num[0])
+    return rgb(70, 175, 255);  // 1.0.33: no distance yet: far (it read 0 m, red)
   u32 m = 0;
   for (const char *p = num; *p && *p != '.'; p++)
     if (*p >= '0' && *p <= '9')
@@ -58,6 +60,8 @@ u16 glowByDist(const char *num, const char *unit) {  // blue far, then yellow-gr
 }
 // around the pixels of colour src in the box: every other pixel within 6 px gets the halo colour, fainter with the distance (the
 // brighter of it and what is there, per channel: the arrow's soft edge blends in, the grey road and ring stay)
+// 1.0.33: the halo map is kept while the box, src and the box's pixels are the same (the arrow changes at a turn, not every frame):
+// a sum of the box's pixels finds a change; about 170 neighbour reads a pixel otherwise, every picture
 void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo) {
   static const u8 fall[7] = { 0, 255, 235, 150, 85, 45, 20 };  // /256 at distance 1..6
   static u8 near[W * H];
@@ -67,7 +71,16 @@ void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo) {
   if (x1 > W) x1 = W;
   if (y1 > H) y1 = H;
   const u32 hr = (halo >> 10) & 31, hg = (halo >> 5) & 31, hb = halo & 31;
+  static int kx0 = -1, ky0, kx1, ky1;
+  static u16 ksrc;
+  static u32 ksum;
+  u32 sum = 0;
   for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++)
+      sum = sum * 31u + g_px[y * W + x];
+  const bool same = kx0 == x0 && ky0 == y0 && kx1 == x1 && ky1 == y1 && ksrc == src && ksum == sum;
+  kx0 = x0, ky0 = y0, kx1 = x1, ky1 = y1, ksrc = src, ksum = sum;
+  for (int y = y0; y < y1 && !same; y++)
     for (int x = x0; x < x1; x++) {
       u8 best = 0;
       if (g_px[y * W + x] != src)
@@ -641,7 +654,7 @@ Box nextNameBox(const View &v) {
   b.x = kRowX + 26 + distW(v.nNum, v.nUnit, 14, 10) + 7, b.y = 111, b.w = 246 - b.x;
   return b;
 }
-const u32 kTopSizes[4] = { 18, 16, 14, 12 }, kNextSizes[3] = { 18, 16, 14 };
+const u32 kNextSizes[3] = { 18, 16, 14 };
 // 1.0.32 (the user 12/25: long names too small): the current turn's name at 18 or 16 px, else the whole of it sliding at 16
 const u32 kTopName[2] = { 18, 16 };
 // how much wider than its box the name is at the scrolling size (0: it fits, no scrolling)
@@ -723,10 +736,8 @@ void drawRoute(const View &v) {
       char l[8];
       utoa(l, sizeof l, v.camLimit);
       text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      {  // 4 lanes and more: the camera distance under the sign, the lanes right next to the sign
-        int cw = distW(v.camNum, v.camUnit, 15, 12);
-        dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
-      }
+      int cw = distW(v.camNum, v.camUnit, 15, 12);  // 4 lanes and more: the distance under the sign, the lanes right next to it
+      dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
     } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes
       secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
