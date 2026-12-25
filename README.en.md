@@ -6,7 +6,7 @@ Draws CarPlay route guidance on the HUD of BMW / MINI NBT Evo head units as **on
 
 The stock HUD guidance is a small arrow box and a text box. Wide View puts a whole bitmap into the cluster's **junction-view slot (248 × 116)**, which the cluster keeps for the factory navigation, and shows the turn arrow, distance, direction, lanes, speed cameras, average-speed zones, arrival and the next turn on one screen.
 
-- **Current version: 1.0.23** (2026-12-24) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **Current version: 1.1.1** (2026-12-25) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - Used in cars: MINI F5x (6WA analogue cluster + HUD, 6WB digital cluster + HUD)
 - Android Auto edition: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 edition: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F-series (X2) edition: BMW_F_Carplay_Hud_Wide_View (private)
 
@@ -21,16 +21,21 @@ The stock HUD guidance is a small arrow box and a text box. Wide View puts a who
 ## What it shows
 
 **With a route**
-- Turn arrow, distance and direction, lane guidance, arrival time and remaining distance, a green blink just before the turn, the next turn
-- Speed cameras and average-speed zones (limit sign, distance, zone average)
+- Turn arrow, distance and direction, lane guidance (up to 8 lanes), arrival time and remaining distance, the next turn
+- **Arrow glow** (1.0.31+, on by default): the outline's colour by the distance left — over 90 m blue, 71–90 yellow-green, 51–70 amber, 36–50 orange, 35 m and less red. Off: the plain arrow and the green blink before the turn
+- Long direction names: never shrunk below 16 px or cut, they slide; they stop before the mode word at the divider's end
+- Speed cameras (limit sign, distance, red when speeding); larger with 3 lanes or fewer
+- **Average-speed zones**: the whole top for a larger sign, the zone average, the remaining zone as a bar and a distance (no arrival time or top lanes); the lanes, if any, in the next-turn row right of the cluster's speed
 - Gear (S and M always, others for 4 s on a change), 'artist - title' for 5 s on a new song, climate on a change, rev bar in Sport mode
 
 **Without a route (safe driving)**
-- Cameras, zones and speed signs, district and road, drive time
+- Cameras, zones and speed signs (larger in the cleared centre, and above the car), district and road, drive time
 - Centre: the song now (always / on a change), nothing, or a car (5 MINI models × factory paints, or a line drawing)
 - A moving car, 9 seasonal themes (plain, 2 each for winter, spring, summer and autumn), a top line
 
 **RPM gauge screen** (1.0.11+): when ticked, only shift lights, big revs, gear and a bar are drawn, fast, instead of the guidance. The shift point is set in the menu.
+
+**App screen capture test** (off by default, 1.0.22+): to read the speed-camera warning a navigation app draws on the CarPlay screen. Every 2 s one picture goes to `/dev/shmem/mainscreen.h264` (with the GPS position and heading, 1.0.26+) and is decoded in the car to read a TMAP-style warning (limit, distance) into the log (1.0.28+; not drawn on the HUD yet). The installer's "로그 받기" fetches it.
 
 ![Car paints](docs/images/wideview-0.2-car-paints.png)
 
@@ -67,6 +72,18 @@ The menu follows the iDrive language (Korean or English).
 
 | Version | Changes |
 |---|---|
+| 1.1.1 | Cleared centre + zone: "남은 3.2km" no longer runs into the mode word |
+| 1.1.0 | Same as 1.0.33, the version name only |
+| 1.0.33 | Clean-up: the glow's colour with no distance yet, the glow worked out once per arrow |
+| 1.0.32 | Glow on the smaller arrow too, the zone's lanes right of the cluster speed, cameras and zones larger, long names slide |
+| 1.0.31 | Arrow glow by distance (menu, on by default); the green blink only without it |
+| 1.0.30 | Clean-up: screen camera reading with many small red parts, the zone screen over the gear |
+| 1.0.29 | Average-speed zone: the whole top, the lanes in the next-turn row |
+| 1.0.28 | App screen capture test: the TMAP camera warning read in the car (log only) |
+| 1.0.27 | Guidance started on the phone before the ignition (KakaoNavi, Naver): updates stopped and started again when the current maneuver never comes |
+| 1.0.26 | App screen capture test: the GPS position and heading with every picture, every 2 s |
+| 1.0.25 | Winter themes: larger snowflakes |
+| 1.0.24 | Seasonal themes: larger petals and leaves |
 | 1.0.23 | App screen capture test applied at once (an automatic app reset, no reboot by hand) |
 | 1.0.22 | App screen capture test (off by default): the navigation app's CarPlay screen keyframes kept on the head unit (can its camera signs be read?) |
 | 1.0.21 | No-route driving, the HUD now and then empty for long: yielding to the BMW navigation 2 min each time (never until the ignition), retried 60 s after 8 refused claims |
@@ -89,7 +106,7 @@ Full history: [releases](https://github.com/shinjy0720/Carplay-Hud-Wide-View/rel
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (not kept in the repo)
 sh tools/preflight.sh                      # the release build + every test (about 9 min, needs /dev/shmem)
-python3 v2/build20.py out 1.0.23 tools/adas/data/cameras.bin   # build only
+python3 v2/build20.py out 1.1.1 tools/adas/data/cameras.bin   # build only
 sh v2/ci_tests.sh out                      # tests only
 ```
 

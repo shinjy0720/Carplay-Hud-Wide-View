@@ -14,25 +14,34 @@ from playwright.async_api import async_playwright
 # (label, preset or None for a heading, {id: value}, extra)
 # extra: 'song' (the song line after a change), 'clim' / 'clim_all' (the climate row), 'move' (the car coming in), 'green'
 S = [
-    ('길안내', None, None, None),
-    ('우회전 + 아래 다음 좌회전', '기본', {'dist': 320}, None),
+    ('길안내 (화살표 글로우: 남은 거리에 따라 색)', None, None, None),
+    ('우회전 1.2 km: 파랑', '기본', {'dist': 1200}, None),
+    ('80 m: 연두', '기본', {'dist': 80}, None),
+    ('60 m: 주황', '기본', {'dist': 60}, None),
+    ('45 m: 진주황', '기본', {'dist': 45}, None),
+    ('30 m: 빨강', '기본', {'dist': 30}, None),
+    ('글로우 끔: 기본 화살표', '기본', {'dist': 320, '@hud_glow_off': True}, None),
+    ('글로우 끔 + 턴 직전 초록', '턴 직전 초록', {'@hud_glow_off': True}, None),
     ('좌회전 (1.5 km)', '기본', {'type': '1', 'dist': 1500, 'road': '강변북로(일산) 방면'}, None),
     ('오른쪽 비스듬히', '기본', {'type': '50', 'dist': 650, 'road': '의정부, 판교 방면'}, None),
-    ('긴 이름 (흐르기 시작)', '긴 이름', {'cam': False}, None),
-    ('턴 직전 50 m: 초록', '턴 직전 초록', {}, None),
+    ('긴 이름: 16 px 로 흐르기 (시작)', '긴 이름', {'cam': False}, None),
+    ('긴 이름 + Sport: 모드 글씨 앞에서 멈춤', '긴 이름', {'cam': False, 'mode': '1'}, None),
     ('도착', '도착', {}, None),
     ('차로', None, None, None),
     ('차로 3개', '카메라', {'cam': False}, None),
     ('차로 4개', '차로', {}, None),
-    ('차로 5개', '차로', {'nl': 5}, None),
+    ('차로 5개 (작은 화살표도 글로우)', '차로', {'nl': 5}, None),
     ('차로 8개', '차로', {'nl': 8}, None),
     ('유턴 + 유턴 차로', '유턴', {}, None),
     ('진출 (차로 2개)', '진출', {}, None),
     ('카메라·구간단속', None, None, None),
-    ('과속카메라 150 m', '카메라', {}, None),
+    ('과속카메라 150 m (차로 3개: 크게)', '카메라', {}, None),
     ('과속카메라 + 과속 중', '카메라 과속', {}, None),
-    ('구간단속 (평균 과속)', '구간단속', {}, None),
+    ('과속카메라 + 차로 5개', '카메라', {'nl': 5}, None),
+    ('구간단속: 위쪽 전체, 차선은 아래 줄', '구간단속', {}, None),
     ('구간단속 (정상)', '구간단속', {'secAvg': 74}, None),
+    ('구간단속 + 차로 8개 (계기판 속도 오른쪽)', '구간단속', {'nl': 8}, None),
+    ('구간단속 + 차로 없음: 아래 다음 턴', '구간단속', {'nl': 0}, None),
     ('회전교차로', None, None, None),
     ('회전교차로 3번째 출구', '회전교차로', {}, None),
     ('회전교차로 1번째 출구 (오른쪽)', '회전교차로', {'type': '28', 'angle': 90}, None),
@@ -40,24 +49,41 @@ S = [
     ('구분선 아래 줄', None, None, None),
     ('곡이 바뀜 (5초)', '기본', {'dist': 320}, 'song'),
     ('공조 바뀜 (4초): 차에서 오는 값', '기본', {'dist': 320}, 'clim'),
-    ('공조: 모든 자리 (열선·A/C 는 아직 못 받음)', '기본', {'dist': 320}, 'clim_all'),
+    ('공조: 모든 자리', '기본', {'dist': 320}, 'clim_all'),
     ('Sport: 회전수 3,400', '기본', {'dist': 320, 'mode': '1', 'rpm': 3400}, None),
     ('Sport: 6,300 (빨강)', '기본', {'dist': 320, 'mode': '1', 'rpm': 6300}, None),
-    ('Sport: DME 답 없음 (--)', '기본', {'dist': 320, 'mode': '1', 'rpm': 0}, None),
     ('Green 모드 (초록 구분선)', '기본', {'dist': 320, 'mode': '2'}, None),
     ('목적지 없이 주행', None, None, None),
     ('차 (선 그림) + 동·도로·주행시간', '경로 없음 (차)', {'paint': '0'}, None),
     ('차 (색) + 동·도로·주행시간', '경로 없음 (차)', {'paint': '1'}, None),
     ('차가 지나가는 중', '경로 없음 (차)', {'paint': '1', 'carFast': '30'}, 'move'),
-    ('과속카메라', '경로 없음 카메라', {'paint': '1'}, None),
-    ('카메라 없이 과속', '경로 없음 과속', {'paint': '1'}, None),
-    ('구간단속', '경로 없음 구간단속', {'paint': '1'}, None),
+    ('차 + 과속카메라 (크게)', '경로 없음 카메라', {'paint': '1'}, None),
+    ('차 + 과속카메라, 과속 중', '경로 없음 카메라', {'paint': '1', 'over': True}, None),
+    ('차 + 카메라 없이 과속', '경로 없음 과속', {'paint': '1'}, None),
+    ('차 + 구간단속 (크게)', '경로 없음 구간단속', {'paint': '1'}, None),
     ('가운데 지금 곡', '경로 없음 노래', {}, 'song'),
-    ('가운데 비우기 + 과속카메라', '경로 없음 비우기', {}, None),
-    ('경로 없음 + 곡이 바뀜', '경로 없음 (차)', {'paint': '1'}, 'song'),
+    ('가운데 비우기 + 과속카메라 (크게)', '경로 없음 비우기', {}, None),
+    ('가운데 비우기 + 구간단속 (크게)', '경로 없음 비우기', {'cam': False, 'sec': True, 'secAvg': 86, 'secRem': 3200}, None),
+    ('가운데 비우기 + 과속 중', '경로 없음 비우기', {'over': True}, None),
+    ('계절 테마 (경로 없음)', None, None, None),
+    ('겨울 - 눈 덮인 마을', '경로 없음 (차)', {'paint': '1', 'theme': '1'}, None),
+    ('겨울 - 웨스트민스터', '경로 없음 (차)', {'paint': '1', 'theme': '2'}, None),
+    ('봄 - 벚꽃 한옥', '경로 없음 (차)', {'paint': '1', 'theme': '4'}, None),
+    ('가을 - 은행나무 공원', '경로 없음 (차)', {'paint': '1', 'theme': '7'}, None),
 ]
 
 GRAB = """() => { const h = document.getElementById('hud'); return h.toDataURL('image/png'); }"""
+
+
+async def menu_id(pg, f):  # the menu row's checkbox for a switch file (the rows move when rows are added)
+    return await pg.evaluate("""f => { const s = [...document.querySelectorAll('#menu label small')].find(e => e.textContent === f);
+                                return s ? s.parentElement.htmlFor : null; }""", f)
+
+
+async def setmenu(pg, f, off):  # a "..._off" row: ticked = on, so off = unticked
+    i = await menu_id(pg, f)
+    assert i, f
+    await setv(pg, i, not off)
 
 
 async def setv(pg, k, v):
@@ -88,11 +114,17 @@ async def main():
             await setv(pg, 'mode', '0')
             await setv(pg, 'carFast', '1')
             await setv(pg, 'car', 'f54')
-            await setv(pg, 'm15', extra == 'move')  # m15 (1.0.11's row count): the menu's "경로 없을 때 차 움직이기": the car stands in the middle unless moving
+            await setmenu(pg, 'hud_car_move_off', extra != 'move')  # the car stands in the middle unless moving
+            await setmenu(pg, 'hud_glow_off', False)
+            await setv(pg, 'theme', '0')
+            await setv(pg, 'spd', 50)
             await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", preset)
             await pg.wait_for_timeout(100)
             for k, v in sets.items():
-                await setv(pg, k, v)
+                if k[0] == '@':  # a menu switch file: True = its "_off" file present
+                    await setmenu(pg, k[1:], v)
+                else:
+                    await setv(pg, k, v)
             if extra == 'song':
                 await pg.click('#songGo')
             if extra in ('clim', 'clim_all'):
@@ -124,7 +156,7 @@ async def main():
                 out.append({'head': '%s: 선 그림 + %d가지 색' % (ko[m], len(v['paints']))})
                 await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", '경로 없음 (차)')
                 await setv(pg, 'carFast', '1')
-                await setv(pg, 'm15', False)
+                await setmenu(pg, 'hud_car_move_off', True)
                 await setv(pg, 'car', m)
                 for k in range(len(v['paints']) + 1):
                     await setv(pg, 'paint', str(k))
