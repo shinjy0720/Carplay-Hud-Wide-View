@@ -255,6 +255,7 @@ LANE_X0, LANE_X1, LANE_Y0, LANE_Y1 = 158, 246, 8, 46
 LANE_FREE_X0 = 56
 LANE_CAM_X0 = 100
 LANE_ROW_W, LANE_ROW_H = 20, 24  # 1.0.29: the lanes in the next-turn row (y 90..114)
+LANE_ROW_W2 = 16                  # 1.0.32: 7 and 8 lanes there
 
 
 def main():
@@ -324,6 +325,8 @@ def main():
             mask('LANEF%d_%s' % (n, '_'.join(d[0].upper() for d in dirs)), lane_mask(dirs, lw, lh), lw, lh)
     for dirs in LANE_DIRS:  # 1.0.29: a section's lanes in the next-turn row (under the divider), one size for every count
         mask('LANES_%s' % '_'.join(d[0].upper() for d in dirs), lane_mask(dirs, LANE_ROW_W, LANE_ROW_H), LANE_ROW_W, LANE_ROW_H)
+    for dirs in LANE_DIRS:  # 1.0.32: the same row, 7 and 8 lanes (narrower, next to the cluster's own speed)
+        mask('LANET_%s' % '_'.join(d[0].upper() for d in dirs), lane_mask(dirs, LANE_ROW_W2, LANE_ROW_H), LANE_ROW_W2, LANE_ROW_H)
     mask('NOTE', note_mask(18, 22), 18, 22)
     mask('PLAYER', player_mask(14, 24), 14, 24)  # the song row (0.2.0-beta.13)
     lv, w = player_big(48)
@@ -339,7 +342,7 @@ def main():
     def inner(d):  # the sign's white face: radius 9.5 inside the 13 px disc (hudrender.camera_sign)
         d.ellipse([0.5 * K, 0.5 * K, 19.5 * K, 19.5 * K], fill=255)
     mask('FACE', shape(20, 20, inner), 20, 20)
-    for sid, r in (('L', 25), ('M', 21)):  # the centred camera (no route, nothing in the middle): the same sign, larger
+    for sid, r in (('L', 25), ('M', 21), ('S', 18)):  # 1.0.32: S, the 36 px sign (a camera with fewer than 4 lanes)  # the centred camera (no route, nothing in the middle): the same sign, larger
         mask('DISC_' + sid, ring_mask(r, True), 2 * r, 2 * r)
         fr = 9.5 * r / 13.0  # the face keeps the small sign's proportion
         fw = 2 * int(fr + 1)
