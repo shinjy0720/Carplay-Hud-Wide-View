@@ -408,7 +408,7 @@ u32 fitSong(const char *s, int maxw, char *out, u32 cap) {
 // over != 0 (0.2.0-beta.14, the user: "…" should scroll instead): where it would be cut, the whole name at scrollSz, *over = how
 // much wider than maxw it is (the caller scrolls it); else *over = 0
 u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, char *out, u32 cap, int *over = 0,
-            u32 scrollSz = 14) {
+            u32 scrollSz = 14, bool whole = false) {
   if (over)
     *over = 0;
   for (u32 i = 0; i < ns; i++)
@@ -416,6 +416,11 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
       scopy(out, cap, name);
       return sizes[i];
     }
+  if (whole && over) {  // 1.0.32: never shortened, never smaller: the whole name at scrollSz, sliding (the current turn's name)
+    scopy(out, cap, name);
+    *over = textW(font(false, scrollSz), name) - maxw;
+    return scrollSz;
+  }
   char first[160];
   firstDirection(name, first, sizeof first);
   for (u32 i = 0; i < ns; i++)
@@ -499,6 +504,7 @@ int laneMask(u32 n, u32 bits) { return laneId(kWv_LANE1_L, 1, n, bits); }    // 
 int laneMaskC(u32 n, u32 bits) { return laneId(kWv_LANEC4_L, 4, n, bits); }  // a camera, 4+ lanes: x 100, 146 px
 int laneMaskW(u32 n, u32 bits) { return laneId(kWv_LANEF5_L, 5, n, bits); }  // no camera, 5+ lanes: x 56, 190 px
 int laneMaskS(u32 bits) { return laneId(kWv_LANES_L, 1, 1, bits); }          // 1.0.29: a section's lanes, the next-turn row, 20 x 24
+int laneMaskT(u32 bits) { return laneId(kWv_LANET_L, 1, 1, bits); }          // 1.0.32: the same, 16 x 24 (7 and 8 lanes)
 
 // ---- the state that makes one picture
 struct View {
@@ -591,7 +597,8 @@ void climateRow(const View &v);
 void tachoRow(const View &v);
 void drawFree(const View &v);
 void bigSign(int x, int y, bool large, u32 limit, bool over);
-void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr);
+void signSized(int x, int y, int d, int did, int fid, u32 sz2, u32 sz3, u32 limit, bool over);
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr, bool big = false);
 // the roundabout's exit number in the ring, centred on (cx, cy)
 void ringNumber(const View &v, int cx, int cy) {
   if (!v.rbExit || v.kind < kRound || v.kind > kRound + 7)
@@ -621,6 +628,12 @@ Box topNameBox(const View &v) {
     b.x = kTopX + 56, b.y = 78;  // beta.42 (the user 12/17): 78 always (was 72 without lanes), nearer the divider
     b.w = lanes || !(v.eta[0] || v.remNum[0] || v.gear) ? 186 : kEtaCx - 30 - b.x;  // up to the arrival column (moved right: more room)
   }
+  if (v.mode >= 1 && v.mode <= 3) {  // 1.0.32 (the user 12/25: a long name ran under "sports"): stop before the divider's mode word
+    const WvMask &m = kWvMasks[kWv_MODE_MID + v.mode - 1];
+    const int right = 246 - (m.bx + (int)m.w) - 4;
+    if (b.x + b.w > right)
+      b.w = right - b.x;
+  }
   return b;
 }
 Box nextNameBox(const View &v) {
@@ -629,25 +642,27 @@ Box nextNameBox(const View &v) {
   return b;
 }
 const u32 kTopSizes[4] = { 18, 16, 14, 12 }, kNextSizes[3] = { 18, 16, 14 };
+// 1.0.32 (the user 12/25: long names too small): the current turn's name at 18 or 16 px, else the whole of it sliding at 16
+const u32 kTopName[2] = { 18, 16 };
 // how much wider than its box the name is at the scrolling size (0: it fits, no scrolling)
-int overOf(const char *name, const Box &b, const u32 *sizes, u32 ns) {
+int overOf(const char *name, const Box &b, const u32 *sizes, u32 ns, bool whole = false) {
   if (!name[0] || b.w <= 8)
     return 0;
   char t[180];
   int over;
-  fitName(name, b.w, sizes, ns, 14, t, sizeof t, &over);
+  fitName(name, b.w, sizes, ns, whole ? 16 : 14, t, sizeof t, &over, whole ? 16 : 14, whole);
   return over > 0 ? over : 0;
 }
-int nameOver(const View &v) { return v.free ? 0 : overOf(v.name, topNameBox(v), kTopSizes, 4); }
+int nameOver(const View &v) { return v.free ? 0 : overOf(v.name, topNameBox(v), kTopName, 2, true); }
 bool nextRowShown(const View &v) { return !v.free && !v.clim && !v.song[0] && !v.tacho && v.next; }
 int nNameOver(const View &v) { return nextRowShown(v) ? overOf(v.nName, nextNameBox(v), kNextSizes, 3) : 0; }
 // a name in its box: whole if it fits, else at the scrolling size, moved left by scroll and clipped to the box
-void nameIn(const char *name, const Box &b, const u32 *sizes, u32 ns, int scroll, u16 c) {
+void nameIn(const char *name, const Box &b, const u32 *sizes, u32 ns, int scroll, u16 c, bool whole = false) {
   if (!name[0] || b.w <= 8)
     return;
   char t[180];
   int over;
-  u32 sz = fitName(name, b.w, sizes, ns, 14, t, sizeof t, &over);
+  u32 sz = fitName(name, b.w, sizes, ns, whole ? 16 : 14, t, sizeof t, &over, whole ? 16 : 14, whole);
   if (over <= 0) {
     text(font(false, sz), b.x, b.y, t, c);
     return;
@@ -693,21 +708,25 @@ void drawRoute(const View &v) {
   if (camLayout(v)) {  // the smaller arrow, the distance under it (with a camera, a section or 5 lanes and more)
     mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
     mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
+    if (g_glow)  // 1.0.32: the smaller arrow too (a camera, a section, 5 lanes and more)
+      glow(0, 0, 54, 60, v.green ? cGreen() : white, glowByDist(v.dNum, v.dUnit));
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 44 x 52 picture (hudrender.ring_centre)
       ringNumber(v, 4 + kWvRbCamX[v.kind - kRound], 4 + kWvRbCamY);
     dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
-    if (v.cam) {
+    if (v.cam && v.nl < 4) {  // 1.0.32 (the user 12/25): room enough: the 36 px sign, the distance in 24 px digits beside it
+      signSized(56, 6, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, v.camLimit, v.camOver);  // x 56..92; the lanes from x 158
+      dist(96, 35, v.camNum, v.camUnit, 24, 14, v.camOver ? cRed() : white);
+    } else if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
       if (!v.camOver)
         mask(kWv_FACE, 62, 12, white);  // the white face, the limit in dark
       char l[8];
       utoa(l, sizeof l, v.camLimit);
       text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      if (v.nl >= 4) {  // 4 lanes and more: the camera distance under the sign, the lanes right next to the sign
+      {  // 4 lanes and more: the camera distance under the sign, the lanes right next to the sign
         int cw = distW(v.camNum, v.camUnit, 15, 12);
         dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
-      } else
-        dist(90, 29, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
+      }
     } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes
       secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
@@ -720,7 +739,7 @@ void drawRoute(const View &v) {
       ringNumber(v, kTopX + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
     dist(kTopX + 56, 40, v.dNum, v.dUnit, 26, 15, white);
   }
-  nameIn(v.name, topNameBox(v), kTopSizes, 4, v.nameScroll, white);
+  nameIn(v.name, topNameBox(v), kTopName, 2, v.nameScroll, white, true);  // 1.0.32
   if (lanes && !v.sec) {  // 1.0.29: a section's lanes go under the divider
     static const int lw[9] = { 0, 88, 44, 29, 22, 17, 14, 12, 11 };
     static const int lwF[9] = { 0, 0, 0, 0, 0, 38, 31, 27, 23 };  // no camera, 5 lanes and more: from x 56 (gen_assets LANE_FREE_X0)
@@ -755,14 +774,18 @@ void drawRoute(const View &v) {
     songRow(v);
   } else if (v.tacho) {
     tachoRow(v);
-  } else if (v.sec && lanes) {  // 1.0.29 (the user 12/25): a section has the top; its lanes in the next-turn row, centred
-    const int pitch = 26, x0 = (W - (int)v.nl * pitch) >> 1;
-    for (u32 i = 0; i < v.nl; i++) {
-      int x = x0 + (int)i * pitch + 3;
-      mask(laneMaskS(v.laneBits[i]), x, 91, v.laneRec[i] ? cGreen() : white);
-      if (i + 1 < v.nl)
+  } else if (v.sec && lanes) {  // 1.0.29 (the user 12/25): a section has the top; its lanes in the next-turn row
+    // 1.0.32 (the user 12/25, 8 lanes under "50 km/h"): right of the cluster's own speed (x 74..246), centred there; 7 and 8 lanes
+    // narrower (21 / 24 px apart, 16 px lanes)
+    static const int kPitch[9] = { 26, 26, 26, 26, 26, 26, 26, 24, 21 };
+    const int n = v.nl > 8 ? 8 : (int)v.nl, pitch = kPitch[n], lw = pitch >= 24 && n < 7 ? 20 : 16;
+    const int x0 = 74 + (int)udiv((u32)(172 - n * pitch), 2);
+    for (int i = 0; i < n; i++) {
+      int x = x0 + i * pitch + ((pitch - lw) >> 1);
+      mask(lw == 20 ? laneMaskS(v.laneBits[i]) : laneMaskT(v.laneBits[i]), x, 91, v.laneRec[i] ? cGreen() : white);
+      if (i + 1 < n)
         for (int y = 92; y < 114; y += 5)
-          rect(x0 + (int)(i + 1) * pitch, y, x0 + (int)(i + 1) * pitch, y + 2, white);
+          rect(x0 + (i + 1) * pitch, y, x0 + (i + 1) * pitch, y + 2, white);
     }
   } else if (v.next) {  // the turn after this one, in grey (0.2.0-beta.10; darker in beta.15: the HUD showed 170 grey near white)
     const u16 grey = rgb(135, 140, 146);  // beta.18: half way between beta.14's (170, 175, 182) and beta.15's (100, 104, 110)
@@ -1020,48 +1043,56 @@ void tachoRow(const View &v) {
 // no route (free driving): the sign top left (camera, section or speeding), a section's bar stretched to the right edge;
 // under the divider (always drawn) "동 · 도로" and the driving time, the song in their place for 5 s when it changes
 // a speed sign of the larger size at (x, y): the red disc, the white face unless over, the limit centred
-void bigSign(int x, int y, bool large, u32 limit, bool over) {
-  const int d = large ? 50 : 42;
-  mask(large ? kWv_DISC_L : kWv_DISC_M, x, y, cRed());
+// the camera sign at (x, y): the red disc, the white face unless speeding, the limit centred. 1.0.32: any of the sizes (50 / 42 / 36)
+void signSized(int x, int y, int d, int did, int fid, u32 sz2, u32 sz3, u32 limit, bool over) {
+  mask(did, x, y, cRed());
   if (!over) {
-    int fid = large ? kWv_FACE_L : kWv_FACE_M, fo = (d - maskW(fid)) >> 1;
+    int fo = (d - maskW(fid)) >> 1;
     mask(fid, x + fo, y + fo, cWhite());
   }
   char l[8];
   utoa(l, sizeof l, limit);
-  const bool three = limit >= 100;
-  const u32 sz = large ? (three ? 17 : 24) : (three ? 15 : 17);
+  const u32 sz = limit >= 100 ? sz3 : sz2;
   text(font(true, sz), x + (d >> 1), y + (d >> 1) + (int)(sz * 7 / 20), l, over ? cWhite() : cDark(), 1);
+}
+void bigSign(int x, int y, bool large, u32 limit, bool over) {
+  if (large)
+    signSized(x, y, 50, kWv_DISC_L, kWv_FACE_L, 24, 17, limit, over);
+  else
+    signSized(x, y, 42, kWv_DISC_M, kWv_FACE_M, 17, 15, limit, over);
 }
 // 1.0.30: a section's block (routed top, and the cleared middle without a route): the larger sign at (sx, sy); from x0 "구간 평균 86 km/h"
 // on baseline ya, the remaining section as a bar (y yb..yb+4) to x1, "남은 3.2km" right-aligned at x1 on baseline yr
-void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr) {
+void secBlock(const View &v, int sx, int sy, int x0, int x1, int ya, int yb, int yr, bool big) {
+  // big (1.0.32, the user 12/25: no route, larger): the 50 px sign, 16 px words, 26 px average, a 6 px bar
   const u16 white = cWhite(), c = v.secOver ? cRed() : white;
-  const WvFont *t12 = font(false, 12);
-  bigSign(sx, sy, false, v.secLimit, v.secOver);
+  const WvFont *tl = font(false, big ? 16 : 12), *tu = big ? font(false, 15) : tl;
+  const int bh = big ? 6 : 4;
+  bigSign(sx, sy, big, v.secLimit, v.secOver);
   char a[8];
   utoa(a, sizeof a, v.secAvg);
-  int e = text(t12, x0, ya, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
-  e = text(font(true, 24), e, ya, a, c) + 3;
-  text(t12, e, ya, "km/h", c);
-  rect(x0, yb, x1, yb + 4, cBarBg());
+  int e = text(tl, x0, ya, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 6;  // 구간 평균
+  e = text(font(true, big ? 26 : 24), e, ya, a, c) + 3;
+  text(tu, e, ya, "km/h", c);
+  rect(x0, yb, x1, yb + bh, cBarBg());
   if (v.secFrac)
-    rect(x0, yb, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), yb + 4, c);
-  int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);  // 남은
-  int rx = text(t12, x1 - w, yr, "\xeb\x82\xa8\xec\x9d\x80 ", white);
-  rx = text(t12, rx, yr, v.secNum, white) + 1;
-  text(t12, rx, yr, v.secUnit, white);
+    rect(x0, yb, x0 + (int)udiv((int)v.secFrac * (x1 - x0), 96), yb + bh, c);
+  int w = textW(tl, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(tl, v.secNum) + 1 + textW(tl, v.secUnit);  // 남은
+  int rx = text(tl, x1 - w, yr, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+  rx = text(tl, rx, yr, v.secNum, white) + 1;
+  text(tl, rx, yr, v.secUnit, white);
 }
 // no route, nothing in the middle: the camera or section in the space above the divider, centred and larger
 void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseline 22), above the divider (87)
   const u16 white = cWhite();
   if (v.cam) {  // the sign and its distance side by side, the pair centred
-    int gw = 42 + 12 + distW(v.camNum, v.camUnit, 26, 15), x = (W - gw) >> 1;
-    bigSign(x, 36, false, v.camLimit, v.camOver);
-    dist(x + 54, 66, v.camNum, v.camUnit, 26, 15, v.camOver ? cRed() : white);
+    // 1.0.32 (the user 12/25): larger: the 50 px sign, the distance in the gear's 44 px digits
+    int gw = 50 + 14 + distW(v.camNum, v.camUnit, 44, 15), x = (W - gw) >> 1;
+    bigSign(x, 32, true, v.camLimit, v.camOver);
+    dist(x + 64, 74, v.camNum, v.camUnit, 44, 15, v.camOver ? cRed() : white);
   } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
-    const int cw = 150, x = (W - (42 + 12 + cw)) >> 1;
-    secBlock(v, x, 34, x + 54, x + 54 + cw, 50, 57, 77);
+    const int cw = 168, x = (W - (50 + 12 + cw)) >> 1;  // 1.0.32: larger (the user 12/25)
+    secBlock(v, x, 32, x + 62, x + 62 + cw, 53, 60, 82, true);
   } else if (v.lim)  // speeding without a camera: the road's limit alone, centred
     bigSign((W - 50) >> 1, 32, true, v.limVal, true);
 }
@@ -1299,34 +1330,30 @@ void drawFree(const View &v) {
   if (v.center) {  // the middle cleared: the maker's line stays on top, a warning centred in the space under it
     makerLine(v);
     centerWarn(v);
-  } else if (v.cam || v.sec || v.lim) {
+  } else if (v.cam || v.sec || v.lim) {  // 1.0.32 (the user 12/25): larger over the car: the 36 px sign, 26 px distance / 24 px average
     u32 lim = v.cam ? v.camLimit : v.sec ? v.secLimit : v.limVal;
     bool over = v.cam ? v.camOver : v.sec ? v.secOver : true;
-    mask(kWv_DISC, 4, 4, cRed());
-    if (!over)
-      mask(kWv_FACE, 7, 7, white);
-    char l[8];
-    utoa(l, sizeof l, lim);
-    text(font(true, 11), 17, 22, l, over ? white : cDark(), 1);
+    signSized(4, 2, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, lim, over);
     if (v.cam) {
-      dist(36, 25, v.camNum, v.camUnit, 17, 12, over ? cRed() : white);
+      dist(48, 31, v.camNum, v.camUnit, 26, 15, over ? cRed() : white);
     } else if (v.sec) {
       const u16 c = over ? cRed() : white;
-      mask(kWv_L_SECAVG, 36, 12, white);  // labels: y is the baseline
+      const WvFont *t12 = font(false, 12);
       char t[8];
       utoa(t, sizeof t, v.secAvg);
-      int ax = text(font(true, 17), 36, 31, t, c) + 2;
-      int ke = ax + maskW(kWv_L_KMH);
-      mask(kWv_L_KMH, ax, 31, c);
-      int bx0 = ke + 8, bx1 = v.gear ? kEtaCx - 30 : W - 4;  // the remaining section: a bar to the right edge (beta.35: to the gear)
-      rect(bx0, 22, bx1, 26, cBarBg());
+      int e = text(t12, 48, 21, "\xea\xb5\xac\xea\xb0\x84 \xed\x8f\x89\xea\xb7\xa0", white) + 5;  // 구간 평균
+      e = text(font(true, 24), e, 21, t, c) + 2;
+      text(t12, e, 21, "km/h", c);
+      const int bx0 = 48, bx1 = v.gear ? kEtaCx - 30 : W - 4;  // the remaining section: a bar to the right edge (to the gear)
+      rect(bx0, 27, bx1, 32, cBarBg());
       if (v.secFrac)
-        rect(bx0, 22, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 26, c);
-      const WvFont *t10 = font(false, 10);
-      int w = textW(t10, v.secNum) + 1 + textW(t10, v.secUnit);
-      int e = text(t10, bx1 - w, 16, v.secNum, white) + 1;
-      text(t10, e, 16, v.secUnit, white);
-      mask(kWv_L_SECREM, bx1 - w - 3 - maskW(kWv_L_SECREM), 16, white);
+        rect(bx0, 27, bx0 + (int)udiv((int)v.secFrac * (bx1 - bx0), 96), 32, c);
+      if (!v.gear) {  // 남은 1.8km at the right (with the gear there is no room)
+        int w = textW(t12, "\xeb\x82\xa8\xec\x9d\x80 ") + textW(t12, v.secNum) + 1 + textW(t12, v.secUnit);
+        int rx = text(t12, bx1 - w, 21, "\xeb\x82\xa8\xec\x9d\x80 ", white);
+        rx = text(t12, rx, 21, v.secNum, white) + 1;
+        text(t12, rx, 21, v.secUnit, white);
+      }
     }
   } else {  // nothing to warn about: the maker's line, centred at the top (also with the middle cleared)
     makerLine(v);  // centred at the top: the menu's choice (Made by. Musthav in royal blue, MINI. NOT NORMAL, MINI. BIG LOVE, or nothing)
