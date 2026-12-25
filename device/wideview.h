@@ -70,7 +70,7 @@ void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo, int r) {
   for (int y = y0; y < y1; y++)
     for (int x = x0; x < x1; x++) {
       u8 best = 0;
-      if (g_px[y * W + x] == kBlack)
+      if (g_px[y * W + x] != src)  // black, and the arrow's soft edge (else a dark dotted seam between arrow and glow)
         for (int dy = -r; dy <= r; dy++)
           for (int dx = -r; dx <= r; dx++) {
             int qx = x + dx, qy = y + dy, d2 = dx * dx + dy * dy;
@@ -84,8 +84,11 @@ void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo, int r) {
     }
   for (int y = y0; y < y1; y++)
     for (int x = x0; x < x1; x++)
-      if (u8 f = near[y * W + x])
-        g_px[y * W + x] = (u16)(0x8000u | (((hr * f) >> 8) << 10) | (((hg * f) >> 8) << 5) | ((hb * f) >> 8));
+      if (u8 f = near[y * W + x]) {  // the brighter of what is there and the glow, per channel
+        u16 o = g_px[y * W + x];
+        u32 r0 = (o >> 10) & 31, g0 = (o >> 5) & 31, b0 = o & 31, r1 = (hr * f) >> 8, g1 = (hg * f) >> 8, b1 = (hb * f) >> 8;
+        g_px[y * W + x] = (u16)(0x8000u | ((r0 > r1 ? r0 : r1) << 10) | ((g0 > g1 ? g0 : g1) << 5) | (b0 > b1 ? b0 : b1));
+      }
 }
 
 void clear() {
