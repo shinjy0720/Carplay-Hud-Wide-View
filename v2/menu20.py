@@ -38,7 +38,8 @@ ROWS = [  # (file, label in English, label in Korean, place); ticked = the file 
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라', 'rt'),
     ('hud_eta_off', 'Arrival time and distance', '도착시간·남은거리', 'rt'),
     ('hud_gear_off', 'Gear (S and M always, others 4 s)', '기어 (S·M 상시, 나머지 4초)', 'rt'),  # beta.35
-    ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임', 'rt'),
+    ('hud_blink_off', 'Green blink near the turn', '턴 직전 초록 깜빡임 (글로우 끌 때만)', 'rt'),
+    ('hud_glow_off', 'Arrow glow (colour by distance)', '화살표 글로우 (거리별 색)', 'rt'),  # 1.0.31 (the user 12/25)
     # with a route, under the divider (in this order of precedence: the climate, a new song, Sport's revs, the next turn)
     ('hud_next_off', 'Next turn', '다음 턴', 'rb'),  # beta.64 (was hud_eta_off's)
     ('hud_song_off', 'Song title on a change', '곡이 바뀌면 가수 - 제목 5초', 'rb'),

@@ -43,6 +43,54 @@ inline u16 mix(u16 d, u16 c, u32 a) {
   return (u16)(0x8000u | (r << 10) | (g << 5) | b);
 }
 
+// 1.0.31 (the user 12/25, "글로우만 저렇게"): the main arrow's glow, coloured by the distance left (menu '화살표 글로우', file
+// hud_glow_off: present = off; ticked by default). The HUD adds light, so the halo is dimmer pixels of one colour around the arrow:
+// a bright outline (2 px), then a soft fall over 4 more. Not the next turn's small arrow.
+bool g_glow = true;
+u16 glowByDist(const char *num, const char *unit) {  // blue far, then yellow-green, amber, orange, red near
+  u32 m = 0;
+  for (const char *p = num; *p && *p != '.'; p++)
+    if (*p >= '0' && *p <= '9')
+      m = m * 10 + (u32)(*p - '0');
+  if (unit && unit[0] == 'k')
+    m = m * 1000 + 999;  // km: far
+  return m > 90 ? rgb(70, 175, 255) : m > 70 ? rgb(190, 235, 110) : m > 50 ? rgb(255, 185, 40) : m > 35 ? rgb(255, 120, 50) : rgb(255, 45, 45);
+}
+// around the pixels of colour src in the box: every other pixel within 6 px gets the halo colour, fainter with the distance (the
+// brighter of it and what is there, per channel: the arrow's soft edge blends in, the grey road and ring stay)
+void glow(int x0, int y0, int x1, int y1, u16 src, u16 halo) {
+  static const u8 fall[7] = { 0, 255, 235, 150, 85, 45, 20 };  // /256 at distance 1..6
+  static u8 near[W * H];
+  const int r = 6;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W) x1 = W;
+  if (y1 > H) y1 = H;
+  const u32 hr = (halo >> 10) & 31, hg = (halo >> 5) & 31, hb = halo & 31;
+  for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++) {
+      u8 best = 0;
+      if (g_px[y * W + x] != src)
+        for (int dy = -r; dy <= r; dy++)
+          for (int dx = -r; dx <= r; dx++) {
+            int qx = x + dx, qy = y + dy, d2 = dx * dx + dy * dy;
+            if (qx < 0 || qy < 0 || qx >= W || qy >= H || d2 > r * r || g_px[qy * W + qx] != src)
+              continue;
+            int d = d2 <= 1 ? 1 : d2 <= 4 ? 2 : d2 <= 9 ? 3 : d2 <= 16 ? 4 : d2 <= 25 ? 5 : 6;
+            if (fall[d] > best)
+              best = fall[d];
+          }
+      near[y * W + x] = best;
+    }
+  for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++)
+      if (u8 f = near[y * W + x]) {
+        u16 o = g_px[y * W + x];
+        u32 r0 = (o >> 10) & 31, g0 = (o >> 5) & 31, b0 = o & 31, r1 = (hr * f) >> 8, g1 = (hg * f) >> 8, b1 = (hb * f) >> 8;
+        g_px[y * W + x] = (u16)(0x8000u | ((r0 > r1 ? r0 : r1) << 10) | ((g0 > g1 ? g0 : g1) << 5) | (b0 > b1 ? b0 : b1));
+      }
+}
+
 void clear() {
   for (u32 i = 0; i < (u32)(W * H); i++)
     g_px[i] = kBlack;
@@ -666,6 +714,8 @@ void drawRoute(const View &v) {
   } else {
     mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
     mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
+    if (g_glow)  // 1.0.31
+      glow(kTopX - 6, 2, kTopX + 54, 86, v.green ? cGreen() : white, glowByDist(v.dNum, v.dUnit));
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)
       ringNumber(v, kTopX + kWvRbBigX[v.kind - kRound], 8 + kWvRbBigY);
     dist(kTopX + 56, 40, v.dNum, v.dUnit, 26, 15, white);
