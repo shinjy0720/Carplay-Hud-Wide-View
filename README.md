@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.0.33** (2026-12-25) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.0** (2026-12-25) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -67,6 +67,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 |---|---|
 | 1.0.23 | 앱 화면 캡처 시험: 체크하면 바로 적용(앱 재시작 자동, 손으로 재부팅 안 함) |
 | 1.0.24 | 계절 테마: 벚꽃잎·단풍·은행잎을 크게(모양·테두리) |
+| 1.1.0 | 1.0.33 과 같음, 버전 이름만 |
 | 1.0.33 | 정리·버그 수정: 글로우 빈 거리 색, 글로우 계산 줄이기 |
 | 1.0.32 | 글로우 작은 화살표에도, 구간 아래 차선 배치, 카메라·구간 크게, 긴 이름 슬라이드 |
 | 1.0.31 | 화살표 글로우(거리별 색) 옵션, 기본 켜짐 — 켜면 초록 깜빡임 없음 |
@@ -97,7 +98,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.0.33 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.0 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 
