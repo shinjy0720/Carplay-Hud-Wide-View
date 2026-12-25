@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
     g_wvVehSrc = 0x5000, g_testAnswer = !strcmp(how, "most");
   u8 mid[4] = { 3, 4, 1, 1 }, sport[4] = { 4, 1, 1, 1 };
   wvModeSeen(mid, 4); usleep(700000); show();                  // Mid: nothing asked
-  wvModeSeen(sport, 4); usleep(!strcmp(how, "most-silent") ? 4500000 : 1500000); show();  // Sport: the revs
+  wvModeSeen(sport, 4); usleep(!strcmp(how, "most-silent") ? 6500000 : 1500000); show();  // Sport: the revs (1.0.33: 6.5 s with MOST silent, 4.5 s failed once on a busy CI runner)
   wvModeSeen(mid, 4); usleep(2000000); wvDriveTick(); show();  // Mid again: stale revs dropped
   fprintf(stderr, "gets %d\n", g_testGets);
   return 0;
