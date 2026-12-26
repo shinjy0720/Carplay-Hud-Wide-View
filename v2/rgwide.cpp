@@ -659,7 +659,14 @@ void screenCamRead() {
   c.readMs = g_aNow ? g_aNow : 1;
   char b[256];
   int n = rg_file_read("/dev/shmem/carplay-screencam", b, sizeof b - 1);
-  if (n < 10 || b[0] != 's' || b[1] != 'c' || b[2] != 'a' || b[3] != 'm' || b[4] != '1') {
+  static int s_file = -1;  // 1.1.17: the log says whether the reader's file is there (once each way)
+  const int file = !(n < 10 || b[0] != 's' || b[1] != 'c' || b[2] != 'a' || b[3] != 'm' || b[4] != '1');
+  if (file != s_file) {
+    s_file = file;
+    say(file ? "wide view: screen camera: the reader's file is there (/dev/shmem/carplay-screencam)"
+             : "wide view: screen camera: no reader's file (/dev/shmem/carplay-screencam): Connectivity without the reader?");
+  }
+  if (!file) {
     c.on = false, c.hits = 0;
     return;
   }
@@ -690,6 +697,11 @@ void screenCamRead() {
   c.hits = lim == c.limit ? c.hits + 1 : 1;
   c.misses = 0;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
+  if (c.hits >= 2 && !c.on) {
+    char m[120];
+    snprintf(m, sizeof m, "wide view: screen camera shown: %d km/h, %d m, kind %d, average %d", lim, dist, kind, avg);
+    say(m);
+  }
   if (c.hits >= 2)
     c.on = true;
 }
