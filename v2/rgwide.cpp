@@ -734,7 +734,7 @@ bool fillScreenCam(wv::View &v) {
 
 void fillAdas(wv::View &v, bool freeDrive) {
   // 1.1.9 (the user 12/26): speed cameras and sections come from the app's screen only; the camera list (cameras.bin) no longer
-  // draws them. What stays from it: speeding with no camera on a free drive (the road's limit, the car's own sign reading first)
+  // draws them (1.1.10: nothing from it at all; speeding with no camera only by the car's sign reading)
   if (fillScreenCam(v))
     return;
   g_secMax = 0;
@@ -746,9 +746,12 @@ void fillAdas(wv::View &v, bool freeDrive) {
   if (!g_avOk)
     return;
   const AdasView &av = g_av;
-  if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
+  // 1.1.10 (the user 12/26): no camera list on a free drive either: speeding without a camera only by the car's own sign reading
+  const HmiGps &hg = hmiGps();
+  const u32 kmh = hg.live ? hg.kmh : 0;
+  if (freeDrive && !v.cam && !v.sec && av.sliLimit > 0 && kmh > (u32)av.sliLimit) {
     v.lim = true;
-    v.limVal = (u32)av.curLimit;
+    v.limVal = (u32)av.sliLimit;
   }
 }
 

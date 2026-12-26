@@ -282,7 +282,7 @@ EXPORT("set") void set_(int id, int v) {
     case 26: g_simAv.v.secLimit = v; break;
     case 27: g_simAv.v.secAvg = v; break;
     case 28: g_simAv.v.secRemain = (u32)v; break;
-    case 29: g_simAv.v.curLimit = v; break;
+    case 29: g_simAv.v.curLimit = v, g_simAv.v.sliLimit = v; break;
     case 30: sim_w.song_seq++, sim_w.song_known = 1; break;
     case 31: sim_w.eta = (u32)v; break;        // 0x5201 field 5: the arrival, Unix seconds (0.2.0-beta.14)
     case 32: sim_w.rem_units = (u32)v; break;  // field 9: the remaining distance's unit (0 km, 1 mi, 2 m)
