@@ -126,15 +126,16 @@ static void sc_norm(const sc_u8 *bin, int w, const int *b, sc_u8 *g) {
 static int sc_digit(const sc_u8 *g, int *err) {
   int best = -1;
   unsigned be = 0xffffffffu;
-  for (int d = 0; d < 10; d++) {
+  for (int t = 0; t < 20; t++) { /* 0..9 KakaoNavi, 10..19 TMAP (1.1.3) */
+    const sc_u8 *ref = t < 10 ? sc_digits[t] : sc_digits2[t - 10];
     unsigned e = 0;
     for (int i = 0; i < SC_GW * SC_GH; i++) {
-      int v = (int)g[i] - (int)sc_digits[d][i];
+      int v = (int)g[i] - (int)ref[i];
       e += (unsigned)(v * v);
     }
     if (e < be) {
       be = e;
-      best = d;
+      best = t < 10 ? t : t - 10;
     }
   }
   *err = (int)sc_udiv(be, SC_GW * SC_GH);
@@ -169,6 +170,58 @@ static int sc_number(const sc_u8 *bin, int w, int h, int minh, int *err, int max
     v = v * 10 + d;
   }
   return v;
+}
+
+/* 1.1.3: the distance box in metres ("622m") or, inside a TMAP section, in kilometres with one decimal ("1.6km"): a dot between two
+ * digits (set pixels low in the gap, shorter than a third of the digits) makes it km — the last tall glyph is the "k", left out.
+ * Metres, or -1 */
+static int sc_distance(const sc_u8 *bin, int w, int h, int minh, int *err) {
+  int box[8][4], n = sc_glyphs(bin, w, h, minh, box, 8), tall = 0, m = 0, dot = -1;
+  sc_u8 g[SC_GW * SC_GH];
+  *err = 0;
+  /* a glyph reaching the box's top or bottom rows is the light background at a rounded corner, not writing */
+  for (int i = 0; i < n; i++)
+    if (box[i][2] >= 3 && box[i][3] <= h - 3) {
+      for (int j = 0; j < 4; j++)
+        box[m][j] = box[i][j];
+      m++;
+    }
+  n = m, m = 0;
+  for (int i = 0; i < n; i++)
+    if (box[i][3] - box[i][2] > tall)
+      tall = box[i][3] - box[i][2];
+  for (int i = 0; i < n; i++)
+    if ((box[i][3] - box[i][2]) * 100 >= tall * 80) {
+      for (int j = 0; j < 4; j++)
+        box[m][j] = box[i][j];
+      m++;
+    }
+  n = m;
+  for (int i = 0; i + 1 < n && dot < 0; i++) {   /* a dot in the gap after glyph i: set pixels in the lowest third of the digits */
+    int bot = box[i][3], top = bot - tall / 3, px = 0, hi = 0;
+    for (int x = box[i][1]; x < box[i + 1][0]; x++)
+      for (int y = 0; y < h; y++)
+        if (bin[y * w + x]) {
+          if (y >= top && y < bot + 2)
+            px++;
+          else
+            hi++;
+        }
+    if (px >= 2 && !hi)
+      dot = i;
+  }
+  int digits = dot >= 0 ? n - 1 : n, v = 0;   /* km: the last tall glyph is the "k" */
+  if (digits < 1 || digits > 4 || (dot >= 0 && (dot + 1 >= digits || digits - dot - 1 != 1)))
+    return -1;
+  for (int i = 0; i < digits; i++) {
+    int e, d;
+    sc_norm(bin, w, box[i], g);
+    d = sc_digit(g, &e);
+    if (e > *err)
+      *err = e;
+    v = v * 10 + d;
+  }
+  return dot >= 0 ? v * 100 : v;   /* "1.6" read as 16 -> 1600 m */
 }
 
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
@@ -311,9 +364,20 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
         for (int yy = 0; yy < fh; yy++)
           for (int xx = 0; xx < fw; xx++)
             k->bin[yy * fw + xx] = yy >= 3 && xx >= 3 && yy < fh - 3 && xx < fw - 3 && Y[(fy + yy) * ys + fx + xx] >= 185;
-        dist = sc_number(k->bin, fw, fh, (fh * 4) / 10, &e2, 4);
+        dist = sc_distance(k->bin, fw, fh, (fh * 4) / 10, &e2);
         if (e2 > maxerr)
           dist = -1;
+        /* 1.1.3: TMAP's rear camera writes "통과중" (passing) in the box instead of a distance: a box as wide as most of the ring with
+           light writing that is no number = 0 m */
+        if (dist < 0 && bw * 10 >= cw2 * 6) {   /* three wide glyphs (Hangul, about square), not narrow digits */
+          int gb[8][4], gn = sc_glyphs(k->bin, fw, fh, (fh * 4) / 10, gb, 8), wide = 0;
+          for (int i = 0; i < gn; i++)
+            wide += (gb[i][1] - gb[i][0]) * 100 >= (gb[i][3] - gb[i][2]) * 85;
+          if (gn >= 3 && wide >= 2) {
+            dist = 0;
+            e2 = 0;
+          }
+        }
       }
     }
     if (dist < 0) /* a ring without a readable box: a camera icon on the map, not the warning */
