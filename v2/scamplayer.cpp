@@ -5,9 +5,10 @@
 // (u32 big-endian length, then one Annex-B keyframe with its parameter sets; length 0 = the end), decodes each in software
 // (OpenH264, h264sw.h, the upstream build's objects), reads the speed camera warning the navigation app drew (screencam.h) and
 // answers one byte. The constructor does all of it and exits; cat never runs.
-//   /dev/shmem/carplay-screencam   one line, replaced whole: "scam1 <seq> <ms> <n> [<limit> <dist m> <x> <y> <w> <err>]..."
+//   /dev/shmem/carplay-screencam   one line, replaced whole: "scam1 <seq> <ms> <n> [<limit> <dist m> <x> <y> <w> <err> <kind> <avg>]..."
+//                                  (1.1.6 kind: 0 plain, 1 이동식, 2 박스형, 3 구간, 4 후면, 5 신호; avg: a section's average km/h, -1 none)
 //   /dev/shmem/cppinch.log         "scam: ..." lines: what it read (a change of the warning), decode / read times, every 30 s
-// Reads only; the HUD does not draw from it yet (1.0.28 test).
+// 1.1.6: the HUD draws from it (v2/rgwide.cpp fillScreenCam), the camera list only when the screen shows no warning.
 extern "C" {
 char *getenv(const char *);
 int open(const char *, int, ...);
@@ -150,7 +151,7 @@ void run(int port) {
   }
   logLine("scam: reader started");
   unsigned seq = 0, pics = 0, errs = 0, decSum = 0, findSum = 0, decMax = 0, findMax = 0, lastLog = nowMs();
-  int lastLimit = -1, lastDist = -1;
+  int lastLimit = -1, lastDist = -1, lastKind = -1, lastAvg = -1;
   putResult("scam1 0 0 0\n");
   for (;;) {
     unsigned char h[4];
@@ -177,20 +178,21 @@ void run(int port) {
     if (fd2 > findMax) findMax = fd2;
     seq++;
     int k = snprintf(b, sizeof b, "scam1 %u %u %d", seq, t2, nw);
-    for (int i = 0; i < nw && k < (int)sizeof b - 48; i++)
-      k += snprintf(b + k, sizeof b - k, " %d %d %d %d %d %d", w[i].limit, w[i].dist, w[i].x, w[i].y, w[i].w, w[i].err);
+    for (int i = 0; i < nw && k < (int)sizeof b - 64; i++)
+      k += snprintf(b + k, sizeof b - k, " %d %d %d %d %d %d %d %d", w[i].limit, w[i].dist, w[i].x, w[i].y, w[i].w, w[i].err, w[i].kind,
+                    w[i].avg);
     snprintf(b + k, sizeof b - k, "\n");
     putResult(b);
-    int lim = nw ? w[0].limit : -1, dist = nw ? w[0].dist : -1;
-    if (lim != lastLimit || (nw && dist != lastDist)) {
+    int lim = nw ? w[0].limit : -1, dist = nw ? w[0].dist : -1, kind = nw ? w[0].kind : -1, avg = nw ? w[0].avg : -1;
+    if (lim != lastLimit || (nw && (dist != lastDist || kind != lastKind || avg != lastAvg))) {
       char l[200];
       if (nw)
-        snprintf(l, sizeof l, "scam: warning %d km/h %d m at %d,%d w %d (err %d, picture %dx%d, decode %u ms, read %u ms)", lim, dist,
-                 w[0].x, w[0].y, w[0].w, w[0].err, r == 1 ? p.w : 0, r == 1 ? p.h : 0, dd, fd2);
+        snprintf(l, sizeof l, "scam: warning %d km/h %d m kind %d avg %d at %d,%d w %d (err %d, picture %dx%d, decode %u ms, read %u ms)",
+                 lim, dist, kind, avg, w[0].x, w[0].y, w[0].w, w[0].err, r == 1 ? p.w : 0, r == 1 ? p.h : 0, dd, fd2);
       else
         snprintf(l, sizeof l, "scam: no warning (decode %u ms, read %u ms)", dd, fd2);
       logLine(l);
-      lastLimit = lim, lastDist = dist;
+      lastLimit = lim, lastDist = dist, lastKind = kind, lastAvg = avg;
     }
     unsigned char ack = 1;
     if (net.send(fd, &ack, 1, 0) != 1)

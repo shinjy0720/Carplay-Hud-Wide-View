@@ -31,6 +31,8 @@ struct sc_warn {
   int dist;      /* metres, -1 = not read */
   int x, y, w;   /* the ring (picture pixels) */
   int err;       /* the worst glyph's distance to its template (0..255*255) */
+  int kind;      /* 1.1.6: 0 plain (속도) / not known, 1 이동식 (TMAP's camcorder), 2 박스형, 3 구간, 4 후면, 5 신호 */
+  int avg;       /* 1.1.6: a section's average speed the app shows (km/h), -1 = none */
 };
 
 /* work memory: the caller gives one of these (about 1.5 MB) */
@@ -235,6 +237,153 @@ static int sc_distance(const sc_u8 *bin, int w, int h, int minh, int *err) {
   return km ? v * 1000 : dot >= 0 ? v * 100 : v;   /* "1.6" read as 16 -> 1600 m; "1km" -> 1000 m */
 }
 
+
+/* 1.1.6: the warning's kind, from the ring at (X, Y) w W (picture pixels):
+ *   TMAP: a yellow "후면단속" tag above the ring = 후면; in the ring above the limit a camcorder (red and blue lights) = 이동식, a traffic
+ *   light (a green lamp) = 신호, the word 구간
+ *   KakaoNavi: the word above the limit: 속도 (plain), 박스형, 구간, "신호,속도"
+ * Words: dark glyphs (columns) in the band 14..42 % down the ring, 15..85 % across; 4 glyphs, or 3 spread over 3.15 heights = 신호,속도;
+ * 3 = 박스형; 2 with a long stroke (55 % of the height) in the right half of the second (간's ㅏ) = 구간, else 속도 */
+static int sc_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int X, int Yr,
+                   int W) {
+  int ty0 = Yr - (W * 45) / 100, cx0 = X >> 1, cx1 = (X + W) >> 1, yel = 0, all = 0;
+  if (ty0 < 0)
+    ty0 = 0;
+  if (cx1 > (w >> 1))
+    cx1 = w >> 1;
+  for (int cy = ty0 >> 1; cy < (Yr >> 1); cy++)
+    for (int cx = cx0; cx < cx1; cx++) {
+      int cb = U[cy * uvs + cx], cr = V[cy * uvs + cx], l = Y[(2 * cy) * ys + 2 * cx];
+      yel += cb < 55 && cr > 130 && cr < 180 && l > 160;
+      all++;
+    }
+  if (all && yel * 100 >= all * 20)
+    return 4;
+  int y0 = Yr + (W * 14) / 100, y1 = Yr + (W * 42) / 100, x0 = X + (W * 15) / 100, x1 = X + (W * 85) / 100, blue = 0, green = 0;
+  if (y1 > h || x1 > w)
+    return 0;
+  for (int cy = y0 >> 1; cy < (y1 >> 1); cy++)
+    for (int cx = x0 >> 1; cx < (x1 >> 1); cx++) {
+      int cb = U[cy * uvs + cx], cr = V[cy * uvs + cx], l = Y[(2 * cy) * ys + 2 * cx];
+      blue += cb > 170 && cr < 130;
+      green += cb < 120 && cr < 115 && l > 60;
+    }
+  if (blue >= 5)
+    return 1;
+  if (green >= 4)
+    return 5;
+  int bw = x1 - x0, bh = y1 - y0;
+  if (bw <= 0 || bh <= 2 || bw * bh > (int)sizeof k->bin)
+    return 0;
+  for (int yy = 0; yy < bh; yy++)
+    for (int xx = 0; xx < bw; xx++)
+      k->bin[yy * bw + xx] = Y[(y0 + yy) * ys + x0 + xx] <= 100;
+  int gb[12][4], gn = sc_glyphs(k->bin, bw, bh, 1, gb, 12), m = 0, th = 0;
+  for (int i = 0; i < gn; i++)  /* touching the band's top or bottom: the ring, a panel above it */
+    if (gb[i][2] > 0 && gb[i][3] < bh) {
+      for (int j = 0; j < 4; j++)
+        gb[m][j] = gb[i][j];
+      m++;
+    }
+  gn = m, m = 0;
+  for (int i = 0; i < gn; i++)
+    if (gb[i][3] - gb[i][2] > th)
+      th = gb[i][3] - gb[i][2];
+  for (int i = 0; i < gn; i++)
+    if ((gb[i][3] - gb[i][2]) * 10 >= th * 6 && gb[i][1] - gb[i][0] >= 3) {
+      for (int j = 0; j < 4; j++)
+        gb[m][j] = gb[i][j];
+      m++;
+    }
+  if (m >= 4)
+    return 5;
+  if (m == 3)
+    return (gb[2][1] - gb[0][0]) * 100 >= th * 315 ? 5 : 2;
+  if (m == 2) {
+    int a = gb[1][0] + ((gb[1][1] - gb[1][0]) >> 1), best = 0, gh = gb[1][3] - gb[1][2];
+    for (int xx = a; xx < gb[1][1]; xx++) {
+      int run = 0;
+      for (int yy = gb[1][2]; yy < gb[1][3]; yy++) {
+        run = k->bin[yy * bw + xx] ? run + 1 : 0;
+        if (run > best)
+          best = run;
+      }
+    }
+    return best * 100 >= gh * 55 ? 3 : 0;
+  }
+  return 0;
+}
+
+/* 1.1.6: a section's average speed: yellow digits on a dark panel — KakaoNavi under the distance box ("평균 속도" 66), TMAP over the
+ * ring ("평균속도" 76; it takes turns with "남은시간 0:45", left out by its colon). The rows (fy0..fy1, fx0..fx1) are searched; the
+ * tallest band of yellow rows is the number. km/h, or -1 */
+static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
+                  int fx1, int fy1, int maxerr) {
+  if (fx0 < 0) fx0 = 0;
+  if (fy0 < 0) fy0 = 0;
+  if (fx1 > w) fx1 = w;
+  if (fy1 > h) fy1 = h;
+  int bw = fx1 - fx0, bh = fy1 - fy0;
+  if (bw <= 8 || bh <= 8 || bw * bh > (int)sizeof k->bin)
+    return -1;
+  for (int yy = 0; yy < bh; yy++)
+    for (int xx = 0; xx < bw; xx++) {
+      int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+      k->bin[yy * bw + xx] = Y[py * ys + px] >= 120 && cb <= 75 && cr >= 125 && cr <= 180;  /* the digits Cb ~45; an orange road ~85 */
+    }
+  int by0 = -1, by1 = -1;  /* the tallest run of rows holding yellow */
+  for (int yy = 0; yy < bh;) {
+    int any = 0;
+    for (int xx = 0; xx < bw && !any; xx++)
+      any = k->bin[yy * bw + xx];
+    if (!any) {
+      yy++;
+      continue;
+    }
+    int s0 = yy;
+    for (; yy < bh; yy++) {
+      int a2 = 0;
+      for (int xx = 0; xx < bw && !a2; xx++)
+        a2 = k->bin[yy * bw + xx];
+      if (!a2)
+        break;
+    }
+    if (yy - s0 > by1 - by0)
+      by0 = s0, by1 = yy;
+  }
+  if (by0 < 0 || by1 - by0 < 10)
+    return -1;
+  const sc_u8 *band = k->bin + by0 * bw;
+  int rh = by1 - by0, gb[8][4], gn = sc_glyphs(band, bw, rh, 1, gb, 8), tall = 0, m = 0, first = -1, last = -1;
+  for (int i = 0; i < gn; i++)
+    if (gb[i][3] - gb[i][2] > tall)
+      tall = gb[i][3] - gb[i][2];
+  for (int i = 0; i < gn; i++)
+    if ((gb[i][3] - gb[i][2]) * 100 >= tall * 80) {
+      if (first < 0)
+        first = i;
+      last = i;
+    }
+  for (int i = first + 1; i < last; i++)  /* a short glyph between digits: the colon of a time */
+    if ((gb[i][3] - gb[i][2]) * 100 < tall * 80)
+      return -1;
+  sc_u8 g[SC_GW * SC_GH];
+  int v = 0, worst = 0;
+  for (int i = 0; i < gn; i++) {
+    if ((gb[i][3] - gb[i][2]) * 100 < tall * 80)
+      continue;
+    int e;
+    sc_norm(band, bw, gb[i], g);
+    v = v * 10 + sc_digit(g, &e);
+    if (e > worst)
+      worst = e;
+    m++;
+  }
+  if (m < 2 || m > 3 || worst > maxerr || v < 5 || v > 250)
+    return -1;
+  return v;
+}
+
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
   for (int k = 20; k <= 120; k += 10)
     if (v == k)
@@ -413,6 +562,14 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     out[nw].y = 2 * y;
     out[nw].w = 2 * cw2;
     out[nw].err = e1 > e2 ? e1 : e2;
+    out[nw].kind = sc_kind(Y, U, V, w, h, ys, uvs, k, 2 * x, 2 * y, 2 * cw2);
+    out[nw].avg = -1;
+    if (out[nw].kind == 3) {  /* a section: its average under the box (KakaoNavi) or over the ring (TMAP) */
+      int W = 2 * cw2, under = bx >= 0 ? 2 * (by + bh) : 2 * y + 2 * chh;
+      out[nw].avg = sc_avg(Y, U, V, w, h, ys, uvs, k, 2 * x - W / 10, under, 2 * x + W + W / 10, under + (W * 14) / 10, maxerr);
+      if (out[nw].avg < 0)
+        out[nw].avg = sc_avg(Y, U, V, w, h, ys, uvs, k, 2 * x - W / 10, 2 * y - W, 2 * x + W + W / 10, 2 * y, maxerr);
+    }
     nw++;
   }
   return nw;

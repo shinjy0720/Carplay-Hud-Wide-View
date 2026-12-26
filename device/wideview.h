@@ -530,6 +530,8 @@ struct View {
   u8 laneBits[8], laneRec[8];
   bool cam, camOver;
   u32 camLimit;
+  int camKind;   // 12/26 (screen camera): 0 none, 1 이동식, 2 박스형, 3 구간, 4 후면, 5 신호
+  bool camPass;  // the camera is being passed (the screen's "통과중"): the word in place of the distance
   char camNum[12];
   const char *camUnit;
   bool sec, secOver;
@@ -717,6 +719,21 @@ void draw(const View &v) {
     drawRoute(v);
   modeWord(v);
 }
+const char *camKindWord(int k) {  // the warning's kind, as the navigation screen labels it
+  static const char *const w[6] = { "", "\xec\x9d\xb4\xeb\x8f\x99\xec\x8b\x9d", "\xeb\xb0\x95\xec\x8a\xa4\xed\x98\x95",
+                                    "\xea\xb5\xac\xea\xb0\x84", "\xed\x9b\x84\xeb\xa9\xb4", "\xec\x8b\xa0\xed\x98\xb8" };
+  return k > 0 && k < 6 ? w[k] : "";  // 이동식 박스형 구간 후면 신호
+}
+const char *const kPassWord = "\xed\x86\xb5\xea\xb3\xbc\xec\xa4\x91";  // 통과중
+// the camera's distance, or "통과중" while it is passed; returns the end x
+int camDistOrPass(const View &v, int x, int y, u32 nsz, u32 usz, u32 tsz, u16 c) {
+  if (v.camPass)
+    return text(font(false, tsz), x, y, kPassWord, c);
+  return dist(x, y, v.camNum, v.camUnit, nsz, usz, c);
+}
+int camDistOrPassW(const View &v, u32 nsz, u32 usz, u32 tsz) {
+  return v.camPass ? textW(font(false, tsz), kPassWord) : distW(v.camNum, v.camUnit, nsz, usz);
+}
 void drawRoute(const View &v) {
   clear();
   const u16 white = cWhite();
@@ -731,7 +748,9 @@ void drawRoute(const View &v) {
     dist(4, 82, v.dNum, v.dUnit, 24, 14, white);
     if (v.cam && v.nl < 4) {  // 1.0.32 (the user 12/25): room enough: the 36 px sign, the distance in 24 px digits beside it
       signSized(56, 6, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, v.camLimit, v.camOver);  // x 56..92; the lanes from x 158
-      dist(96, 35, v.camNum, v.camUnit, 24, 14, v.camOver ? cRed() : white);
+      camDistOrPass(v, 96, 35, 24, 14, 16, v.camOver ? cRed() : white);
+      if (v.camKind)  // 12/26: the kind under the sign, in the gap above the road name
+        text(font(false, 12), 74, 55, camKindWord(v.camKind), white, 1);
     } else if (v.cam) {
       mask(kWv_DISC, 59, 9, cRed());
       if (!v.camOver)
@@ -739,8 +758,8 @@ void drawRoute(const View &v) {
       char l[8];
       utoa(l, sizeof l, v.camLimit);
       text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      int cw = distW(v.camNum, v.camUnit, 15, 12);  // 4 lanes and more: the distance under the sign, the lanes right next to it
-      dist(72 - (cw >> 1), 50, v.camNum, v.camUnit, 15, 12, v.camOver ? cRed() : white);
+      int cw = camDistOrPassW(v, 15, 12, 12);  // 4 lanes and more: the distance under the sign, the lanes right next to it
+      camDistOrPass(v, 72 - (cw >> 1), 50, 15, 12, 12, v.camOver ? cRed() : white);
     } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes
       secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
@@ -1101,9 +1120,16 @@ void centerWarn(const View &v) {  // in y 30..84: under the maker's line (baseli
   const u16 white = cWhite();
   if (v.cam) {  // the sign and its distance side by side, the pair centred
     // 1.0.32 (the user 12/25): larger: the 50 px sign, the distance in the gear's 44 px digits
-    int gw = 50 + 14 + distW(v.camNum, v.camUnit, 44, 15), x = (W - gw) >> 1;
+    // 12/26: the screen's kind left of the sign (under it is the divider), centred with the pair
+    const int kw = v.camKind ? textW(font(false, 16), camKindWord(v.camKind)) + 8 : 0;
+    int gw = kw + 50 + 14 + (v.camPass ? textW(font(false, 16), kPassWord) : distW(v.camNum, v.camUnit, 44, 15)), x = ((W - gw) >> 1) + kw;
     bigSign(x, 32, true, v.camLimit, v.camOver);
-    dist(x + 64, 74, v.camNum, v.camUnit, 44, 15, v.camOver ? cRed() : white);
+    if (v.camPass)
+      text(font(false, 16), x + 64, 64, kPassWord, v.camOver ? cRed() : white);
+    else
+      dist(x + 64, 74, v.camNum, v.camUnit, 44, 15, v.camOver ? cRed() : white);
+    if (v.camKind)
+      text(font(false, 16), x - 8, 64, camKindWord(v.camKind), white, 2);
   } else if (v.sec) {  // the sign; beside it "구간 평균 86 km/h", the remaining section as a bar, "남은 3.2km" under its end
     const int cw = 168, x = (W - (50 + 12 + cw)) >> 1;  // 1.0.32: larger (the user 12/25)
     int x1 = x + 62 + cw;
