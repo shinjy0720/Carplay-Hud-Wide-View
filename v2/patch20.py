@@ -615,6 +615,31 @@ ALT = [
 
 
 BOOT = [
+    # 1.1.13: the screen camera reader runs in Connectivity (libcppinch.so) for everyone unless scam_off. The plugin writes Connectivity's
+    # wrapper only once it runs, which after an update is after Connectivity has started: the reader came only from the boot after. So
+    # boot.sh makes the same wrapper (cpm.cpp shadowOn's text) and binary copy itself when they are missing, before the link below.
+    ("# Knob directions and two-finger touchpad: Connectivity with libcppinch.so",
+     "if [ ! -f $D/scam_off ] && [ ! -f $D/Connectivity ] && [ -f $PL/libcppinch.so ] && [ -f /opt/conn/bin/Connectivity ] &&\n"
+     "   [ ! -L /opt/conn/bin/Connectivity ]; then  # Wide View 1.1.13: the screen camera reader from the first boot after an update\n"
+     "  mkdir -p $D/bin\n"
+     "  [ -x $D/bin/Connectivity ] || { cp /opt/conn/bin/Connectivity $D/bin/Connectivity && chmod 755 $D/bin/Connectivity; }\n"
+     "  if [ -x $D/bin/Connectivity ]; then\n"
+     "    {  # echo, not a here-document (no /tmp at boot, no pipes)\n"
+     "      echo '#!/bin/ksh'\n"
+     "      echo '# CarPlayMenu: touchpad pinch: Connectivity with /var/opt/hmi/data/rw/Plugins/CarPlayMenu/libcppinch.so'\n"
+     "      echo 'R=/var/opt/hmi/data/rw; [ -d $R ] || R=/fs/sda1/opt/hmi/data/ID5'\n"
+     "      echo 'L=$R/Plugins/CarPlayMenu/libcppinch.so'\n"
+     "      echo 'B=$R/carplaymenu/bin/Connectivity'\n"
+     "      echo '[ -x $B ] || B=/fs/sda0/opt/conn/bin/Connectivity'\n"
+     "      echo '[ -f $L ] && export LD_PRELOAD=$L${LD_PRELOAD:+:$LD_PRELOAD}'\n"
+     "      echo 'exec $B \"$@\"'\n"
+     "    } > $D/Connectivity\n"
+     "    chmod 755 $D/Connectivity\n"
+     "    [ -f $D/no_pinch ] || echo 1 > $D/no_pinch  # CarPlay's own touchpad (the plugin decides again once it runs)\n"
+     "    log \"screen camera reader: Connectivity's wrapper made (Wide View 1.1.13)\"\n"
+     "  fi\n"
+     "fi\n"
+     "# Knob directions and two-finger touchpad: Connectivity with libcppinch.so"),
     ("  rm -f $D/restart_asked\n  if [ $n -ge 3 ]; then\n",
      "  rm -f $D/restart_asked\n"
      "  if [ $n -ge 2 ] && [ ! -f $D/wideview_off ]; then  # Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py)\n"
