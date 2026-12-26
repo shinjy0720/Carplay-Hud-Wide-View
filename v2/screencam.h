@@ -182,8 +182,8 @@ static int sc_distance(const sc_u8 *bin, int w, int h, int minh, int *err) {
   sc_u8 g[SC_GW * SC_GH];
   *err = 0;
   /* a glyph reaching the box's top or bottom rows is the light background at a rounded corner, not writing */
-  for (int i = 0; i < n; i++)
-    if (box[i][2] >= 3 && box[i][3] <= h - 3) {
+  for (int i = 0; i < n; i++)  /* 1.1.12: nor its left or right edge (a light map at the rounded side of the box) */
+    if (box[i][2] >= 3 && box[i][3] <= h - 3 && box[i][0] > 4 && box[i][1] < w - 4) {
       for (int j = 0; j < 4; j++)
         box[m][j] = box[i][j];
       m++;
@@ -226,7 +226,7 @@ static int sc_distance(const sc_u8 *bin, int w, int h, int minh, int *err) {
     for (int i = 0; i + 1 < digits; i++)
       if (ev[i] > worst)
         worst = ev[i];
-    if (ev[digits - 1] > 8000 && ev[digits - 1] > 2 * worst)
+    if (ev[digits - 1] > 15000 && ev[digits - 1] > 2 * worst)
       km = 1, digits--;
   }
   for (int i = 0; i < digits; i++) {
