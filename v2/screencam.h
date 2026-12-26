@@ -143,9 +143,21 @@ static int sc_digit(const sc_u8 *g, int *err) {
 
 /* read the digits of a binary line; the number, or -1. *err the worst glyph's */
 static int sc_number(const sc_u8 *bin, int w, int h, int minh, int *err, int maxd) {
-  int box[8][4], n = sc_glyphs(bin, w, h, minh, box, 8), v = 0;
+  int box[8][4], n = sc_glyphs(bin, w, h, minh, box, 8), v = 0, tall = 0, m = 0;
   sc_u8 g[SC_GW * SC_GH];
   *err = 0;
+  /* 1.1.2: the "m" after the distance is shorter than the digits; at a bigger size it passed minh ("233m" read 2337): keep only
+     glyphs at least 80 % of the tallest */
+  for (int i = 0; i < n; i++)
+    if (box[i][3] - box[i][2] > tall)
+      tall = box[i][3] - box[i][2];
+  for (int i = 0; i < n; i++)
+    if ((box[i][3] - box[i][2]) * 100 >= tall * 80) {
+      for (int j = 0; j < 4; j++)
+        box[m][j] = box[i][j];
+      m++;
+    }
+  n = m;
   if (n < 1 || n > maxd)
     return -1;
   for (int i = 0; i < n; i++) {
@@ -244,12 +256,14 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     /* the box (chroma coordinates) */
     int bx = -1, by = 0, bw = 0, bh = 0;
     if (merged) {
+      /* 1.1.2 (12/26 KakaoNavi day map): the box starts at the first solid row (70 % red over the ring's width); the ring's lower arc
+         also has half its row red, and starting there put the white disc's bottom into the box's digits ("233m" read 2337) */
       int ys0 = -1, ye = -1;
       for (int yy = y + (rh * 7) / 10; yy < y + chh; yy++) {
         int r = 0;
         for (int xx = x; xx < x + cw2; xx++)
           r += k->red[yy * cw + xx];
-        if (r * 2 >= cw2) {
+        if (ys0 < 0 ? r * 100 >= cw2 * 70 : r * 2 >= cw2) {
           if (ys0 < 0)
             ys0 = yy;
           ye = yy + 1;
@@ -292,9 +306,11 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     if (bx >= 0) {
       int fx = 2 * bx, fy = 2 * by, fw = 2 * bw, fh = 2 * bh;
       if (fw * fh <= (int)sizeof k->bin && fx + fw <= w && fy + fh <= h) {
+        /* 1.1.2: 3 px border left out — on a light map the white background shows at the box's rounded corners and made a tall
+           "glyph" at the edge */
         for (int yy = 0; yy < fh; yy++)
           for (int xx = 0; xx < fw; xx++)
-            k->bin[yy * fw + xx] = Y[(fy + yy) * ys + fx + xx] >= 185;
+            k->bin[yy * fw + xx] = yy >= 3 && xx >= 3 && yy < fh - 3 && xx < fw - 3 && Y[(fy + yy) * ys + fx + xx] >= 185;
         dist = sc_number(k->bin, fw, fh, (fh * 4) / 10, &e2, 4);
         if (e2 > maxerr)
           dist = -1;
