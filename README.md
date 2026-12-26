@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.4** (2026-12-26) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.5** (2026-12-26) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.5 | 화면 카메라 읽기(카카오 12/26 16:40 주행): ① 지도의 작은 빨간 아이콘이 경고 원에 붙으면 못 읽던 것 고침 ② 과속 중 화면 전체가 빨갛게 물들 때도 읽음 ③ 소수점 없는 '1km' 읽음. 이 주행 녹화에서 읽은 장면 65 → 277 (티맵·카카오 이전 녹화 결과는 그대로이거나 더 많이 읽음) |
 | 1.1.4 | 화면 카메라 읽기: **티맵** 경고도 읽음(티맵 글꼴 숫자 틀 추가) — 고정·신호·박스형 이동식·후면단속(지나는 중 '통과중' = 0 m)·구간단속 시작과 구간 안('1.6km' 처럼 km 거리). 12/26 티맵 주행 경고 화면 모두 읽음, 카카오 낮 60/60·밤 36/36 그대로 |
 | 1.1.3 | 화면 카메라 읽기: 화면에 카메라 경고가 떠 있는 동안은 1초마다 읽음(평소 2초, 경고가 사라지고 6초 뒤 2초로) |
 | 1.1.2 | 화면 카메라 읽기(시험·로그만): 밝은 지도(낮 화면)에서 카카오내비 경고를 놓치던 것 — 거리 칸 둥근 모서리의 흰 바탕을 글자로 읽고, 큰 글씨의 'm' 을 숫자로 읽던 것. 12/26 낮 화면 60/60, 12/24 밤 화면 36/36 |
@@ -107,7 +108,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.4 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.5 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 

@@ -213,15 +213,26 @@ static int sc_distance(const sc_u8 *bin, int w, int h, int minh, int *err) {
   int digits = dot >= 0 ? n - 1 : n, v = 0;   /* km: the last tall glyph is the "k" */
   if (digits < 1 || digits > 4 || (dot >= 0 && (dot + 1 >= digits || digits - dot - 1 != 1)))
     return -1;
+  int ev[4], dv[4], worst = 0;
   for (int i = 0; i < digits; i++) {
-    int e, d;
     sc_norm(bin, w, box[i], g);
-    d = sc_digit(g, &e);
-    if (e > *err)
-      *err = e;
-    v = v * 10 + d;
+    dv[i] = sc_digit(g, &ev[i]);
   }
-  return dot >= 0 ? v * 100 : v;   /* "1.6" read as 16 -> 1600 m */
+  /* 1.1.5 (12/26 KakaoNavi "1km"): whole kilometres have no dot; the last tall glyph is then the "k", far from every digit */
+  int km = 0;
+  if (dot < 0 && digits >= 2) {
+    for (int i = 0; i + 1 < digits; i++)
+      if (ev[i] > worst)
+        worst = ev[i];
+    if (ev[digits - 1] > 8000 && ev[digits - 1] > 2 * worst)
+      km = 1, digits--;
+  }
+  for (int i = 0; i < digits; i++) {
+    if (ev[i] > *err)
+      *err = ev[i];
+    v = v * 10 + dv[i];
+  }
+  return km ? v * 1000 : dot >= 0 ? v * 100 : v;   /* "1.6" read as 16 -> 1600 m; "1km" -> 1000 m */
 }
 
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
@@ -287,6 +298,19 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     }
   for (int i = 0; i < nc && nw < SC_MAXWARN; i++) {
     int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = k->comp[i].id;
+    /* 1.1.5 (12/26 KakaoNavi): a small red map icon touching the ring widened the part (108 x 114, not "ring over box") and the
+       warning went unread: columns with fewer than an eighth of the height in this part are cut from both sides */
+    for (int side = 0; side < 2 && cw2 > 0; side++)
+      for (;;) {
+        int xx = side ? x + cw2 - 1 : x, c = 0;
+        for (int yy = y; yy < y + chh; yy++)
+          c += k->lab[yy * cw + xx] == id;
+        if (c * 8 >= chh || cw2 <= 1)
+          break;
+        if (!side)
+          x++;
+        cw2--;
+      }
     if (cw2 < 15 || cw2 > 150 || chh * 100 < cw2 * 85 || chh * 100 > cw2 * 150)
       continue;
     int merged = chh * 100 > cw2 * 112, rh = merged ? cw2 : chh, px = 0;
@@ -301,7 +325,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       for (int xx = 2 * (x + cw2 / 4); xx < 2 * (x + 3 * cw2 / 4); xx++) {
         int cx = xx >> 1, cy = yy >> 1;
         int l = Y[yy * ys + xx], cb = U[cy * uvs + cx], cr = V[cy * uvs + cx];
-        wht += l >= 200 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+        /* 1.1.5: KakaoNavi tints the whole screen red while speeding: the white middle turns pink (luma ~175, Cr ~170) */
+        wht += (l >= 200 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148) || (l >= 155 && cb >= 100 && cb <= 135 && cr > 148 && cr <= 185);
         all++;
       }
     if (wht * 100 < all * 45)
