@@ -348,7 +348,7 @@ function draw() {
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50);
   ex.set(29, sec ? n('secLim') : n('camLim'));
   // 1.1.6: the camera as read from the app's screen (/dev/shmem/carplay-screencam) in place of the camera list
-  ex.set(35, n('spd'));
+  ex.set(35, on('over') ? Math.max(n('spd'), n(sec ? 'secLim' : 'camLim') + 10) : n('spd'));  // the box ticked: speeding
   if (on('scr') && (cam || sec)) {
     scrSeq++;
     const f = sec ? [n('secLim'), n('secRem'), 3, n('secAvg')] : [n('camLim'), on('camPass') ? 0 : n('camDist'), n('camKind'), -1];

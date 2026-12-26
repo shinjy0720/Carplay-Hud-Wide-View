@@ -42,6 +42,51 @@ S = [
     ('구간단속 (정상)', '구간단속', {'secAvg': 74}, None),
     ('구간단속 + 차로 8개 (계기판 속도 오른쪽)', '구간단속', {'nl': 8}, None),
     ('구간단속 + 차로 없음: 아래 다음 턴', '구간단속', {'nl': 0}, None),
+    ('앱 화면에서 읽은 카메라 (1.1.6): 거리 그대로, 종류는 표지 아래', None, None, None),
+    ('속도 (종류 표시 없음) 30 / 261 m', '카메라', {'camLim': 30, 'camDist': 261, 'spd': 20}, None),
+    ('이동식 (티맵 캠코더) 50 / 497 m', '카메라', {'camLim': 50, 'camDist': 497, 'spd': 40, 'camKind': 1}, None),
+    ('박스형 50 / 233 m', '카메라', {'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2}, None),
+    ('구간 시작 전 80 / 973 m', '카메라', {'camLim': 80, 'camDist': 973, 'spd': 70, 'camKind': 3}, None),
+    ('후면 50 / 643 m', '카메라', {'camLim': 50, 'camDist': 643, 'spd': 40, 'camKind': 4}, None),
+    ('신호 60 / 398 m', '카메라', {'camLim': 60, 'camDist': 398, 'spd': 50, 'camKind': 5}, None),
+    ('후면 통과중', '카메라', {'camLim': 50, 'camDist': 100, 'spd': 40, 'camKind': 4, 'camPass': True}, None),
+    ('박스형 + 과속 중', '카메라', {'camLim': 50, 'camDist': 233, 'spd': 62, 'camKind': 2}, None),
+    ('박스형 + 차로 5개 (자리 없음: 종류 생략)', '카메라', {'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2, 'nl': 5}, None),
+    ('구간 안: 앱의 평균속도 66 · 남은 733 m', '구간단속', {'secLim': 80, 'secAvg': 66, 'secRem': 733, 'spd': 76}, None),
+    ('목적지 없이 + 박스형 233 m', '경로 없음 비우기', {'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2}, None),
+    ('목적지 없이 + 이동식 497 m', '경로 없음 비우기', {'camLim': 50, 'camDist': 497, 'spd': 40, 'camKind': 1}, None),
+    ('목적지 없이 + 구간 시작 전 973 m', '경로 없음 비우기', {'camLim': 80, 'camDist': 973, 'spd': 70, 'camKind': 3}, None),
+    ('목적지 없이 + 신호 398 m', '경로 없음 비우기', {'camLim': 60, 'camDist': 398, 'spd': 50, 'camKind': 5}, None),
+    ('목적지 없이 + 후면 통과중', '경로 없음 비우기', {'camLim': 50, 'camDist': 100, 'spd': 40, 'camKind': 4, 'camPass': True}, None),
+    ('목적지 없이 + 구간 안 (평균 66)', '경로 없음 비우기', {'cam': False, 'sec': True, 'secLim': 80, 'secAvg': 66, 'secRem': 733, 'spd': 76}, None),
+    ('안심주행 (목적지 없음): 차·테마와 앱 화면 카메라', None, None, None),
+    ('안심주행 차 + 속도 30 / 261 m', '경로 없음 카메라', {'paint': '1', 'camLim': 30, 'camDist': 261, 'spd': 20}, None),
+    ('안심주행 차 + 이동식 497 m', '경로 없음 카메라', {'paint': '1', 'camLim': 50, 'camDist': 497, 'spd': 40, 'camKind': 1}, None),
+    ('안심주행 차 + 박스형 233 m', '경로 없음 카메라', {'paint': '1', 'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2}, None),
+    ('안심주행 차 + 구간 시작 전 973 m', '경로 없음 카메라', {'paint': '1', 'camLim': 80, 'camDist': 973, 'spd': 70, 'camKind': 3}, None),
+    ('안심주행 차 + 후면 643 m', '경로 없음 카메라', {'paint': '1', 'camLim': 50, 'camDist': 643, 'spd': 40, 'camKind': 4}, None),
+    ('안심주행 차 + 신호 398 m', '경로 없음 카메라', {'paint': '1', 'camLim': 60, 'camDist': 398, 'spd': 50, 'camKind': 5}, None),
+    ('안심주행 차 + 후면 통과중', '경로 없음 카메라', {'paint': '1', 'camLim': 50, 'camDist': 100, 'spd': 40, 'camKind': 4, 'camPass': True}, None),
+    ('안심주행 차 + 박스형 과속 중', '경로 없음 카메라', {'paint': '1', 'camLim': 50, 'camDist': 233, 'spd': 62, 'camKind': 2}, None),
+    ('안심주행 차 + 구간 안 (평균 66)', '경로 없음 구간단속', {'paint': '1', 'secLim': 80, 'secAvg': 66, 'secRem': 733, 'spd': 76}, None),
+    ('안심주행 겨울 테마 + 속도 30 / 261 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 30, 'camDist': 261, 'spd': 20}, None),
+    ('안심주행 겨울 테마 + 이동식 497 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 50, 'camDist': 497, 'spd': 40, 'camKind': 1}, None),
+    ('안심주행 겨울 테마 + 박스형 233 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2}, None),
+    ('안심주행 겨울 테마 + 구간 시작 전 973 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 80, 'camDist': 973, 'spd': 70, 'camKind': 3}, None),
+    ('안심주행 겨울 테마 + 후면 643 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 50, 'camDist': 643, 'spd': 40, 'camKind': 4}, None),
+    ('안심주행 겨울 테마 + 신호 398 m', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 60, 'camDist': 398, 'spd': 50, 'camKind': 5}, None),
+    ('안심주행 겨울 테마 + 후면 통과중', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 50, 'camDist': 100, 'spd': 40, 'camKind': 4, 'camPass': True}, None),
+    ('안심주행 겨울 테마 + 박스형 과속 중', '경로 없음 카메라', {'paint': '1', 'theme': '1', 'camLim': 50, 'camDist': 233, 'spd': 62, 'camKind': 2}, None),
+    ('안심주행 겨울 테마 + 구간 안 (평균 66)', '경로 없음 구간단속', {'paint': '1', 'theme': '1', 'secLim': 80, 'secAvg': 66, 'secRem': 733, 'spd': 76}, None),
+    ('안심주행 벚꽃 테마 + 속도 30 / 261 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 30, 'camDist': 261, 'spd': 20}, None),
+    ('안심주행 벚꽃 테마 + 이동식 497 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 50, 'camDist': 497, 'spd': 40, 'camKind': 1}, None),
+    ('안심주행 벚꽃 테마 + 박스형 233 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 50, 'camDist': 233, 'spd': 40, 'camKind': 2}, None),
+    ('안심주행 벚꽃 테마 + 구간 시작 전 973 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 80, 'camDist': 973, 'spd': 70, 'camKind': 3}, None),
+    ('안심주행 벚꽃 테마 + 후면 643 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 50, 'camDist': 643, 'spd': 40, 'camKind': 4}, None),
+    ('안심주행 벚꽃 테마 + 신호 398 m', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 60, 'camDist': 398, 'spd': 50, 'camKind': 5}, None),
+    ('안심주행 벚꽃 테마 + 후면 통과중', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 50, 'camDist': 100, 'spd': 40, 'camKind': 4, 'camPass': True}, None),
+    ('안심주행 벚꽃 테마 + 박스형 과속 중', '경로 없음 카메라', {'paint': '1', 'theme': '4', 'camLim': 50, 'camDist': 233, 'spd': 62, 'camKind': 2}, None),
+    ('안심주행 벚꽃 테마 + 구간 안 (평균 66)', '경로 없음 구간단속', {'paint': '1', 'theme': '4', 'secLim': 80, 'secAvg': 66, 'secRem': 733, 'spd': 76}, None),
     ('회전교차로', None, None, None),
     ('회전교차로 3번째 출구', '회전교차로', {}, None),
     ('회전교차로 1번째 출구 (오른쪽)', '회전교차로', {'type': '28', 'angle': 90}, None),
@@ -118,6 +163,9 @@ async def main():
             await setmenu(pg, 'hud_glow_off', False)
             await setv(pg, 'theme', '0')
             await setv(pg, 'spd', 50)
+            await setv(pg, 'scr', True)  # 1.1.6: the camera as the app's screen shows it
+            await setv(pg, 'camKind', 0)
+            await setv(pg, 'camPass', False)
             await pg.evaluate("n => [...document.querySelectorAll('#presets button')].find(b => b.dataset.p === n).click()", preset)
             await pg.wait_for_timeout(100)
             for k, v in sets.items():
@@ -145,7 +193,7 @@ async def main():
                     if 150 <= x <= 175:
                         break
                     await pg.wait_for_timeout(50)
-            await pg.wait_for_timeout(250)
+            await pg.wait_for_timeout(1000)  # two screen-camera reads (250 ms apart) before it shows
             data = await pg.evaluate(GRAB)
             out.append({'label': label, 'png': data.split(',')[1]})
             if extra in ('song', 'clim', 'clim_all'):

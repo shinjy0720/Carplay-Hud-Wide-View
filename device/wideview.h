@@ -1378,7 +1378,11 @@ void drawFree(const View &v) {
     bool over = v.cam ? v.camOver : v.sec ? v.secOver : true;
     signSized(4, 2, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, lim, over);
     if (v.cam) {
-      dist(48, 31, v.camNum, v.camUnit, 26, 15, over ? cRed() : white);
+      // 1.1.6: "통과중" in place of the distance; the screen's kind after it (the row has room to the right)
+      int e = v.camPass ? text(font(false, 16), 48, 28, kPassWord, over ? cRed() : white)
+                        : dist(48, 31, v.camNum, v.camUnit, 26, 15, over ? cRed() : white);
+      if (v.camKind)
+        text(font(false, 16), e + 10, 28, camKindWord(v.camKind), white);
     } else if (v.sec) {
       const u16 c = over ? cRed() : white;
       const WvFont *t12 = font(false, 12);

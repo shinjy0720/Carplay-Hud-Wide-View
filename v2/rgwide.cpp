@@ -685,6 +685,8 @@ void screenCamRead() {
   int kind = *q ? sNum(q) : 0, avg = *q ? sNum(q) : -1;
   if (dist < 0)
     return;
+  if (lim != c.limit)  // another warning: shown only once it is read twice too
+    c.on = false;
   c.hits = lim == c.limit ? c.hits + 1 : 1;
   c.misses = 0;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
