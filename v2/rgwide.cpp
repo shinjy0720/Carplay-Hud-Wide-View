@@ -659,15 +659,19 @@ void screenCamRead() {
   c.readMs = g_aNow ? g_aNow : 1;
   char b[256];
   int n = rg_file_read("/dev/shmem/carplay-screencam", b, sizeof b - 1);
-  static int s_file = -1;  // 1.1.17: the log says whether the reader's file is there (once each way)
+  static int s_file = -1;  // 1.1.17: the log says once whether the reader's file is there (and when it first comes)
   const int file = !(n < 10 || b[0] != 's' || b[1] != 'c' || b[2] != 'a' || b[3] != 'm' || b[4] != '1');
-  if (file != s_file) {
-    s_file = file;
-    say(file ? "wide view: screen camera: the reader's file is there (/dev/shmem/carplay-screencam)"
-             : "wide view: screen camera: no reader's file (/dev/shmem/carplay-screencam): Connectivity without the reader?");
+  if (s_file < 0 && !file) {
+    s_file = 0;
+    say("wide view: screen camera: no reader's file yet (/dev/shmem/carplay-screencam)");
   }
-  if (!file) {
-    c.on = false, c.hits = 0;
+  if (s_file < 1 && file) {
+    s_file = 1;
+    say("wide view: screen camera: the reader's file is there (/dev/shmem/carplay-screencam)");
+  }
+  if (!file) {  // 1.1.18: the reader writes it in place: a read in the middle of a write is skipped (gone for 4 s: off, below)
+    if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)
+      c.on = false, c.hits = 0;
     return;
   }
   b[n] = 0;

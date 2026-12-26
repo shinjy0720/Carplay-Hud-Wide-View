@@ -17,6 +17,7 @@ long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
 long lseek(int, long, int);
 int rename(const char *, const char *);
+int chmod(const char *, unsigned);
 void *malloc(__SIZE_TYPE__);
 void free(void *);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -68,8 +69,12 @@ void logLine(const char *s) {  // into Connectivity's log (cppinch.log, which th
   write(fd, "\n", 1);
   close(fd);
 }
+// 1.1.18 (12/27 car: the reader read 295 warnings, the HUD never drew one): written in place, 0666, as the HMI writes the GPS file
+// for mm-ipod (hud.h wvFileWrite) — no rename (QNX's RAM file system can refuse one across, EXDEV) and readable by mm-ipod's user
+// whatever Connectivity's umask. A read torn by a write fails the "scam1" check or gives one odd line: the HUD wants two alike.
 void putResult(const char *s) {
-  int fd = open("/dev/shmem/carplay-screencam.tmp", 0x301, 0644);
+  static int made;
+  int fd = open("/dev/shmem/carplay-screencam", 0x301 /* O_WRONLY | O_CREAT | O_TRUNC */, 0666);
   if (fd < 0)
     return;
   unsigned long n = 0;
@@ -77,7 +82,10 @@ void putResult(const char *s) {
     n++;
   write(fd, s, n);
   close(fd);
-  rename("/dev/shmem/carplay-screencam.tmp", "/dev/shmem/carplay-screencam");
+  if (!made) {
+    made = 1;
+    chmod("/dev/shmem/carplay-screencam", 0666);
+  }
 }
 
 struct Net {

@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.17** (2026-12-27) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.18** (2026-12-27) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.18 | **화면 카메라가 HUD에 안 뜨던 것**: 12/27 차 로그에서 리더는 경고 295번을 읽었는데 HUD는 한 번도 못 받음 → 리더 결과 파일을 임시 파일+이름 바꾸기 대신 제자리에 쓰고 누구나 읽게(0666, HMI 의 GPS 파일과 같은 방식). HUD는 쓰는 도중 읽힌 빈 파일을 건너뜀 |
 | 1.1.17 | 진단: HUD 로그(rghook.log)에 화면 카메라 파일이 있는지/없는지, HUD에 띄울 때 그 값('wide view: screen camera …') |
 | 1.1.16 | 진단: 스위치 없이도 카플레이 길안내 메시지 처음 60개를 rghook.log 에(RGCAP, 길 이름·목적지 같은 글자는 길이만), 60초마다 종류별 개수 — 네이버지도가 화면엔 길안내 중인데 메시지는 '경로 없음(route_state 0)'으로 오는 원인 확인용 |
 | 1.1.15 | 화면 카메라 읽기 — 네이버지도: **구간단속 안**(거리 칸 없이 원 + '구간평균' 숫자(노랑·과속 땐 빨강) + '남은 구간 2.1km') 읽음: 평균속도·남은 거리로 HUD 구간 그림. 속도판에 위가 가려진 원도 읽음. 노란 꼬리표는 글자 폭으로 구분('박스형' / '구간단속'·'신호과속', 신호등 있으면 신호). 12/27 네이버 주행 432장 중 341장 읽음(박스형 148 → 구간 시작 전으로 바로잡음, 구간 안 166, 신호 27), 이전 녹화 1,402장 결과 그대로 |
@@ -120,7 +121,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.17 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.18 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 
