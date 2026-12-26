@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.13** (2026-12-26) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.14** (2026-12-26) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.14 | 업데이트 후 **첫 재부팅부터** 화면 카메라 읽기: 시작 스크립트(boot.sh)가 카플레이 연결 프로그램 래퍼를 직접 만듦(1.1.13 은 메뉴 플러그인이 만들어 한 번 더 재부팅해야 했을 수 있음) |
 | 1.1.13 | **화면 카메라 읽기가 기본으로 켜짐**(1.1.12 까지는 메뉴 '앱 화면 캡처 시험'을 켜야만 읽었음 → 1.1.9 부터 그 스위치를 안 켠 차는 카메라가 안 나왔음). 읽은 화면은 바로 버리고, 카메라 경고가 읽힌 앞 3장·경고 중·뒤 3장만 /dev/shmem/mainscreen.h264 에 남김(최대 8 MB, RAM 이라 시동 끄면 사라짐). 계기판 화면은 안 받음. 메뉴는 '앱 화면 전체 녹화 (로그용)'로 이름 바꿈: 켜면 예전처럼 모든 화면·계기판 화면 녹화. 읽기 끄기: 스위치 scam_off. **설치 후 한 번 재시작해야** 카플레이 연결 프로그램에 적용됨 |
 | 1.1.12 | 화면 카메라 읽기: 거리 칸 양옆 가장자리에 닿는 '글자'(밝은 지도 바탕) 빼기, '1km' 의 k 판정 엄격하게 — 네이버 경고를 낮 지도 위에 얹어 시험한 92장 중 88장 맞음·틀린 값 0(나머지 4장은 안 읽음: 152 m 를 15 km 로 읽던 것 막음) |
 | 1.1.11 | 화면 카메라 읽기: **네이버지도** 경고도 읽음 — 거리 칸이 원 아래쪽을 덮는 모양(제한속도는 칸 위까지만), 칸 아래 노란 꼬리표 '박스형' = 박스형, 신호등 아이콘('신호과속') = 신호. 12/26 네이버 주행 경고 화면 모두 읽음, 카카오·티맵 결과 그대로 |
@@ -116,7 +117,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.13 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.14 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 
