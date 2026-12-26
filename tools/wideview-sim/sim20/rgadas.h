@@ -15,6 +15,7 @@ u32 g_remM, g_remMs;
 struct AdasView {
   int curLimit, limitOff, over, mismatch, camFound, camLimit, secActive, secAvg, secLimit;
   u32 camDist, secRemain;
+  int sliLimit;  // 1.1.10: the car's own sign reading alone (0 none), not the camera list's
 };
 struct SimAv {
   bool on;

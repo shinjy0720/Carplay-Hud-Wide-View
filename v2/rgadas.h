@@ -255,6 +255,7 @@ int g_camLat, g_camLon, g_camWhyLat, g_camWhyLon;
 struct AdasView {
   int curLimit, limitOff, over, mismatch, camFound, camLimit, secActive, secAvg, secLimit;
   u32 camDist, secRemain;
+  int sliLimit;  // 1.1.10: the car's own sign reading alone (0 none), not the camera list's
 };
 
 // 화면 표기용 거리 반올림: 1km 이상 0.1km, 그 아래 50m(상수 나눗셈만). 매 미터마다 다시 그리지 않게.
@@ -551,6 +552,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
 
   // v2 교차검증: 실시간 제한(SLI) 우선, 없으면 카메라 DB 제한. 둘 다 있고 다르면 mismatch.
   v.curLimit = (sliLimit > 0) ? sliLimit : (h.found ? (int)h.limit : 0);
+  v.sliLimit = sliLimit > 0 ? sliLimit : 0;
   v.mismatch = (sliLimit > 0 && h.found && h.limit > 0 && sliLimit != (int)h.limit);
   v.limitOff = (signType == 1);                         // 제한해제 표지
   v.over = (curSpeed > 0 && v.curLimit > 0 && curSpeed > v.curLimit);
