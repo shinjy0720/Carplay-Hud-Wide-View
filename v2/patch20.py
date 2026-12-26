@@ -509,6 +509,25 @@ CPM = [
      "  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD)  // Wide View: no CarPlay map in this release\n"
      "    return true;\n"
      "  if (i == OPT_HUDVIDEO || i == OPT_CLMAP || i == OPT_CARD || i == OPT_CLCARD) {  // one player"),
+    # 1.1.13 (the user 12/26): the screen camera reader runs for everyone, so Connectivity gets libcppinch.so whenever it is on (switch
+    # scam_off: off); as with the HUD picture's alt_screen, no_pinch keeps CarPlay's own touchpad in the HUD-only install
+    ("bool needConn() {\n",
+     "bool wvScanOn() {\n"
+     "  char a[128];\n"
+     "  snprintf(a, sizeof a, \"%s/scam_off\", kCfgDir);\n"
+     "  return !flagGet(a);\n"
+     "}\n"
+     "bool needConn() {\n"),
+    ("  return knobDirs() || g_options[OPT_ZOOM].on || g_altScreen;\n",
+     "  return knobDirs() || g_options[OPT_ZOOM].on || g_altScreen || wvScanOn();\n"),
+    ("  if (g_altScreen) {\n    flagSet(kNoPinch, true);\n",
+     "  if (g_altScreen || wvScanOn()) {\n    flagSet(kNoPinch, true);\n"),
+    ("    if (g_altScreen)\n      hudConn();  // the HUD picture",
+     "    if (g_altScreen || wvScanOn())\n      hudConn();  // the HUD picture"),
+    ("  if (needConn())\n    connOn();  // directions and zoom",
+     "  if (wvScanOn() && !knobDirs() && !g_options[OPT_ZOOM].on && !g_altScreen)\n"
+     "    flagSet(kNoPinch, true);  // Wide View 1.1.13: libcppinch.so only for the screen camera reader: CarPlay's own touchpad\n"
+     "  if (needConn())\n    connOn();  // directions and zoom"),
 ]
 
 # 0.2.0-beta.16 (car 12/16): the menu's "Restart to apply" rebooted the head unit at once (2.0's restart.sh: libcpreboot.so, sync +
@@ -570,6 +589,7 @@ ALT = [
      "static void ms_derived(const void *, unsigned long, const void *, unsigned long, unsigned long, const u8 *, int); /* mainscreen.h */\n"
      "static void ms_setup_before(const void *);\n"
      "static void ms_setup_after(void *, const void *);\n"
+     "static int ms_on(void);\n"
      "typedef int (*as_derive_fn)(void *, const void *, unsigned long, const void *, unsigned long, unsigned long, u8 *);\n"),
     ("  int r = f(ps, salt, sl, info, il, kl, out);\n",
      "  int r = f(ps, salt, sl, info, il, kl, out);\n"
@@ -581,6 +601,16 @@ ALT = [
      "  as_quiet_end(held, r, began);\n"
      "  if (!r && response && *response != before)\n"
      "    ms_setup_after(session, *response); /* Wide View 1.0.22 test */\n"),
+    # 1.1.13 (the user 12/26): the screen camera reader for everyone, without alt_screen (which also announces the cluster screen): the
+    # SETUP hook's plain branch (as_on() false) gives stream 110's ID and port to mainscreen.h too
+    ("    void *before0 = response ? *response : 0;\n"
+     "    int r0 = orig(session, request, response);\n",
+     "    if (ms_on() && (g_cf.str || as_cf_load())) /* Wide View 1.1.13: stream 110 for the screen camera reader */\n"
+     "      ms_setup_before(as_is(request, g_cf.dict_type()) ? as_get(request, \"streams\") : 0);\n"
+     "    void *before0 = response ? *response : 0;\n"
+     "    int r0 = orig(session, request, response);\n"
+     "    if (!r0 && response && *response != before0 && ms_on() && g_cf.str)\n"
+     "      ms_setup_after(session, *response); /* Wide View 1.1.13 */\n"),
 ]
 
 

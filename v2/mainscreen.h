@@ -52,6 +52,7 @@ static int ms_gps_line(char *b, int n);   /* the current gps line, without its n
 static void ms_feed_begin(void);          /* 1.0.28: a kept keyframe for the screen camera reader (v2/scamplayer.cpp) */
 static void ms_feed_add(const u8 *d, u32 n);
 static void ms_feed_end(void);
+static int ms_rec_full(void);            /* 1.1.13: every keyframe to mainscreen.h264 (switch screen_probe); else only around a warning */
 
 /* the GPS track between keyframes: lines queued by the keyframe thread, written before the next keyframe (one writer, one reader) */
 #define MS_TRACK 16
@@ -182,16 +183,16 @@ static void ms_tag(struct ms_state *st, const char *t) {
 
 /* a whole, checked keyframe: the configuration + its NAL units as Annex-B, after the ones before (each decodes on its own) */
 static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
-  if (st->fd >= 0 && st->filen + st->cfgn + n + 64 > MS_CAP) {
-    close(st->fd);
-    st->fd = -1;
+  if (ms_rec_full()) {  /* 1.1.13: the whole recording only with the capture test switch (else ms_feed_end keeps the pictures around a warning) */
+    if (st->fd >= 0 && st->filen + st->cfgn + n + 64 > MS_CAP) {
+      close(st->fd);
+      st->fd = -1;
+    }
+    if (st->fd < 0) {
+      st->fd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+      st->filen = 0;
+    }
   }
-  if (st->fd < 0) {
-    st->fd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
-    st->filen = 0;
-  }
-  if (st->fd < 0)
-    return;
   ms_feed_begin();
   ms_write(st, st->cfg, st->cfgn); /* the parameter sets first: a tag before them would not be in a decodable unit */
   {
@@ -323,10 +324,17 @@ static void ms_reset(struct ms_state *st) {
 
 extern int memcmp(const void *, const void *, unsigned long);
 
-static int ms_on(void) {
+/* 1.1.13 (the user 12/26): the screen camera reader runs for everyone (off with scam_off), the capture test switch only records all */
+static int ms_rec_full(void) {
   static int on = -1;
   if (on < 0)
     on = flag_set("screen_probe");
+  return on;
+}
+static int ms_on(void) {
+  static int on = -1;
+  if (on < 0)
+    on = ms_rec_full() || !flag_set("scam_off");
   return on;
 }
 static u32 ms_now(void) { return now_ms(); }
@@ -412,8 +420,71 @@ static int ms_scam_start(void) {
   ms_log(b);
   return fd;
 }
+
+/* 1.1.13: without the capture test switch, mainscreen.h264 holds only the pictures around a camera warning the reader saw: the 3
+ * keyframes before it (kept in memory), those while it shows and 3 after; 8 MB at most (then from the start again), in /dev/shmem (RAM:
+ * gone when the head unit powers off). Every other picture is dropped once read. */
+#define MS_RING 3
+static int g_ms_collect;  /* this keyframe gathered in g_ms_au (for the reader and the warning recording) */
+#define MS_WCAP (8u << 20)
+static int ms_scam_seen(void);
+static u8 *g_ms_ring[MS_RING];
+static u32 g_ms_ringn[MS_RING], g_ms_ringcap[MS_RING], g_ms_ringh, g_ms_after, g_ms_wlen;
+static int g_ms_wfd = -1;
+static void ms_wput(const u8 *d, u32 n) {
+  if (g_ms_wfd >= 0 && g_ms_wlen + n > MS_WCAP) {
+    close(g_ms_wfd);
+    g_ms_wfd = -1;
+  }
+  if (g_ms_wfd < 0) {
+    g_ms_wfd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+    g_ms_wlen = 0;
+    if (g_ms_wfd >= 0)
+      ms_log("camera warning: its pictures kept in " MS_FILE);
+  }
+  if (g_ms_wfd < 0)
+    return;
+  write(g_ms_wfd, d, n);
+  g_ms_wlen += n;
+}
+static void ms_warn_record(void) {
+  if (ms_rec_full() || !g_ms_collect || !g_ms_aun)
+    return;
+  int warn = ms_scam_seen();
+  if (warn && !g_ms_after)  /* a warning begins: the pictures before it first, oldest first */
+    for (u32 i = 0; i < MS_RING; i++) {
+      u32 k = (g_ms_ringh + i) % MS_RING;
+      if (g_ms_ringn[k])
+        ms_wput(g_ms_ring[k], g_ms_ringn[k]);
+      g_ms_ringn[k] = 0;
+    }
+  if (warn || g_ms_after) {
+    ms_wput(g_ms_au, g_ms_aun);
+    g_ms_after = warn ? MS_RING : g_ms_after - 1;
+    return;
+  }
+  u32 k = g_ms_ringh;  /* no warning: this picture into the ring, the oldest dropped */
+  if (g_ms_ringcap[k] < g_ms_aun) {
+    free(g_ms_ring[k]);
+    g_ms_ring[k] = (u8 *)malloc(g_ms_aun);
+    g_ms_ringcap[k] = g_ms_ring[k] ? g_ms_aun : 0;
+  }
+  g_ms_ringn[k] = 0;
+  if (g_ms_ring[k]) {
+    memcpy(g_ms_ring[k], g_ms_au, g_ms_aun);
+    g_ms_ringn[k] = g_ms_aun;
+  }
+  g_ms_ringh = (k + 1) % MS_RING;
+}
 static void ms_feed_begin(void) {
   g_ms_take = 0;
+  g_ms_collect = 0;
+  if (!g_ms_au)
+    g_ms_au = (u8 *)malloc(MS_AU_MAX);
+  if (!g_ms_au)
+    return;
+  g_ms_collect = 1;
+  g_ms_aun = 0;
   if (flag_set("scam_off"))
     return;
   if (g_ms_feed < 0) {
@@ -421,10 +492,6 @@ static void ms_feed_begin(void) {
     if (g_ms_feed_tried && now - g_ms_feed_tried < 30000)
       return;
     g_ms_feed_tried = now | 1;
-    if (!g_ms_au)
-      g_ms_au = (u8 *)malloc(MS_AU_MAX);
-    if (!g_ms_au)
-      return;
     g_ms_feed = ms_scam_start();
     g_ms_busy = 0;
     if (g_ms_feed < 0)
@@ -447,20 +514,21 @@ static void ms_feed_begin(void) {
     return;
   }
   g_ms_take = 1;
-  g_ms_aun = 0;
 }
 static void ms_feed_add(const u8 *d, u32 n) {
-  if (!g_ms_take)
+  if (!g_ms_collect)
     return;
   if (g_ms_aun + n > MS_AU_MAX) {
-    g_ms_take = 0;
+    g_ms_take = g_ms_collect = 0;
     return;
   }
   memcpy(g_ms_au + g_ms_aun, d, n);
   g_ms_aun += n;
 }
+static void ms_warn_record(void);
 static void ms_feed_end(void) {
-  if (!g_ms_take || g_ms_feed < 0 || !g_ms_aun)
+  ms_warn_record();
+  if (!g_ms_take || !g_ms_collect || g_ms_feed < 0 || !g_ms_aun)
     return;
   g_ms_take = 0;
   u8 h[4] = { (u8)(g_ms_aun >> 24), (u8)(g_ms_aun >> 16), (u8)(g_ms_aun >> 8), (u8)g_ms_aun };
