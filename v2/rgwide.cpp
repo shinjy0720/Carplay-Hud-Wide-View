@@ -48,6 +48,9 @@ u32 wallSec(u32 now) {
 #define WV_ART 0  // no album art on 2.0 yet (0.1.0-beta.7: off)
 #include "wideview.h"
 
+int g_camKind = 0;      // 12/26 mock-up: the screen camera's kind, set by the simulator (later: the screen camera reader)
+bool g_camPass = false;  // the screen's 통과중
+
 // the song playing now in the empty row under the divider: always in the Android Auto build (-DWV_SONG_ALWAYS), in the simulator
 // by its Android Auto toggle (wv20_wasm.cpp), else only when the menu's 다음 턴 is off
 #if defined(WV_SONG_ALWAYS)
@@ -664,6 +667,8 @@ void fillAdas(wv::View &v, bool freeDrive) {
     v.camLimit = (u32)av.camLimit;
     v.camOver = av.over != 0;
     wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already rounded (beta.55: 10 m steps under 100 m)
+    v.camKind = g_camKind;
+    v.camPass = g_camPass;
   }
   if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
     v.lim = true;

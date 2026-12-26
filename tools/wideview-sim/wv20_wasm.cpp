@@ -276,6 +276,8 @@ EXPORT("set") void set_(int id, int v) {
     case 30: sim_w.song_seq++, sim_w.song_known = 1; break;
     case 31: sim_w.eta = (u32)v; break;        // 0x5201 field 5: the arrival, Unix seconds (0.2.0-beta.14)
     case 32: sim_w.rem_units = (u32)v; break;  // field 9: the remaining distance's unit (0 km, 1 mi, 2 m)
+    case 33: g_camKind = v; break;             // 12/26: the screen camera's kind (0 none .. 5 신호)
+    case 34: g_camPass = v != 0; break;        // the screen's 통과중
   }
 }
 // strings (from str): 0 road, 1 next road, 2 eta text, 3 remaining text, 4 title, 5 artist, 6 current road, 7 dong, 8 distance text
