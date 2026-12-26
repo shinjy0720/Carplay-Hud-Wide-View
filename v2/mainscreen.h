@@ -625,11 +625,29 @@ static void ms_stats(void) {
   g_ms.us = 0;
 }
 
-/* every 2 s a keyframe request on the session's event channel ({type: forceKeyFrame}, no uuid = the main screen); a line every 10 s;
+/* 1.1.3: does the reader's last picture show a camera warning? (/dev/shmem/carplay-screencam "scam1 <seq> <ms> <n> ...", the 4th
+ * field) — while one is on the screen the keyframes come every 1 s (user 12/26), so the distance on the HUD follows closer */
+static int ms_scam_seen(void) {
+  char b[64];
+  int fd = open("/dev/shmem/carplay-screencam", 0 /* O_RDONLY */), n, f = 0, i = 0;
+  if (fd < 0)
+    return 0;
+  n = (int)read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0)
+    return 0;
+  b[n] = 0;
+  while (b[i] && f < 3)   /* skip "scam1", seq, ms */
+    if (b[i++] == ' ')
+      f++;
+  return f == 3 && b[i] >= '1' && b[i] <= '9';
+}
+
+/* every 2 s (1 s while a camera warning is on the screen, 1.1.3) a keyframe request on the session's event channel ({type: forceKeyFrame}, no uuid = the main screen); a line every 10 s;
  * every second the GPS line, queued for the next keyframe's tags when it changed */
 static void *ms_key_thread(void *arg) {
   void *ses = arg;
-  u32 gen = g_ms_gen, tick = 0, sent = 0;
+  u32 gen = g_ms_gen, tick = 0, sent = 0, lastKey = 0, fastUntil = 0;
   char last[80];
   last[0] = 0; /* no = { 0 }: that is a call to __aeabi_memclr8, which the unit's libc lacks */
   ms_log("keyframe requests every 2 s, GPS tags every 1 s");
@@ -649,8 +667,14 @@ static void *ms_key_thread(void *arg) {
         snprintf(last, sizeof last, "%s", g);
       }
     }
-    if (tick % 20 || g_as_quiet)
+    if (tick % 10 == 0 && ms_scam_seen()) {
+      if (tick >= fastUntil)
+        ms_log("camera warning on the screen: keyframe requests every 1 s");
+      fastUntil = tick + 60;   /* 6 s after the last picture with a warning */
+    }
+    if (g_as_quiet || tick - lastKey < (tick < fastUntil ? 10u : 20u))
       continue;
+    lastKey = tick;
     void *d = g_cf.dict_new(0, 0, g_cf.key_cb, g_cf.val_cb), *t = g_cf.str(0, "forceKeyFrame", AS_UTF8);
     int r = -6728;
     if (d && t) {
