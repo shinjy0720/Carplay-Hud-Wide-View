@@ -3,7 +3,7 @@
 Naver Map send speed-camera warnings inside CarPlay's route guidance? a drive past a camera with this on shows it).
 
 The patched rghook.c's read() hook on this computer (as v2/test_reask.py): a 0x5202 with a long text, a 0x5201 with a binary field;
-the log must hold one "RGCAP <ms> <id>" line each, the text whole and the binary as hex. Without the switch: no RGCAP line.
+the log must hold one "RGCAP <ms> <id>" line each, the text whole and the binary as hex. Without the switch (1.1.16): only the first 60 messages of a run.
 
     UPSTREAM=<patched 2.0 tree> python3 v2/test_route_capture.py
 """
@@ -126,8 +126,10 @@ class RouteCapture(unittest.TestCase):
         self.assertIn('RGCAP', caps[1])
         self.assertIn(' 5202 1=0001 2="' + LONG + '" 3=0b', caps[1])
 
-    def test_off_without_the_switch(self):
-        self.assertNotIn('RGCAP', self.run_session(False))
+    def test_first_messages_without_the_switch(self):
+        # 1.1.16: without the switch only the first 60 messages of a run (here both)
+        caps = [l for l in self.run_session(False).splitlines() if l.startswith('RGCAP ')]
+        self.assertEqual(len(caps), 2)
 
 
 if __name__ == '__main__':

@@ -269,11 +269,30 @@ static int wv_capture_on(void) { /* Wide View 1.0.19 */
   return on;
 }
 static u32 wv_cap_bytes;
+/* 1.1.16 (12/27 Naver Map: guiding on the screen, route_state 0 in the messages): without the switch too, the first 60 route
+   guidance messages of a run whole, and every 60 s how many of each kind came since the start */
+static u32 wv_cap_free, wv_cnt[8], wv_cnt_ms;
 static void wv_capture(u32 mid, const u8 *p, u32 n) { /* caller holds st_lock: one line at a time */
   static char b[2400];
-  if (!wv_capture_on() || wv_cap_bytes > 4u * 1024u * 1024u)
+  u32 now = (u32)rg_now_ms();
+  if (mid >= 0x5200 && mid < 0x5208)
+    wv_cnt[mid - 0x5200]++;
+  if (!wv_cnt_ms)
+    wv_cnt_ms = now | 1;
+  else if (now - wv_cnt_ms >= 60000u) {
+    wv_cnt_ms = now | 1;
+    snprintf(b, sizeof b, "RG messages so far: 5201 %u, 5202 %u, 5203 %u, 5204 %u, 5205 %u, 5206 %u\n", wv_cnt[1], wv_cnt[2], wv_cnt[3],
+             wv_cnt[4], wv_cnt[5], wv_cnt[6]);
+    log_text(b);
+  }
+  if (wv_cap_bytes > 4u * 1024u * 1024u)
     return;
-  int k = snprintf(b, sizeof b, "RGCAP %u %04x", (unsigned)rg_now_ms(), mid);
+  if (!wv_capture_on()) {
+    if (wv_cap_free >= 60)
+      return;
+    wv_cap_free++;
+  }
+  int k = snprintf(b, sizeof b, "RGCAP %u %04x", (unsigned)now, mid);
   for (u32 i = 0; i + 4 <= n && k < (int)sizeof b - 220;) {
     u32 ln = be16(p + i), id = be16(p + i + 2);
     if (ln < 4 || i + ln > n)
