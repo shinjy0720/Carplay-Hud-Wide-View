@@ -145,6 +145,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 <div class="row"><label for="cam">카메라</label><input id="cam" type="checkbox" checked><span></span></div>
 <div class="row"><label for="camLim">제한속도</label><input id="camLim" type="number" value="60" min="10" max="130" step="10"><span></span></div>
 <div class="row"><label for="camDist">카메라까지</label><input id="camDist" type="range" min="0" max="1000" step="1" value="150"><output id="camDistV"></output></div>
+<div class="row"><label for="scr">앱 화면에서 읽은 카메라 (1.1.6)</label><input id="scr" type="checkbox"><span></span></div>
 <div class="row"><label for="camKind">카메라 종류 (화면)</label><select id="camKind"><option value="0">없음</option><option value="1">이동식</option><option value="2">박스형</option><option value="3">구간</option><option value="4">후면</option><option value="5">신호</option></select><span></span></div>
 <div class="row"><label for="camPass">통과중 (화면)</label><input id="camPass" type="checkbox"><span></span></div>
 <div class="row"><label for="over">과속 중 (주행 속도가 제한보다 빠르면 저절로)</label><input id="over" type="checkbox"><span></span></div>
@@ -312,6 +313,7 @@ const show = (shown) => {
 };
 const setStr = (id, s) => { const b = new TextEncoder().encode(s.slice(0, 120) + '\0'); new Uint8Array(ex.memory.buffer).set(b, ex.str()); ex.setStr(id); };
 const n = id => +$(id).value, on = id => $(id).checked ? 1 : 0;
+let scrSeq = 0;
 const cstr = p => { const m = new Uint8Array(ex.memory.buffer); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); };
 
 function lanesUi() {
@@ -342,9 +344,17 @@ function draw() {
   // 1.0.32 (the user 12/25): speeding as in the car: the driving speed over the limit (rgadas.h v.over), or the box ticked
   const cam = on('cam'), sec = on('sec'), over = on('over') || n('spd') > n(sec ? 'secLim' : 'camLim') ? 1 : 0;
   ex.set(20, cam || sec || over ? 1 : 0);
-  ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(1, n('camDist')) : 0); ex.set(33, n('camKind')); ex.set(34, on('camPass') ? 1 : 0); ex.set(24, over);
+  ex.set(21, cam); ex.set(22, n('camLim')); ex.set(23, cam ? Math.max(1, n('camDist')) : 0); ex.set(24, over);
   ex.set(25, sec); ex.set(26, n('secLim')); ex.set(27, n('secAvg')); ex.set(28, Math.round(n('secRem') / 50) * 50);
   ex.set(29, sec ? n('secLim') : n('camLim'));
+  // 1.1.6: the camera as read from the app's screen (/dev/shmem/carplay-screencam) in place of the camera list
+  ex.set(35, n('spd'));
+  if (on('scr') && (cam || sec)) {
+    scrSeq++;
+    const f = sec ? [n('secLim'), n('secRem'), 3, n('secAvg')] : [n('camLim'), on('camPass') ? 0 : n('camDist'), n('camKind'), -1];
+    setStr(9, `scam1 ${scrSeq} ${Date.now() % 1000000} 1 ${f[0]} ${f[1]} 1000 100 94 3000 ${f[2]} ${f[3]}\n`);
+    ex.set(21, 0); ex.set(25, 0);
+  } else setStr(9, '');
   setStr(6, $('curRoad').value); setStr(7, $('dong').value);
   const free = on('free'), moving = free && /^f/.test($('car').value);
   // the worker's clock: the car may run fast, but not while the climate's 4 s or the song's 5 s are up (they are timed on it)

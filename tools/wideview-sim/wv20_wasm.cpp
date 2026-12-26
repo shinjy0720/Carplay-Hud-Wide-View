@@ -135,6 +135,7 @@ static char sim_paint[8];        // beta.19: wideview_color_<model> (the paint n
 static int sim_drive[4] = { 1, 0, 800, 0 };  // the HMI's drive file: seq, Sport, rpm, the gear's raw byte (beta.35, 0 none)
 static int sim_clim[9] = { 1, 240, 230, 1, 1, 3, 1, 0, 1 };  // the HMI's climate file: seq, then as rgwide.cpp reads it
 static char sim_dong[64], sim_curRoad[64];
+static char sim_scam[160];  // 1.1.6: /dev/shmem/carplay-screencam (the page writes the line; "" = none)
 static struct rg_view sim_g;
 static struct rg_wide sim_w;
 static char sim_log[4096];
@@ -181,6 +182,15 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {
     if (!sim_dong[0] && !sim_curRoad[0])
       return -1;
     return snprintf(buf, cap, "pos1\nSeoul\nJung-gu\n%s\n%s\n.\n", sim_dong, sim_curRoad);
+  }
+  if (same(path, "/dev/shmem/carplay-screencam")) {
+    if (!sim_scam[0])
+      return -1;
+    cp(buf, cap, sim_scam);
+    int n = 0;
+    while (buf[n])
+      n++;
+    return n;
   }
   if (same(path, "/dev/shmem/carplaymenu-drive"))
     return snprintf(buf, cap, "drv1 %u %d %d %d\n", (unsigned)sim_drive[0], sim_drive[1], sim_drive[2], sim_drive[3]);
@@ -276,8 +286,7 @@ EXPORT("set") void set_(int id, int v) {
     case 30: sim_w.song_seq++, sim_w.song_known = 1; break;
     case 31: sim_w.eta = (u32)v; break;        // 0x5201 field 5: the arrival, Unix seconds (0.2.0-beta.14)
     case 32: sim_w.rem_units = (u32)v; break;  // field 9: the remaining distance's unit (0 km, 1 mi, 2 m)
-    case 33: g_camKind = v; break;             // 12/26: the screen camera's kind (0 none .. 5 신호)
-    case 34: g_camPass = v != 0; break;        // the screen's 통과중
+    case 35: g_hg.kmh = (u32)v, g_hg.live = true; break;              // 1.1.6: the driving speed for the HMI's GPS file (the screen camera's speeding, its distance)
   }
 }
 // strings (from str): 0 road, 1 next road, 2 eta text, 3 remaining text, 4 title, 5 artist, 6 current road, 7 dong, 8 distance text
@@ -292,6 +301,7 @@ EXPORT("setStr") void setStr_(int id) {
     case 6: cp(sim_curRoad, sizeof sim_curRoad, sim_s); cp(sim_g.curroad, sizeof sim_g.curroad, sim_s); break;
     case 7: cp(sim_dong, sizeof sim_dong, sim_s); break;
     case 8: cp(sim_g.dist_s, sizeof sim_g.dist_s, sim_s); break;
+    case 9: cp(sim_scam, sizeof sim_scam, sim_s); break;  // 1.1.6: the screen camera line
   }
 }
 // switch file i (kSw) present (the "..._off" files: present = off) / wideview_car's word from str ("" = no file)

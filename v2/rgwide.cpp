@@ -48,8 +48,6 @@ u32 wallSec(u32 now) {
 #define WV_ART 0  // no album art on 2.0 yet (0.1.0-beta.7: off)
 #include "wideview.h"
 
-int g_camKind = 0;      // 12/26 mock-up: the screen camera's kind, set by the simulator (later: the screen camera reader)
-bool g_camPass = false;  // the screen's 통과중
 
 // the song playing now in the empty row under the divider: always in the Android Auto build (-DWV_SONG_ALWAYS), in the simulator
 // by its Android Auto toggle (wv20_wasm.cpp), else only when the menu's 다음 턴 is off
@@ -642,7 +640,99 @@ u32 remMetres(const char *s, u32 units) {
 AdasView g_av;
 bool g_avOk;
 u32 g_avMs, g_secMax;
+// 1.1.6: the warning the navigation app draws on the CarPlay screen (v2/scamplayer.cpp writes /dev/shmem/carplay-screencam:
+// "scam1 <seq> <ms> <n> [<limit> <dist> <x> <y> <w> <err> <kind> <avg>]..."), read in place of the camera list when it is there.
+// Shown after 2 reads in a row with the same limit, gone after 2 reads without it (or no new read for 4 s); between reads (one a
+// second while a warning shows) the distance goes down with the car's speed. kind: 1 이동식 2 박스형 3 구간 4 후면 5 신호; a 구간 with
+// the app's average speed is inside the section
+struct ScreenCam {
+  u32 seq, readMs, seenMs, gotMs;  // the last seq; when the file was read; when seq changed; when the shown values were read
+  int hits, misses, limit, kind, avg;
+  u32 dist;
+  bool on;
+};
+ScreenCam g_sc;
+void screenCamRead() {
+  ScreenCam &c = g_sc;
+  if (c.readMs && g_aNow - c.readMs < 250u)
+    return;
+  c.readMs = g_aNow ? g_aNow : 1;
+  char b[256];
+  int n = rg_file_read("/dev/shmem/carplay-screencam", b, sizeof b - 1);
+  if (n < 10 || b[0] != 's' || b[1] != 'c' || b[2] != 'a' || b[3] != 'm' || b[4] != '1') {
+    c.on = false, c.hits = 0;
+    return;
+  }
+  b[n] = 0;
+  const char *q = b + 5;
+  u32 seq = (u32)sNum(q);
+  sNum(q);  // its clock
+  int nw = sNum(q);
+  if (seq == c.seq) {
+    if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)  // the reader stopped (CarPlay gone, the app in the background)
+      c.on = false, c.hits = 0;
+    return;
+  }
+  c.seq = seq, c.seenMs = g_aNow ? g_aNow : 1;
+  if (nw <= 0) {
+    if (++c.misses >= 2)
+      c.on = false, c.hits = 0;
+    return;
+  }
+  int lim = sNum(q), dist = sNum(q);
+  for (int i = 0; i < 4; i++)  // x y w err
+    sNum(q);
+  int kind = *q ? sNum(q) : 0, avg = *q ? sNum(q) : -1;
+  if (dist < 0)
+    return;
+  c.hits = lim == c.limit ? c.hits + 1 : 1;
+  c.misses = 0;
+  c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
+  if (c.hits >= 2)
+    c.on = true;
+}
+// the distance now: the read one less what the car has driven since (km/h x ms / 3600 = m), never below 0
+u32 screenCamDist() {
+  const ScreenCam &c = g_sc;
+  const HmiGps &hg = hmiGps();
+  if (!c.dist || !hg.live)
+    return c.dist;
+  u32 ms = g_aNow - c.gotMs;
+  if (ms > 3000u)
+    ms = 3000u;
+  u32 gone = udiv(hg.kmh * ms, 3600u);
+  return gone >= c.dist ? 0 : c.dist - gone;
+}
+bool fillScreenCam(wv::View &v) {
+  screenCamRead();
+  const ScreenCam &c = g_sc;
+  if (!c.on)
+    return false;
+  const u32 kmh = hmiGps().live ? hmiGps().kmh : 0, d = screenCamDist();
+  if (c.kind == 3 && c.avg >= 0) {  // inside a section
+    v.sec = true;
+    v.secLimit = (u32)c.limit;
+    v.secAvg = (u32)c.avg;
+    v.secOver = c.avg > c.limit;
+    if (d > g_secMax)
+      g_secMax = d;
+    v.secFrac = g_secMax ? udiv(d * 96u, g_secMax) : 0;
+    wv::fmtDist(d, v.secNum, sizeof v.secNum, &v.secUnit);
+    return true;
+  }
+  g_secMax = 0;
+  v.cam = true;
+  v.camLimit = (u32)c.limit;
+  v.camOver = kmh > (u32)c.limit;
+  v.camKind = c.kind;
+  v.camPass = c.dist == 0;
+  wv::fmtDist(d ? d : 1, v.camNum, sizeof v.camNum, &v.camUnit);
+  return true;
+}
+
 void fillAdas(wv::View &v, bool freeDrive) {
+  if (fillScreenCam(v))  // 1.1.6: the app's own warning first, the camera list when the screen shows none
+    return;
   if (!g_avMs || g_aNow - g_avMs >= 250u) {
     g_avMs = g_aNow ? g_aNow : 1;
     zero(&g_av, sizeof g_av);
@@ -667,8 +757,6 @@ void fillAdas(wv::View &v, bool freeDrive) {
     v.camLimit = (u32)av.camLimit;
     v.camOver = av.over != 0;
     wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already rounded (beta.55: 10 m steps under 100 m)
-    v.camKind = g_camKind;
-    v.camPass = g_camPass;
   }
   if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
     v.lim = true;
