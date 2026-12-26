@@ -751,15 +751,11 @@ void drawRoute(const View &v) {
       camDistOrPass(v, 96, 35, 24, 14, 16, v.camOver ? cRed() : white);
       if (v.camKind)  // 12/26: the kind under the sign, in the gap above the road name
         text(font(false, 12), 74, 55, camKindWord(v.camKind), white, 1);
-    } else if (v.cam) {
-      mask(kWv_DISC, 59, 9, cRed());
-      if (!v.camOver)
-        mask(kWv_FACE, 62, 12, white);  // the white face, the limit in dark
-      char l[8];
-      utoa(l, sizeof l, v.camLimit);
-      text(font(true, 11), 72, 27, l, v.camOver ? white : cDark(), 1);
-      int cw = camDistOrPassW(v, 15, 12, 12);  // 4 lanes and more: the distance under the sign, the lanes right next to it
-      camDistOrPass(v, 72 - (cw >> 1), 50, 15, 12, 12, v.camOver ? cRed() : white);
+    } else if (v.cam) {  // 4 lanes and more: the sign over its distance, the lanes from x 100
+      // 1.1.8 (the user 12/26: too small): the 36 px sign of the roomy layout, the distance in 17 px digits under it
+      signSized(56, 4, 36, kWv_DISC_S, kWv_FACE_S, 15, 14, v.camLimit, v.camOver);  // x 56..92
+      int cw = camDistOrPassW(v, 17, 12, 16);
+      camDistOrPass(v, 74 - (cw >> 1), 60, 17, 12, 16, v.camOver ? cRed() : white);
     } else if (v.sec) {  // 1.0.29 (the user 12/25): the section alone over the whole top, no arrival time / remaining / lanes
       secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
