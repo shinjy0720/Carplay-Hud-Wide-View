@@ -280,7 +280,7 @@ class WideView(T.EndToEnd):
         self.assertFalse(self.shows(text))
 
     def test_no_route_camera_and_road_from_the_hmi_files(self):
-        # the HMI's files (patch20.py wvPosSeen / wvGpsSeen) as on the unit, and a camera list: a fixed camera 445 m ahead (the demo list's, 890 m from its base)
+        # the HMI's files (patch20.py wvPosSeen / wvGpsSeen) as on the unit, a camera list, and (1.1.9) the screen reader's camera 445 m ahead
         shm = Path('/dev/shmem')
         try:
             shm.mkdir(exist_ok=True)
@@ -297,6 +297,8 @@ class WideView(T.EndToEnd):
             seq = 1
             while not stop[0]:
                 (shm / 'carplaymenu-gps').write_text('gps1 %u 3757050 12697800 0 50 4 1\n' % seq)
+                # 1.1.9: cameras come from the app's screen only: the reader's line, a new one each time (box camera, 60, 445 m)
+                (shm / 'carplay-screencam').write_text('scam1 %u %u 1 60 445 1022 104 94 3000 2 -1\n' % (seq, seq * 500))
                 seq += 1
                 import time
                 time.sleep(0.5)
@@ -313,7 +315,7 @@ class WideView(T.EndToEnd):
             self.assertIn('camera list cameras.bin: 6 cameras', r)
         finally:
             stop[0] = True
-            for f in ('carplaymenu-pos', 'carplaymenu-gps'):
+            for f in ('carplaymenu-pos', 'carplaymenu-gps', 'carplay-screencam'):
                 try:
                     (shm / f).unlink()
                 except OSError:
