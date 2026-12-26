@@ -384,6 +384,31 @@ static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, 
   return v;
 }
 
+/* 1.1.11 (12/26 Naver Map): the kind on a yellow label under the distance box ("박스형", "신호과속"): 3 dark glyphs = 박스형, 4 with a
+ * traffic light in the ring is 신호 already (sc_kind). The label's rows: from the box's bottom, as wide as the box. 2 or 0 */
+static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0,
+                         int fy0, int fw, int fh) {
+  if (fx0 < 0 || fy0 < 0 || fx0 + fw > w || fy0 + fh > h || fw <= 8 || fh <= 6 || fw * fh > (int)sizeof k->bin)
+    return 0;
+  int yel = 0, all = 0;
+  for (int yy = 0; yy < fh; yy++)
+    for (int xx = 0; xx < fw; xx++) {
+      int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+      yel += Y[py * ys + px] > 150 && cb < 80 && cr > 130 && cr < 185;
+      all++;
+      k->bin[yy * fw + xx] = Y[py * ys + px] <= 90;
+    }
+  if (yel * 100 < all * 30)
+    return 0;
+  int gb[10][4], gn = sc_glyphs(k->bin, fw, fh, 1, gb, 10), th = 0, m = 0;
+  for (int i = 0; i < gn; i++)
+    if (gb[i][3] - gb[i][2] > th)
+      th = gb[i][3] - gb[i][2];
+  for (int i = 0; i < gn; i++)
+    m += (gb[i][3] - gb[i][2]) * 10 >= th * 6 && gb[i][1] - gb[i][0] >= 3;
+  return m == 3 ? 2 : 0;
+}
+
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
   for (int k = 20; k <= 120; k += 10)
     if (v == k)
@@ -521,6 +546,13 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     /* the limit: dark luma in the ring's middle band (full size) */
     int lx0 = 2 * x + (2 * cw2 * 15) / 100, lx1 = 2 * x + (2 * cw2 * 85) / 100, ly0 = 2 * y + (2 * rh * 42) / 100,
         ly1 = 2 * y + (2 * rh * 82) / 100, lw = lx1 - lx0, lh = ly1 - ly0, e1 = 0, e2 = 0;
+    /* 1.1.11 (12/26 Naver Map): the distance box covers the ring's lower part (the ring 84 wide, the box from 66 down): the limit's
+       band from 36 % down (under the camcorder icon) to just above the box */
+    if (bx >= 0 && by < y + (rh * 82) / 100) {
+      ly0 = 2 * y + (2 * rh * 36) / 100;
+      ly1 = 2 * by - 2;
+      lh = ly1 - ly0;
+    }
     if (lw <= 0 || lh <= 0 || lw * lh > (int)sizeof k->bin)
       continue;
     for (int yy = 0; yy < lh; yy++)
@@ -563,6 +595,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     out[nw].w = 2 * cw2;
     out[nw].err = e1 > e2 ? e1 : e2;
     out[nw].kind = sc_kind(Y, U, V, w, h, ys, uvs, k, 2 * x, 2 * y, 2 * cw2);
+    if (!out[nw].kind && bx >= 0)  /* Naver Map: a yellow label under the box */
+      out[nw].kind = sc_label_kind(Y, U, V, w, h, ys, uvs, k, 2 * bx, 2 * (by + bh), 2 * bw, (2 * cw2 * 30) / 100);
     out[nw].avg = -1;
     if (out[nw].kind == 3) {  /* a section: its average under the box (KakaoNavi) or over the ring (TMAP) */
       int W = 2 * cw2, under = bx >= 0 ? 2 * (by + bh) : 2 * y + 2 * chh;
