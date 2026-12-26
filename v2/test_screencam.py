@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """1.0.28: v2/screencam.h (the speed camera warning read from a decoded CarPlay picture) on synthetic pictures.
 
-A TMAP-style warning (red ring, white disc with black digits, red box with white digits) is drawn in I420 at two sizes and two
+A KakaoNavi-style warning (red ring, white disc with black digits, red box with white digits) is drawn in I420 at two sizes and two
 places, with the box touching the ring (full screen) and apart; the digits are the templates themselves, scaled up. Also: a small
 red ring without a box (the map's camera icon) and a picture with no warning give nothing.
 
