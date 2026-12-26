@@ -270,24 +270,25 @@ static int wv_capture_on(void) { /* Wide View 1.0.19 */
 }
 static u32 wv_cap_bytes;
 /* 1.1.16 (12/27 Naver Map: guiding on the screen, route_state 0 in the messages): without the switch too, the first 60 route
-   guidance messages of a run whole, and every 60 s how many of each kind came since the start */
-static u32 wv_cap_free, wv_cnt[8], wv_cnt_ms;
+   guidance messages of a run (texts as their length only), and every 60 s how many of each kind came since the start */
+static u32 wv_cap_free, wv_cnt[8], wv_cnt_ms, wv_cnt_started;
 static void wv_capture(u32 mid, const u8 *p, u32 n) { /* caller holds st_lock: one line at a time */
   static char b[2400];
   u32 now = (u32)rg_now_ms();
   if (mid >= 0x5200 && mid < 0x5208)
     wv_cnt[mid - 0x5200]++;
-  if (!wv_cnt_ms)
-    wv_cnt_ms = now | 1;
-  else if (now - wv_cnt_ms >= 60000u) {
-    wv_cnt_ms = now | 1;
+  if (!wv_cnt_started)
+    wv_cnt_started = 1, wv_cnt_ms = now;
+  else if (now - wv_cnt_ms >= 60000u && now - wv_cnt_ms < 0x80000000u) {
+    wv_cnt_ms = now;
     snprintf(b, sizeof b, "RG messages so far: 5201 %u, 5202 %u, 5203 %u, 5204 %u, 5205 %u, 5206 %u\n", wv_cnt[1], wv_cnt[2], wv_cnt[3],
              wv_cnt[4], wv_cnt[5], wv_cnt[6]);
     log_text(b);
   }
   if (wv_cap_bytes > 4u * 1024u * 1024u)
     return;
-  if (!wv_capture_on()) {
+  const int whole = wv_capture_on();  /* without the switch, texts (road and destination names) only as their length */
+  if (!whole) {
     if (wv_cap_free >= 60)
       return;
     wv_cap_free++;
@@ -303,7 +304,9 @@ static void wv_capture(u32 mid, const u8 *p, u32 n) { /* caller holds st_lock: o
     for (u32 q = 0; str && q + 1 < dn; q++)
       if (d[q] < 0x20)
         str = 0;
-    if (str) {
+    if (str && !whole)
+      k = addk(k, snprintf(b + k, sizeof b - k, " %u=<text %u>", id, dn - 1), sizeof b);
+    else if (str) {
       k = addk(k, snprintf(b + k, sizeof b - k, " %u=\"", id), sizeof b);
       for (u32 q = 0; q + 1 < dn && k < (int)sizeof b - 8; q++)
         b[k++] = d[q] == '"' ? '\'' : (char)d[q];

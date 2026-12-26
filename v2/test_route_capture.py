@@ -130,6 +130,8 @@ class RouteCapture(unittest.TestCase):
         # 1.1.16: without the switch only the first 60 messages of a run (here both)
         caps = [l for l in self.run_session(False).splitlines() if l.startswith('RGCAP ')]
         self.assertEqual(len(caps), 2)
+        self.assertNotIn(LONG[:10], caps[1])  # texts as their length only
+        self.assertRegex(caps[1], r' 2=<text \d+> ')
 
 
 if __name__ == '__main__':
