@@ -1,7 +1,7 @@
 /* screencam.h - Wide View 1.0.28: the speed camera warning a navigation app draws on the CarPlay screen, read from one decoded
  * picture (I420, full-range BT.601 as the iPhone sends it). tools/adas/screen_camera.py is the same method in Python.
  *
- * TMAP draws a white disc in a thick red ring (the limit in black digits) with a solid red box below it (the distance, white
+ * KakaoNavi draws (12/24 capture; TMAP not seen yet) a white disc in a thick red ring (the limit in black digits) with a solid red box below it (the distance, white
  * digits + "m"); in the full screen the box touches the ring. Found anywhere in the picture (the CarPlay dashboard tile too):
  *   1. red mask on the chroma planes (half size): Cr >= 190, Cb <= 135, luma 45..185
  *   2. connected parts of it; a ring = a part whose top w x w is a square with 12..55 % red and a white middle; its box = the rows

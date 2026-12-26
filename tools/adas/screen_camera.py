@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prototype (12/25): read the speed camera warning an app draws on the CarPlay screen (screen capture, 1.0.26+).
 
-Find a TMAP-style speed camera warning (red ring + number + red distance box) anywhere in a CarPlay frame.
+Find a KakaoNavi-style speed camera warning (red ring + number + red distance box) anywhere in a CarPlay frame.
 
 Kept to simple pixel rules (colour thresholds, connected components, column splits, small templates) so it can be
 ported to C on the head unit."""
@@ -142,7 +142,7 @@ if __name__ == '__main__':
         for w in warnings(cv2.imread(f)):
             print(f, w['limit'], w['dist_m'])
 
-# Tried on the user's TMAP capture of 12/24 (1180x480, 136 keyframes): 36 frames with a warning, all read right (limit 60 / 30,
+# Tried on the user's KakaoNavi capture of 12/24 21:15 (1180x480, 136 keyframes; first thought to be TMAP — its log names 카카오내비): 36 frames with a warning, all read right (limit 60 / 30,
 # distance 279 m ... 10 m), no warning found in the other 100; templates from that drive's distance boxes (0-9), the same
-# templates read the black limit digits. Leave-one-frame-out on the distances: 0 wrong. Not yet: KakaoNavi, Naver Map, the
+# templates read the black limit digits. Leave-one-frame-out on the distances: 0 wrong. Not yet: TMAP (12/26 drive: nothing read), Naver Map, the
 # CarPlay dashboard tile, the warning's kind (신호·속도 / 구간 / ...).
