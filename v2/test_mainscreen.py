@@ -33,6 +33,7 @@ static void ms_log(const char *s) { printf("log %s\n", s); }
 static void ms_feed_begin(void) {}
 static void ms_feed_add(const u8 *d, u32 n) { (void)d; (void)n; }
 static void ms_feed_end(void) {}
+static int ms_rec_full(void) { return 1; }
 static u32 g_t = 1000;
 static u32 ms_now(void) { return g_t += 2000; }
 static int ms_gps_line(char *b, int n) { snprintf(b, n, "gps1 %u 3757050 12697800 90 42 4 1", g_t / 1000); return 1; }
