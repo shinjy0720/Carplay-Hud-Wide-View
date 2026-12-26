@@ -733,8 +733,11 @@ bool fillScreenCam(wv::View &v) {
 }
 
 void fillAdas(wv::View &v, bool freeDrive) {
-  if (fillScreenCam(v))  // 1.1.6: the app's own warning first, the camera list when the screen shows none
+  // 1.1.9 (the user 12/26): speed cameras and sections come from the app's screen only; the camera list (cameras.bin) no longer
+  // draws them. What stays from it: speeding with no camera on a free drive (the road's limit, the car's own sign reading first)
+  if (fillScreenCam(v))
     return;
+  g_secMax = 0;
   if (!g_avMs || g_aNow - g_avMs >= 250u) {
     g_avMs = g_aNow ? g_aNow : 1;
     zero(&g_av, sizeof g_av);
@@ -743,23 +746,6 @@ void fillAdas(wv::View &v, bool freeDrive) {
   if (!g_avOk)
     return;
   const AdasView &av = g_av;
-  if (av.secActive) {
-    v.sec = true;
-    v.secLimit = (u32)av.secLimit;
-    v.secAvg = av.secAvg > 0 ? (u32)av.secAvg : 0;
-    v.secOver = av.secLimit > 0 && av.secAvg > av.secLimit;
-    if (av.secRemain > g_secMax)
-      g_secMax = av.secRemain;
-    v.secFrac = g_secMax ? udiv(av.secRemain * 96u, g_secMax) : 0;
-    wv::fmtDist(av.secRemain, v.secNum, sizeof v.secNum, &v.secUnit);
-  } else
-    g_secMax = 0;
-  if (av.camFound && av.camDist && !v.sec) {
-    v.cam = true;
-    v.camLimit = (u32)av.camLimit;
-    v.camOver = av.over != 0;
-    wv::fmtDist(av.camDist, v.camNum, sizeof v.camNum, &v.camUnit);  // already rounded (beta.55: 10 m steps under 100 m)
-  }
   if (freeDrive && !v.cam && !v.sec && av.over && av.curLimit > 0) {  // no route: speeding without a camera
     v.lim = true;
     v.limVal = (u32)av.curLimit;
