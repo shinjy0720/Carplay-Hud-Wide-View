@@ -317,8 +317,15 @@ static int sc_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
 /* 1.1.6: a section's average speed: yellow digits on a dark panel — KakaoNavi under the distance box ("평균 속도" 66), TMAP over the
  * ring ("평균속도" 76; it takes turns with "남은시간 0:45", left out by its colon). The rows (fy0..fy1, fx0..fx1) are searched; the
  * tallest band of yellow rows is the number. km/h, or -1 */
+static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
+                   int fx1, int fy1, int maxerr, int red, int *bottom);
 static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
                   int fx1, int fy1, int maxerr) {
+  return sc_avg2(Y, U, V, w, h, ys, uvs, k, fx0, fy0, fx1, fy1, maxerr, 0, 0);
+}
+/* red: also red digits (1.1.15, Naver Map writes the average in red over the limit); bottom: the number's last row (picture rows) */
+static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
+                   int fx1, int fy1, int maxerr, int red, int *bottom) {
   if (fx0 < 0) fx0 = 0;
   if (fy0 < 0) fy0 = 0;
   if (fx1 > w) fx1 = w;
@@ -329,7 +336,8 @@ static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, 
   for (int yy = 0; yy < bh; yy++)
     for (int xx = 0; xx < bw; xx++) {
       int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
-      k->bin[yy * bw + xx] = Y[py * ys + px] >= 120 && cb <= 75 && cr >= 125 && cr <= 180;  /* the digits Cb ~45; an orange road ~85 */
+      k->bin[yy * bw + xx] = (Y[py * ys + px] >= 120 && cb <= 75 && cr >= 125 && cr <= 180) ||  /* the digits Cb ~45; an orange road ~85 */
+                             (red && Y[py * ys + px] >= 60 && cr >= 175 && cb <= 140);
     }
   int by0 = -1, by1 = -1;  /* the tallest run of rows holding yellow */
   for (int yy = 0; yy < bh;) {
@@ -381,11 +389,78 @@ static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, 
   }
   if (m < 2 || m > 3 || worst > maxerr || v < 5 || v > 250)
     return -1;
+  if (bottom)
+    *bottom = fy0 + by1;
   return v;
 }
 
-/* 1.1.11 (12/26 Naver Map): the kind on a yellow label under the distance box ("박스형", "신호과속"): 3 dark glyphs = 박스형, 4 with a
- * traffic light in the ring is 신호 already (sc_kind). The label's rows: from the box's bottom, as wide as the box. 2 or 0 */
+/* 1.1.15 (12/27 Naver Map, inside a section): the ring alone (no distance box), and under it a dark panel: "구간평균" over the average
+ * (yellow, red when over the limit), then "남은 구간" over the distance left ("2.1km", "703m", white) and the time left ("02:26").
+ * The average as sc_avg (red too); the distance: of the white bands of rows under the average, the first as tall as the tallest
+ * (the time comes after it, as tall), read like a box. 0 when no such panel (avg, dist set otherwise) */
+static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int X,
+                            int below, int W, int maxerr, int *avg, int *dist) {
+  int bot = -1;
+  int a = sc_avg2(Y, U, V, w, h, ys, uvs, k, X - W / 10, below, X + W + W / 10, below + W, maxerr, 1, &bot);
+  if (a < 0 || bot < 0)
+    return 0;
+  int fx0 = X - W / 10, fx1 = X + W + W / 10, fy0 = bot + 2, fy1 = bot + (W * 13) / 10;
+  if (fx0 < 0) fx0 = 0;
+  if (fx1 > w) fx1 = w;
+  if (fy1 > h) fy1 = h;
+  int bw = fx1 - fx0, bh = fy1 - fy0;
+  if (bw <= 8 || bh <= 8)
+    return 0;
+  int rb0[8], rb1[8], nb = 0, tall = 0;  /* bands of rows holding white */
+  for (int yy = 0; yy < bh && nb < 8;) {
+    int any = 0;
+    for (int xx = 0; xx < bw && !any; xx++) {
+      int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+      any = Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+    }
+    if (!any) {
+      yy++;
+      continue;
+    }
+    rb0[nb] = yy;
+    for (yy++; yy < bh; yy++) {
+      int a2 = 0;
+      for (int xx = 0; xx < bw && !a2; xx++) {
+        int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+        a2 = Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+      }
+      if (!a2)
+        break;
+    }
+    rb1[nb] = yy;
+    if (rb1[nb] - rb0[nb] > tall)
+      tall = rb1[nb] - rb0[nb];
+    nb++;
+  }
+  int pick = -1;
+  for (int i = 0; i < nb && pick < 0; i++)
+    if ((rb1[i] - rb0[i]) * 100 >= tall * 85 && rb1[i] - rb0[i] >= 8)
+      pick = i;
+  if (pick < 0)
+    return 0;
+  int y0 = fy0 + rb0[pick] - 4, y1 = fy0 + rb1[pick] + 4, fh = y1 - y0;  /* 4 empty rows round it, as in a box */
+  if (y0 < 0 || y1 > h || bw * fh > (int)sizeof k->bin)
+    return 0;
+  for (int yy = 0; yy < fh; yy++)
+    for (int xx = 0; xx < bw; xx++) {
+      int px = fx0 + xx, py = y0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+      k->bin[yy * bw + xx] = yy >= 3 && yy < fh - 3 && Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+    }
+  int e = 0, d = sc_distance(k->bin, bw, fh, ((rb1[pick] - rb0[pick]) * 6) / 10, &e);
+  if (d < 0 || e > maxerr)
+    return 0;
+  *avg = a;
+  *dist = d;
+  return 1;
+}
+
+/* 1.1.11 (12/26 Naver Map): the kind on a yellow label under the distance box ("박스형", "신호과속", 1.1.15 "구간단속"): told by the
+ * word's width (3 or 4 glyphs). The label's rows: from the box's bottom, as wide as the box. 2 (박스형), 6 (four glyphs) or 0 */
 static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0,
                          int fy0, int fw, int fh) {
   if (fx0 < 0 || fy0 < 0 || fx0 + fw > w || fy0 + fh > h || fw <= 8 || fh <= 6 || fw * fh > (int)sizeof k->bin)
@@ -400,13 +475,20 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
     }
   if (yel * 100 < all * 30)
     return 0;
-  int gb[10][4], gn = sc_glyphs(k->bin, fw, fh, 1, gb, 10), th = 0, m = 0;
+  int gb[10][4], gn = sc_glyphs(k->bin, fw, fh, 1, gb, 10), th = 0, x0 = -1, x1 = -1;
   for (int i = 0; i < gn; i++)
     if (gb[i][3] - gb[i][2] > th)
       th = gb[i][3] - gb[i][2];
-  for (int i = 0; i < gn; i++)
-    m += (gb[i][3] - gb[i][2]) * 10 >= th * 6 && gb[i][1] - gb[i][0] >= 3;
-  return m == 3 ? 2 : 0;
+  for (int i = 0; i < gn; i++)  /* the word's span over its glyphs as tall as 60 % of the tallest (touching glyphs merge: no count) */
+    if ((gb[i][3] - gb[i][2]) * 10 >= th * 6 && gb[i][1] - gb[i][0] >= 3) {
+      if (x0 < 0)
+        x0 = gb[i][0];
+      x1 = gb[i][1];
+    }
+  if (x0 < 0 || th < 6)
+    return 0;
+  int span = x1 - x0;  /* 12/27: 박스형 2.7 heights, 신호과속 / 구간단속 3.8 */
+  return span * 100 >= th * 330 ? 6 : span * 100 >= th * 220 ? 2 : 0;  /* 6: four glyphs, the caller decides */
 }
 
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
@@ -485,7 +567,10 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
           x++;
         cw2--;
       }
-    if (cw2 < 15 || cw2 > 150 || chh * 100 < cw2 * 85 || chh * 100 > cw2 * 150)
+    /* 1.1.15 (12/27 Naver Map, inside a section): the speed panel covers the ring's top (78 x 66): a ring down to 78 % as tall as wide,
+       its digits 8..55 % of the width above its bottom */
+    const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
+    if (cw2 < 15 || cw2 > 150 || (chh * 100 < cw2 * 85 && !cut) || chh * 100 > cw2 * 150)
       continue;
     int merged = chh * 100 > cw2 * 112, rh = merged ? cw2 : chh, px = 0;
     for (int yy = y; yy < y + rh; yy++)
@@ -553,6 +638,11 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       ly1 = 2 * by - 2;
       lh = ly1 - ly0;
     }
+    if (cut && bx < 0) {
+      ly0 = 2 * (y + chh) - (2 * cw2 * 55) / 100;
+      ly1 = 2 * (y + chh) - (2 * cw2 * 8) / 100;
+      lh = ly1 - ly0;
+    }
     if (lw <= 0 || lh <= 0 || lw * lh > (int)sizeof k->bin)
       continue;
     for (int yy = 0; yy < lh; yy++)
@@ -586,6 +676,12 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
         }
       }
     }
+    int navAvg = -1;
+    if (dist < 0 && bx < 0) {  /* 1.1.15: Naver Map inside a section: the ring over the average and the distance left */
+      int nd = -1;
+      if (sc_naver_section(Y, U, V, w, h, ys, uvs, k, 2 * x, 2 * y + 2 * chh + 2, 2 * cw2, maxerr, &navAvg, &nd))
+        dist = nd, e2 = 0;
+    }
     if (dist < 0) /* a ring without a readable box: a camera icon on the map, not the warning */
       continue;
     out[nw].limit = lim;
@@ -595,10 +691,17 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     out[nw].w = 2 * cw2;
     out[nw].err = e1 > e2 ? e1 : e2;
     out[nw].kind = sc_kind(Y, U, V, w, h, ys, uvs, k, 2 * x, 2 * y, 2 * cw2);
-    if (!out[nw].kind && bx >= 0)  /* Naver Map: a yellow label under the box */
-      out[nw].kind = sc_label_kind(Y, U, V, w, h, ys, uvs, k, 2 * bx, 2 * (by + bh), 2 * bw, (2 * cw2 * 30) / 100);
+    if (bx >= 0) {  /* Naver Map: a yellow label under the box decides (its camcorder icon in the ring is no word) */
+      int lk = sc_label_kind(Y, U, V, w, h, ys, uvs, k, 2 * bx, 2 * (by + bh), 2 * bw, (2 * cw2 * 30) / 100);
+      if (lk == 2)
+        out[nw].kind = 2;
+      else if (lk == 6)  /* 4 glyphs: "신호과속" with its traffic light, else "구간단속" */
+        out[nw].kind = out[nw].kind == 5 ? 5 : 3;
+    }
     out[nw].avg = -1;
-    if (out[nw].kind == 3) {  /* a section: its average under the box (KakaoNavi) or over the ring (TMAP) */
+    if (navAvg >= 0)
+      out[nw].kind = 3, out[nw].avg = navAvg;
+    else if (out[nw].kind == 3) {  /* a section: its average under the box (KakaoNavi) or over the ring (TMAP) */
       int W = 2 * cw2, under = bx >= 0 ? 2 * (by + bh) : 2 * y + 2 * chh;
       out[nw].avg = sc_avg(Y, U, V, w, h, ys, uvs, k, 2 * x - W / 10, under, 2 * x + W + W / 10, under + (W * 14) / 10, maxerr);
       if (out[nw].avg < 0)
