@@ -2046,12 +2046,14 @@ bool wideRound(const Guide &g) {
   for (u32 i = 0; i < sizeof v; i++)
     ((u8 *)&v)[i] = 0;
   v.kind = wv::kindOf(g.type, g.angle, g.side);
+  v.kind = wv::sceneOf(v.kind, g_wideRoad, 0, g.angle);  // 1.1.27: the junction pictures in the 1.6 glue too (EntryNav2 Wide View)
   if (g.type >= 28 && g.type <= 46)
     v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
   u32 m = g.dist;
   {  // the menu's Blink near the turn
     bool on = wideOpts().blink;
-    bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
+    const int plain = wv::plainKind(v.kind);
+    bool turn = plain != wv::kStraight && plain != wv::kArrive && g.type != 11;
     v.blink = on && turn && m <= 50;
   }
   if ((m >= 100 && m < 1000) || v.blink)
