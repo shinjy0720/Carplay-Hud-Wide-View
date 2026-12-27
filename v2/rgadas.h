@@ -529,7 +529,7 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
         why = "beyond the destination";
       if (why) {
         hideWhy = why;
-        if (g_log && !(g_camWhyLat == h.lat_e5 && g_camWhyLon == h.lon_e5)) {  // 같은 카메라는 한 번만 로그
+        if (g_log && rg_debug_log() && !(g_camWhyLat == h.lat_e5 && g_camWhyLon == h.lon_e5)) {  // 같은 카메라는 한 번만 로그
           char m[160];
           snprintf(m, sizeof m, "CarPlayMenu: HUD: camera %u m (limit %u) not shown: %s (closest %u m, to go %u m)", (u32)h.dist_m,
                    (u32)h.limit, why, same ? g_camMin : (u32)h.dist_m, g_remM);
@@ -559,20 +559,22 @@ bool adasViewNow(AdasView &v) {  // MINI: 계산(그림마다 한 번 — adasVi
   v.camFound = (h.found && h.type != 0);
   v.camLimit = (int)h.limit;
   v.camDist = v.camFound ? adasCamDist((u32)h.dist_m) : 0;  // beta.55: never 0 while it is up
-  {  // Wide View beta.41 (the user 12/17: the camera warning goes when the turn changes or the picture changes): when the camera that
+  {  // 1.1.22 (12/27): the camera list's cameras are not drawn since 1.1.10 (the app's screen only), so their "camera up / gone /
+    // not shown" lines only with debug_log (they read as if the HUD had shown them).
+    // Wide View beta.41 (the user 12/17: the camera warning goes when the turn changes or the picture changes): when the camera that
     // was up goes, one line with why and where (40 at most): no longer in the forward cone (a turn, the heading), a reason above, or
     // the GPS gone
     static int s_upLat, s_upLon, s_upN;
     static u32 s_upDist, s_upLimit;
     bool up = v.camFound != 0 && v.camDist != 0;  // beta.55: as drawn (rgwide.cpp shows none at 0)
-    if (up && (h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
+    if (up && (h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && rg_debug_log() && s_upN < 40) {
       s_upN++;
       char m[160];
       snprintf(m, sizeof m, "CarPlayMenu: HUD: camera up: %u m, limit %u (at %d,%d heading %d %d km/h)", (u32)h.dist_m, (u32)h.limit,
                (int)gp[0], (int)gp[1], (int)gp[2], curSpeed);
       g_log(m);
     }
-    if (s_upLat && (!up || h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && s_upN < 40) {
+    if (s_upLat && (!up || h.lat_e5 != s_upLat || h.lon_e5 != s_upLon) && g_log && rg_debug_log() && s_upN < 40) {
       s_upN++;
       char m[220];
       snprintf(m, sizeof m, "CarPlayMenu: HUD: camera gone (was %u m, limit %u): %s; at %d,%d heading %d %d km/h, to go %u m%s",

@@ -402,8 +402,8 @@ static int sc_white_at(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int ys, i
 
 /* 1.1.15 (12/27 Naver Map, inside a section): the ring alone (no distance box), and under it a dark panel: "구간평균" over the average
  * (yellow, red when over the limit), then "남은 구간" over the distance left ("2.1km", "703m", white) and the time left ("02:26").
- * The average as sc_avg (red too); the distance: of the white bands of rows under the average, the first as tall as the tallest
- * (the time comes after it, as tall), read like a box. 0 when no such panel (avg, dist set otherwise) */
+ * The average as sc_avg (red too); the distance: of the white bands of rows under the average, the first after the label (1.1.22: not
+ * by height: the time's band can be the tallest), read like a box. 0 when no such panel (avg, dist set otherwise) */
 static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int X,
                             int below, int W, int maxerr, int *avg, int *dist) {
   int bot = -1;
@@ -439,10 +439,16 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
       tall = rb1[nb] - rb0[nb];
     nb++;
   }
+  /* 1.1.22 (12/27 Naver Map, the evening drive: "3.5km / 02:35" read as 235 m, "1.6km / 00:01" as 1 m, "141m / 00:00" as 0 m): the
+     time's band can take in the map's white under the panel and grow taller than the distance's, and then the first band as tall as
+     the tallest was the time. Now by place, not height: the "남은 구간" label (when white enough to make a band) starts about 24 % of the
+     ring's width under the average, the distance about 49 %, the time about 86 %: the distance is the first band of 8 rows or more
+     starting 36 % or more down (dust and the label above that) */
   int pick = -1;
   for (int i = 0; i < nb && pick < 0; i++)
-    if ((rb1[i] - rb0[i]) * 100 >= tall * 85 && rb1[i] - rb0[i] >= 8)
+    if (rb0[i] * 100 >= W * 36 && rb1[i] - rb0[i] >= 8)
       pick = i;
+  (void)tall;
   if (pick < 0)
     return 0;
   int y0 = fy0 + rb0[pick] - 4, y1 = fy0 + rb1[pick] + 4, fh = y1 - y0;  /* 4 empty rows round it, as in a box */

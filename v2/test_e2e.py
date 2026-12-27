@@ -289,6 +289,7 @@ class WideView(T.EndToEnd):
         sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
         (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
+        (self.dir / 'debug_log').write_text('')  # 1.1.22: the camera list's lines only with debug_log
         (shm / 'carplaymenu-pos').write_bytes('pos1\n서울특별시\n중구\n태평로1가\n세종대로\n.\n'.encode())
         stop = [False]
         import threading
@@ -332,7 +333,8 @@ class WideView(T.EndToEnd):
             self.skipTest('no /dev/shmem on this PC (needs root)')
         sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
-        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
+        (self.dir / 'debug_log').write_text('')  # 1.1.22: the camera list's lines only with debug_log  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
         import time
         lat = [3756950]
@@ -370,7 +372,8 @@ class WideView(T.EndToEnd):
             self.skipTest('no /dev/shmem on this PC (needs root)')
         sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
-        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
+        (self.dir / 'debug_log').write_text('')  # 1.1.22: the camera list's lines only with debug_log  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
         import time
         pos = [(3757000, 12697800)]
@@ -409,7 +412,8 @@ class WideView(T.EndToEnd):
             self.skipTest('no /dev/shmem on this PC (needs root)')
         sys.path.insert(0, os.environ.get('ADAS_TOOLS', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'adas')))
         import build_camera_db as B
-        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))  # the first: 37.5745, 126.978, limit 60, facing north
+        (self.dir / 'cameras.bin').write_bytes(B.build(B.demo(), 0.02))
+        (self.dir / 'debug_log').write_text('')  # 1.1.22: the camera list's lines only with debug_log  # the first: 37.5745, 126.978, limit 60, facing north
         import threading
         import time
         pos = [(3757000, 12697800)]
