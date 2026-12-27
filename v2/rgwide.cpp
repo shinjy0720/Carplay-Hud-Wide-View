@@ -848,7 +848,8 @@ bool holdNext(const rg_view &g, const rg_wide &w) {
 void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   v.kind = wv::kindOf(g.type, g.angle, g.side);
   {  // 1.1.26 (the user's drawings): a tunnel, underpass, overpass or toll gate named in the maneuver's words: its picture
-    int sk = wv::sceneOf(v.kind, g.desc, g.road, g.angle);
+    // the road only when it is the maneuver's own (roadfb: the road driven now, which would put a tunnel on every turn while in one)
+    int sk = wv::sceneOf(v.kind, g.desc, g.roadfb ? "" : g.road, g.angle);
     static int s_sk = -1;
     if (sk != v.kind && sk != s_sk) {
       char b[200];

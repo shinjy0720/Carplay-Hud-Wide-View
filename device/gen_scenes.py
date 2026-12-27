@@ -18,7 +18,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, Z = 46, 72, 8
 EDGE, LANE = (185, 188, 194), (215, 215, 215)
-GLOW = (60, 150, 255)
 
 
 def P(x, y):
@@ -122,7 +121,7 @@ def mouth_glow(img, box):
     img.paste(Image.new('RGB', img.size, (255, 196, 120)), (0, 0), m)
 
 
-def tunnel_face(img, d, cx, top, w, foot, face_w):
+def tunnel_face(img, d, cx, top, w, foot):
     """a tunnel portal: the concrete face with its arched mouth, the arch's ring lit, a dark mouth with light inside.
     12/27 (the user: trim what sticks out beside the road): the face only as wide as the arch and its ring"""
     face_w = w + 4.4
@@ -148,7 +147,7 @@ def tunnel_face(img, d, cx, top, w, foot, face_w):
             d.ellipse([P(x - 0.45, y - 0.45), P(x + 0.45, y + 0.45)], fill=(255, 220, 160))
 
 
-def underpass_face(img, d, cx, top, w, foot, deck_w):
+def underpass_face(img, d, cx, top, w, foot):
     """an underpass: the deck crossing over (slab, its rail, its lit edge), the walls going down, the dark mouth with light inside.
     12/27 (the user: trim what sticks out on top): the deck only as wide as the mouth and its two walls"""
     deck_w = w + 4.4
@@ -173,20 +172,12 @@ def road_into(img, d, xl_b, xr_b, xl_t, xr_t, y_t, lane=True):
         dashed(d, (xl_b + xr_b) / 2, H, (xl_t + xr_t) / 2, y_t + 1)
 
 
-def lane_line(xr_b, xr_t, y_t, y_end, xc=23):
-    """12/27 (the user: straight, in the middle of the lane): the arrow on the right lane's centre line, a straight line in
-    perspective from the bottom to y_end (the lane between the lane line at xc and the right edge xr_b at the bottom, xr_t at y_t)"""
-    xb, xt = (xc + xr_b) / 2, (xc + xr_t) / 2
-    x = lambda y: xb + (xt - xb) * (H - y) / (H - y_t)
-    return [(x(H - 3), H - 3), (x(y_end), y_end)]
-
-
 # ---- 진입: straight on into it ----------------------------------------------------------------------------------------------------
 def tunnel_in():
     im, d = new()
     cx, top, w, foot = 23, 12, 22, 34
     road_into(im, d, 2, 44, cx - w / 2 + 0.5, cx + w / 2 - 0.5, foot, lane=False)  # one lane: the arrow is its middle
-    tunnel_face(im, d, cx, top, w, foot, 40)
+    tunnel_face(im, d, cx, top, w, foot)
     arrow(im, [(W / 2, H - 3), (W / 2, 22)])  # 12/27 (the user): straight up the very middle
     return im
 
@@ -196,27 +187,13 @@ def under_in():
     cx, top, w, foot = 23, 16, 22, 34
     # 12/27 (the user): one lane, clean: just the road's two edges into the mouth (the cut's walls beside it gone)
     road_into(im, d, 2, 44, cx - w / 2 + 0.5, cx + w / 2 - 0.5, foot, lane=False)
-    underpass_face(im, d, cx, top, w, foot, 44)
+    underpass_face(im, d, cx, top, w, foot)
     arrow(im, [(W / 2, H - 3), (W / 2, 26)])
     return im
 
 
 # ---- 옆길: the inner lane on into it, ours off to the side ---------------------------------------------------------------------------
-SIDE_EDGE = [(25, H + 2), (25, 60), (30, 48), (38, 36), (42, 24), (43, 10)]
-SIDE_ARROW = [(13, H - 3), (13, 60), (18, 50), (26, 40), (32, 28), (35, 10)]  # 12/27: from the one lane's middle
-
-
-def side_road(img, d, inner_top, gore=(22.5, 46)):
-    """the road surface up to the gore and the side road's surface along the arrow"""
-    # the side road's surface: between the gore line and the outer edge
-    left = [(x - 8.2, y) for x, y in spline(SIDE_EDGE)[12:]]
-    right = spline(SIDE_EDGE)
-    poly = [(1, H)] + [(25, H)] + right + list(reversed([p for p in left if p[1] < gore[1]])) + [gore, (gore[0] - 1, inner_top[1])] + [inner_top]
-    shade(img, poly, ROAD_FAR, ROAD_NEAR, 10, H)
-    pline(d, SIDE_EDGE)
-
-
-def beside_scene(face, cx, top, w, foot, deck=None):
+def beside_scene(face, cx, top, w, foot):
     """옆길 (12/27, as the overpass' 옆길: the other lanes drawn, the side road only as a short edge low on the right): the road's lanes
     run on into the mouth on the left; the arrow leaves the right lane to the right, beside the short edge"""
     im, d = new()
@@ -228,31 +205,20 @@ def beside_scene(face, cx, top, w, foot, deck=None):
     pline(d, [(cx + w / 2 - 0.5, foot), gore])                           # the right edge, from the gore up to the mouth
     for a_, b_ in zip(short, short[1:]):                                 # the side road's edge: short, low on the right
         d.line([P(*a_), P(*b_)], fill=EDGE, width=int(1.4 * Z))
-    face(im, d, cx, top, w, foot, deck)
-    arrow(im, SIDE_ARROW)
+    face(im, d, cx, top, w, foot)
+    arrow(im, [(13, H - 3), (13, 60), (18, 50), (26, 40), (32, 28), (35, 10)])  # from the one lane's middle, off to the right
     return im
 
 
 def tunnel_beside():
-    return beside_scene(tunnel_face, 11, 16, 15, 34, 21)
+    return beside_scene(tunnel_face, 11, 16, 15, 34)
 
 
 def under_beside():
-    return beside_scene(underpass_face, 11, 20, 14, 36, 24)
+    return beside_scene(underpass_face, 11, 20, 14, 36)
 
 
 # ---- 고가차도 ------------------------------------------------------------------------------------------------------------------------
-def deck(img, d, x0, x1, y, piers):
-    shade(img, [(x0, y - 1.5), (x1, y - 1.5), (x1, y + 2.5), (x0, y + 2.5)], (170, 170, 174), (108, 108, 112), y - 1.5, y + 2.5)
-    d.line([P(x0, y - 2.8), P(x1, y - 2.8)], fill=(195, 195, 199), width=int(0.7 * Z))
-    x = x0
-    while x <= x1 + 0.1:
-        d.line([P(x, y - 2.8), P(x, y - 1.5)], fill=(150, 150, 154), width=max(1, int(0.5 * Z)))
-        x += 2.2
-    for px in piers:
-        shade(img, [(px - 1.3, y + 2.5), (px + 1.3, y + 2.5), (px + 1.3, y + 9), (px - 1.3, y + 9)], (120, 120, 124), (70, 70, 74), y + 2.5, y + 9)
-
-
 def over_scene(onto_ramp):
     """12/27 (the user's icon: "just like this, a short line only at the bottom"): the road as lines only (its left edge, the dashed
     lane line), the ramp only as a short curve low on the right; 진입: the arrow from the road's right lane up off it to the right,
@@ -262,7 +228,6 @@ def over_scene(onto_ramp):
     short = [p for p in spline(ramp_r) if p[1] > 38]                     # the ramp's edge: only its low part (the user's icon)
     # 12/27: the road's two lanes wider (the arrow in the right lane's middle without covering its lines)
     LE = lambda y: 1 + 5 * (H - y) / (H - 6)                              # the left edge (1, H) - (6, 6)
-    LN = lambda y: 8.5 + 2.5 * (H - y) / (H - 7)                          # the lane line (8.5, H) - (11, 7)
     RE = lambda y: 19.5 + 1.5 * (y - 6) / 38.0                            # the right edge (19.5, 6) - (21, 44), carried on down
     shade(im, [(1, H)] + short + [(RE(44), 44), (RE(6), 6), (LE(6), 6)], ROAD_FAR, ROAD_NEAR, 6, H)
     pline(d, [(LE(H) + 0.0, H + 1), (LE(6), 6)])
