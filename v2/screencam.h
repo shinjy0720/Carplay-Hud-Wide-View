@@ -500,6 +500,70 @@ static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
 }
 
 /* the warnings in one picture (y: luma w x h, stride ys; u, v: chroma w/2 x h/2, stride uvs); how many, at most SC_MAXWARN */
+/* 1.1.5 (12/26 KakaoNavi): a small red map icon touching the ring widened the part (108 x 114, not "ring over box") and the warning
+   went unread: columns with fewer than an eighth of the height in this part are cut from both sides */
+static void sc_trim_sparse(const struct sc_work *k, int cw, int id, int *x, int y, int *cw2, int chh) {
+  for (int side = 0; side < 2 && *cw2 > 0; side++)
+    for (;;) {
+      int xx = side ? *x + *cw2 - 1 : *x, c = 0;
+      for (int yy = y; yy < y + chh; yy++)
+        c += k->lab[yy * cw + xx] == id;
+      if (c * 8 >= chh || *cw2 <= 1)
+        break;
+      if (!side)
+        (*x)++;
+      (*cw2)--;
+    }
+}
+
+/* 1.1.20 (12/27 Naver Map, stopped at a light): the small road-limit sign beside the warning touches its ring (one part 98 wide over a
+   ring of 84). The distance box under the ring is as wide as the ring: when the part reaches past the box's columns only in its top
+   40 % (the small sign's arc; a ring's own sides are widest at its middle), it is cut to the box's columns and its top row taken again
+   from them */
+static void sc_trim_side_sign(const struct sc_work *k, int cw, int id, int *x, int *y, int *cw2, int *chh) {
+  if (*cw2 < 15 || *chh <= 8)
+    return;
+  int b0 = -1, b1 = -1;
+  for (int xx = *x; xx < *x + *cw2; xx++) {
+    int c = 0;
+    for (int yy = *y + *chh - *chh / 8; yy < *y + *chh; yy++)
+      c += k->lab[yy * cw + xx] == id;
+    if (c) {
+      if (b0 < 0)
+        b0 = xx;
+      b1 = xx;
+    }
+  }
+  if (b0 < 0 || (b1 - b0 + 1) * 100 < *cw2 * 55 || b1 - b0 + 1 >= *cw2)
+    return;
+  for (int yy = *y + (*chh * 40) / 100; yy < *y + *chh; yy++)
+    for (int xx = *x; xx < *x + *cw2; xx++)
+      if ((xx < b0 || xx > b1) && k->lab[yy * cw + xx] == id)
+        return;  /* reaching out low: the ring's own side */
+  int top = -1;
+  for (int yy = *y; yy < *y + *chh && top < 0; yy++)
+    for (int xx = b0; xx <= b1 && top < 0; xx++)
+      if (k->lab[yy * cw + xx] == id)
+        top = yy;
+  *chh -= top - *y;
+  *y = top;
+  *x = b0;
+  *cw2 = b1 - b0 + 1;
+}
+
+/* the white middle half of the ring, in luma (full size); 1.1.5: KakaoNavi tints the whole screen red while speeding: the white turns
+   pink (luma ~175, Cr ~170). 1 when 45 % of it is white */
+static int sc_white_middle(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int ys, int uvs, int x, int y, int cw2, int rh) {
+  int wht = 0, all = 0;
+  for (int yy = 2 * (y + rh / 4); yy < 2 * (y + 3 * rh / 4); yy++)
+    for (int xx = 2 * (x + cw2 / 4); xx < 2 * (x + 3 * cw2 / 4); xx++) {
+      int cx = xx >> 1, cy = yy >> 1, l = Y[yy * ys + xx], cb = U[cy * uvs + cx], cr = V[cy * uvs + cx];
+      wht += (l >= 200 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148) || (l >= 155 && cb >= 100 && cb <= 135 && cr > 148 && cr <= 185);
+      all++;
+    }
+  return wht * 100 >= all * 45;
+}
+
 static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k,
                    struct sc_warn *out, int maxerr) {
   int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0, ids = 0;
@@ -555,54 +619,10 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     }
   for (int i = 0; i < nc && nw < SC_MAXWARN; i++) {
     int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = k->comp[i].id;
-    /* 1.1.5 (12/26 KakaoNavi): a small red map icon touching the ring widened the part (108 x 114, not "ring over box") and the
-       warning went unread: columns with fewer than an eighth of the height in this part are cut from both sides */
-    for (int side = 0; side < 2 && cw2 > 0; side++)
-      for (;;) {
-        int xx = side ? x + cw2 - 1 : x, c = 0;
-        for (int yy = y; yy < y + chh; yy++)
-          c += k->lab[yy * cw + xx] == id;
-        if (c * 8 >= chh || cw2 <= 1)
-          break;
-        if (!side)
-          x++;
-        cw2--;
-      }
+    sc_trim_sparse(k, cw, id, &x, y, &cw2, chh);
+    sc_trim_side_sign(k, cw, id, &x, &y, &cw2, &chh);
     /* 1.1.15 (12/27 Naver Map, inside a section): the speed panel covers the ring's top (78 x 66): a ring down to 78 % as tall as wide,
        its digits 8..55 % of the width above its bottom */
-    /* 1.1.20 (12/27 Naver Map, stopped at a light): the small road-limit sign beside the warning touches its ring (one part 98 wide
-       over a ring of 84). The distance box under the ring is as wide as the ring: when the part reaches past the box's columns only in
-       its top 40 % (the small sign's arc; a ring's own sides are widest at its middle), it is cut to the box's columns and its top
-       row taken again from them */
-    if (cw2 >= 15 && chh > 8) {
-      int b0 = -1, b1 = -1, low = 0;
-      for (int xx = x; xx < x + cw2; xx++) {
-        int c = 0;
-        for (int yy = y + chh - chh / 8; yy < y + chh; yy++)
-          c += k->lab[yy * cw + xx] == id;
-        if (c) {
-          if (b0 < 0)
-            b0 = xx;
-          b1 = xx;
-        }
-      }
-      if (b0 >= 0 && (b1 - b0 + 1) * 100 >= cw2 * 55 && b1 - b0 + 1 < cw2) {
-        for (int yy = y + (chh * 40) / 100; yy < y + chh && !low; yy++)
-          for (int xx = x; xx < x + cw2 && !low; xx++)
-            low = (xx < b0 || xx > b1) && k->lab[yy * cw + xx] == id;
-        if (!low) {
-          int top = -1;
-          for (int yy = y; yy < y + chh && top < 0; yy++)
-            for (int xx = b0; xx <= b1 && top < 0; xx++)
-              if (k->lab[yy * cw + xx] == id)
-                top = yy;
-          chh -= top - y;
-          y = top;
-          x = b0;
-          cw2 = b1 - b0 + 1;
-        }
-      }
-    }
     const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
     if (cw2 < 15 || cw2 > 150 || (chh * 100 < cw2 * 85 && !cut) || chh * 100 > cw2 * 150)
       continue;
@@ -612,17 +632,7 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
         px += k->lab[yy * cw + xx] == id;
     if (px * 100 < cw2 * rh * 12 || px * 100 > cw2 * rh * 55)
       continue;
-    /* white middle: the middle half of the ring, in luma (full size) */
-    int wht = 0, all = 0;
-    for (int yy = 2 * (y + rh / 4); yy < 2 * (y + 3 * rh / 4); yy++)
-      for (int xx = 2 * (x + cw2 / 4); xx < 2 * (x + 3 * cw2 / 4); xx++) {
-        int cx = xx >> 1, cy = yy >> 1;
-        int l = Y[yy * ys + xx], cb = U[cy * uvs + cx], cr = V[cy * uvs + cx];
-        /* 1.1.5: KakaoNavi tints the whole screen red while speeding: the white middle turns pink (luma ~175, Cr ~170) */
-        wht += (l >= 200 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148) || (l >= 155 && cb >= 100 && cb <= 135 && cr > 148 && cr <= 185);
-        all++;
-      }
-    if (wht * 100 < all * 45)
+    if (!sc_white_middle(Y, U, V, ys, uvs, x, y, cw2, rh))
       continue;
     /* the box (chroma coordinates) */
     int bx = -1, by = 0, bw = 0, bh = 0;
@@ -701,8 +711,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
            light writing that is no number = 0 m */
         if (dist < 0 && bw * 10 >= cw2 * 6) {   /* three wide glyphs (Hangul, about square), not narrow digits */
           int gb[8][4], gn = sc_glyphs(k->bin, fw, fh, (fh * 4) / 10, gb, 8), wide = 0;
-          for (int i = 0; i < gn; i++)
-            wide += (gb[i][1] - gb[i][0]) * 100 >= (gb[i][3] - gb[i][2]) * 85;
+          for (int g = 0; g < gn; g++)
+            wide += (gb[g][1] - gb[g][0]) * 100 >= (gb[g][3] - gb[g][2]) * 85;
           if (gn >= 3 && wide >= 2) {
             dist = 0;
             e2 = 0;
