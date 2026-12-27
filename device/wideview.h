@@ -452,15 +452,17 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 // ---- maneuvers
 // kRound + 0..7: roundabout exits -135, -90, -45, 0, 45, 90, 135, 180 degrees (gen_assets RB_EXITS)
 // kExitLeft / kExitRight: an exit (off-ramp): the grey main road (exitRoad) with the white exit arrow over it
-enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight };
+enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight, kForkLeft, kForkRight };
 bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
 int kindOf(u32 type, int angle, u32 side) {
   bool lht = side == 1;
   switch (type) {
   case 1: case 20: case 47: return kLeft;
   case 2: case 21: case 48: return kRight;
-  case 49: case 13: case 52: return kSlightLeft;
-  case 50: case 14: case 53: return kSlightRight;
+  case 49: return kSlightLeft;
+  case 50: return kSlightRight;
+  case 13: case 52: return kForkLeft;   // 1.1.26: keep left / change highway left: the fork arrow (the old release's), not a slight turn
+  case 14: case 53: return kForkRight;
   case 22: return kExitLeft;   // highway off-ramp left
   case 23: return kExitRight;  // highway off-ramp right
   case 4: case 18: case 19: case 26: return kUturn;
@@ -482,18 +484,18 @@ int bigMask(int k, bool cam) {
   static const int big[] = { kWv_BIG_STRAIGHT, kWv_BIG_LEFT, kWv_BIG_RIGHT, kWv_BIG_SLIGHT_LEFT, kWv_BIG_SLIGHT_RIGHT,
                              kWv_BIG_UTURN, kWv_BIG_ARRIVE, kWv_BIG_RBM135, kWv_BIG_RBM90, kWv_BIG_RBM45, kWv_BIG_RB0,
                              kWv_BIG_RB45, kWv_BIG_RB90, kWv_BIG_RB135, kWv_BIG_RB180, kWv_BIG_EXITARROW_LEFT,
-                             kWv_BIG_EXITARROW_RIGHT };
+                             kWv_BIG_EXITARROW_RIGHT, kWv_BIG_FORK_LEFT, kWv_BIG_FORK_RIGHT };
   static const int camm[] = { kWv_CAM_STRAIGHT, kWv_CAM_LEFT, kWv_CAM_RIGHT, kWv_CAM_SLIGHT_LEFT, kWv_CAM_SLIGHT_RIGHT,
                               kWv_CAM_UTURN, kWv_CAM_ARRIVE, kWv_CAM_RBM135, kWv_CAM_RBM90, kWv_CAM_RBM45, kWv_CAM_RB0,
                               kWv_CAM_RB45, kWv_CAM_RB90, kWv_CAM_RB135, kWv_CAM_RB180, kWv_CAM_EXITARROW_LEFT,
-                              kWv_CAM_EXITARROW_RIGHT };
+                              kWv_CAM_EXITARROW_RIGHT, kWv_CAM_FORK_LEFT, kWv_CAM_FORK_RIGHT };
   return cam ? camm[k] : big[k];
 }
 int smallMask(int k) {
   static const int sm[] = { kWv_SMALL_STRAIGHT, kWv_SMALL_LEFT, kWv_SMALL_RIGHT, kWv_SMALL_SLIGHT_LEFT,
                             kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE, kWv_SMALL_RBM135, kWv_SMALL_RBM90,
                             kWv_SMALL_RBM45, kWv_SMALL_RB0, kWv_SMALL_RB45, kWv_SMALL_RB90, kWv_SMALL_RB135, kWv_SMALL_RB180,
-                            kWv_SMALL_EXITARROW_LEFT, kWv_SMALL_EXITARROW_RIGHT };
+                            kWv_SMALL_EXITARROW_LEFT, kWv_SMALL_EXITARROW_RIGHT, kWv_SMALL_FORK_LEFT, kWv_SMALL_FORK_RIGHT };
   return sm[k];
 }
 // an exit's grey main road (0: big, 1: camera layout, 2: small), -1 for other kinds; drawn over the white exit arrow

@@ -243,7 +243,8 @@ def script_mask(text, size=17, k=4):
 
 
 KINDS = ['straight', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'arrive'] + ['rb%d' % a for a in R.RB_EXITS] + \
-    ['exitarrow_left', 'exitarrow_right', 'exitroad_left', 'exitroad_right']  # an exit: white arrow + grey road, two masks
+    ['exitarrow_left', 'exitarrow_right', 'exitroad_left', 'exitroad_right'] + \
+    ['fork_left', 'fork_right']  # an exit: white arrow + grey road, two masks; 1.1.26 a fork (keep left / right): the stem jogs over
 
 
 def kname(k):
@@ -392,6 +393,11 @@ def main():
 
 def _turn_path_ext(orig):
     def tp(kind, x, y, w, h):
+        if kind in ('fork_left', 'fork_right'):  # 1.1.26 (the user: the old release's fork arrow): up, a jog to the side, up again
+            dx = 1 if kind == 'fork_right' else -1
+            x0 = x + w * (0.34 if dx > 0 else 0.66)
+            x1 = x0 + dx * w * 0.32
+            return R.rpath([(x0, y + h), (x0, y + h * 0.66), (x1, y + h * 0.40), (x1, y)], w * 0.22)
         if kind in ('slight_left', 'slight_right'):
             dx = 1 if kind == 'slight_right' else -1
             cx = x + w * (0.38 if dx > 0 else 0.62)
