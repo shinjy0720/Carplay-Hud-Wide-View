@@ -325,11 +325,16 @@ static void ms_reset(struct ms_state *st) {
 
 extern int memcmp(const void *, const void *, unsigned long);
 
-/* 1.1.13 (the user 12/26): the screen camera reader runs for everyone (off with scam_off), the capture test switch only records all */
+/* 1.1.13 (the user 12/26): the screen camera reader runs for everyone (off with scam_off), the capture test switch only records all.
+   1.1.24: read again every 3 s, so the menu row turns it on or off with no restart */
 static int ms_rec_full(void) {
   static int on = -1;
-  if (on < 0)
+  static u32 at;
+  u32 now = now_ms();
+  if (on < 0 || now - at >= 3000u) {
     on = flag_set("screen_probe");
+    at = now | 1;
+  }
   return on;
 }
 static int ms_on(void) {

@@ -33,7 +33,7 @@ ROWS = [  # (file, label in English, label in Korean, place); ticked = the file 
     ('kombi_more_off', 'Cluster hidden items (current consumption ...)', '계기판 숨은 항목 (현재 연비 등)', 'g'),
     # 1.0.22 test: the navigation app's CarPlay screen read in Connectivity (v2/mainscreen.h); 1.0.23: applied at once with an app reset;
     # 1.1.13: the camera reading runs without it, this keeps every picture (and the cluster screen) for the logs
-    ('+screen_probe', 'Record the whole app screen (logs; restarts at once)', '앱 화면 전체 녹화 (로그용, 누르면 바로 재시작)', 'g'),
+    ('+screen_probe', 'Record the whole app screen (logs)', '앱 화면 전체 녹화 (로그용)', 'g'),
     # with a route, above the divider
     ('hud_lanes_off', 'Lane guidance', '차로 안내', 'rt'),
     ('hud_adas_off', 'Speed cameras and zones', '과속·구간단속 카메라', 'rt'),

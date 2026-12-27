@@ -471,6 +471,7 @@ CPM = [
     # files as its own OFF does: hud_video -> .off, alt_screen -> .off, the URL gone), its rows do nothing, and the menu entry is gone
     # (menu20.py)
     ("void loadOptions() {",
+     "bool wvScanOn();\n"
      "void wvNoMap() {\n"
      "  static const char *const mv[2][2] = { { \"hud_video\", \"hud_video.off\" }, { \"alt_screen\", \"alt_screen.off\" } };\n"
      "  char a[128], b[128];\n"
@@ -478,7 +479,9 @@ CPM = [
      "  // libcppinch.so is preloaded only with alt_screen, so the switch writes it: stream 111 taken and decrypted to\n"
      "  // /dev/shmem/cluster.h264, the cluster map asked for (show 1), 4 MB; nothing drawn (no hud_video)\n"
      "  snprintf(a, sizeof a, \"%s/screen_probe\", kCfgDir);\n"
-     "  const bool probe = flagGet(a);\n"
+     "  // 1.1.24 (the user: no restart): the screen reader is in Connectivity for everyone (1.1.13), so the whole recording needs nothing\n"
+     "  // more; alt_screen (and with it a Connectivity restart) only when the reader is off (scam_off) and has to be loaded for it\n"
+     "  const bool probe = flagGet(a) && !wvScanOn();\n"
      "  if (probe) {\n"
      "    static const char kProbe[] = \"640 480 2 1 2 4 1\\n\";\n"
      "    char have[64];\n"

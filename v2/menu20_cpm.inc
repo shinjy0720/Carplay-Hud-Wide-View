@@ -62,11 +62,13 @@ bool wvRowSet(int k) {
   wvKombiSync();
   {  // 1.0.22 (the user: "재부팅 2번은 알아서?"): the app screen capture applies at once: alt_screen written or put away (wvNoMap),
      // Connectivity linked with libcppinch.so (hudConn: the link is made now), then the app reset as "Restart to apply" does, so
-     // Connectivity starts with it: no reboot by hand
+     // Connectivity starts with it: no reboot by hand.
+     // 1.1.24 (the user: "카플레이도 재시작 하지 않게"): only when the reader is off (scam_off). Otherwise it already runs in Connectivity and
+     // reads the switch again every few seconds (mainscreen.h ms_rec_full): the whole recording starts or stops with no restart
     const char *f = kWvRows[k].file, *w = "screen_probe";
     while (*f && *f == *w)
       f++, w++;
-    if (!*f && !*w) {
+    if (!*f && !*w && !wvScanOn()) {
       wvNoMap();
       snprintf(p, sizeof p, "%s/alt_screen", kCfgDir);
       g_altScreen = flagGet(p);
