@@ -12,6 +12,7 @@
 // Layout rules: renderer/hudrender.py and docs/RULES.md of the Wide View repository (the PC reference of this file).
 #include "wideview_assets.h"
 #include "wvcars.h"  // 0.2.0-beta.19: the colour cars (device/gen_cars.py)
+#include "wvscene.h"  // 1.1.26: tunnel / underpass / overpass / toll gate pictures (device/gen_scenes.py)
 #include "wvsnow.h"  // 12/19: the winter theme's town and snowman (device/gen_winter.py, the user's illustration)
 #include "wvuk.h"    // 12/19: the British theme's background (device/gen_uk.py, the user's Westminster illustration)
 #include "wvseason.h" // 12/20: 계절 테마 6개 바탕(device/gen_seasons.py, 사용자 일러스트)
@@ -170,6 +171,22 @@ void carPic(const WvCarPic &c, int k, int x, int y) {
         g_px[py * W + px] = rgb(v * 2, v * 2, v * 2);
     }
   }
+}
+
+// 1.1.26: a junction picture (wvscene.h): its colour pixels, then its arrow (a 2-bit mask) in c; clipped at the edges
+void scene(const WvScene &sc, int x, int y, u16 c) {
+  for (int j = 0; j < sc.h; j++) {
+    int py = y + j;
+    if (py < 0 || py >= H)
+      continue;
+    for (int i = 0; i < sc.w; i++) {
+      int px = x + i;
+      u16 v = sc.px[j * sc.w + i];
+      if (v && px >= 0 && px < W)
+        g_px[py * W + px] = v;
+    }
+  }
+  blitBits(sc.arrow, sc.w, sc.h, x, y, c);
 }
 
 // ---- text
@@ -452,7 +469,32 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 // ---- maneuvers
 // kRound + 0..7: roundabout exits -135, -90, -45, 0, 45, 90, 135, 180 degrees (gen_assets RB_EXITS)
 // kExitLeft / kExitRight: an exit (off-ramp): the grey main road (exitRoad) with the white exit arrow over it
-enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight };
+enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight, kScene };
+// 1.1.26 (the user's drawings, 12/27): kScene + kWvSc_*: a tunnel, underpass or overpass (진입: into it; 옆길 _R / _L: the side road
+// beside it) or a toll gate, chosen by sceneOf from the maneuver's words; drawn as a colour scene with the arrow over it (wvscene.h).
+// Where an arrow mask of a kind is wanted (the next turn's row, the masks below), plainKind gives the plain arrow it stands for.
+int plainKind(int k) {
+  if (k < kScene)
+    return k;
+  switch (k - kScene) {
+  case kWvSc_TUNNEL_SIDE_R: case kWvSc_UNDER_SIDE_R: case kWvSc_OVER_SIDE_R: return kSlightRight;
+  case kWvSc_TUNNEL_SIDE_L: case kWvSc_UNDER_SIDE_L: case kWvSc_OVER_SIDE_L: return kSlightLeft;
+  default: return kStraight;
+  }
+}
+// s holds w (UTF-8 bytes; no libc)
+bool hasWord(const char *s, const char *w) {
+  if (!s || !w || !*w)
+    return false;
+  for (; *s; s++) {
+    const char *a = s, *b = w;
+    while (*a && *b && *a == *b)
+      a++, b++;
+    if (!*b)
+      return true;
+  }
+  return false;
+}
 bool isArrival(u32 t) { return t == 10 || t == 12 || t == 24 || t == 25 || t == 27; }
 int kindOf(u32 type, int angle, u32 side) {
   bool lht = side == 1;
@@ -478,7 +520,30 @@ int kindOf(u32 type, int angle, u32 side) {
   }
   return kStraight;
 }
+// 1.1.26: a straight on, a slight turn or a fork, an exit whose words name a tunnel, an underpass, an overpass or a toll gate (the
+// maneuver's description, else its road) -> its picture: 진입 for straight on (into it), 옆길 for the others (the side road beside it,
+// to their side), or "옆길" in the words (to the side of the exit angle, else the right). Every other kind, or no such word: as it was.
+int sceneOf(int k, const char *desc, const char *road, int angle) {
+  if (k != kStraight && k != kSlightLeft && k != kSlightRight && k != kExitLeft && k != kExitRight)
+    return k;
+  const char *t[2] = { desc, road };
+  for (int i = 0; i < 2; i++) {
+    const char *s = t[i];
+    if (hasWord(s, "톨게이트") || hasWord(s, "요금소") || hasWord(s, "영업소"))
+      return k == kStraight ? kScene + kWvSc_TOLL : k;
+    int base = hasWord(s, "지하차도") ? kWvSc_UNDER_IN : hasWord(s, "터널") ? kWvSc_TUNNEL_IN : hasWord(s, "고가") ? kWvSc_OVER_IN : -1;
+    if (base < 0)
+      continue;
+    bool side = k != kStraight || hasWord(s, "옆길");
+    if (!side)
+      return kScene + base;
+    bool left = k == kSlightLeft || k == kExitLeft || (k == kStraight && angle < 0);
+    return kScene + base + (left ? 2 : 1);  // _IN, _SIDE_R, _SIDE_L in wvscene.h's order
+  }
+  return k;
+}
 int bigMask(int k, bool cam) {
+  k = plainKind(k);
   static const int big[] = { kWv_BIG_STRAIGHT, kWv_BIG_LEFT, kWv_BIG_RIGHT, kWv_BIG_SLIGHT_LEFT, kWv_BIG_SLIGHT_RIGHT,
                              kWv_BIG_UTURN, kWv_BIG_ARRIVE, kWv_BIG_RBM135, kWv_BIG_RBM90, kWv_BIG_RBM45, kWv_BIG_RB0,
                              kWv_BIG_RB45, kWv_BIG_RB90, kWv_BIG_RB135, kWv_BIG_RB180, kWv_BIG_EXITARROW_LEFT,
@@ -490,6 +555,7 @@ int bigMask(int k, bool cam) {
   return cam ? camm[k] : big[k];
 }
 int smallMask(int k) {
+  k = plainKind(k);
   static const int sm[] = { kWv_SMALL_STRAIGHT, kWv_SMALL_LEFT, kWv_SMALL_RIGHT, kWv_SMALL_SLIGHT_LEFT,
                             kWv_SMALL_SLIGHT_RIGHT, kWv_SMALL_UTURN, kWv_SMALL_ARRIVE, kWv_SMALL_RBM135, kWv_SMALL_RBM90,
                             kWv_SMALL_RBM45, kWv_SMALL_RB0, kWv_SMALL_RB45, kWv_SMALL_RB90, kWv_SMALL_RB135, kWv_SMALL_RB180,
@@ -739,8 +805,12 @@ void drawRoute(const View &v) {
   const u16 white = cWhite();
   const bool lanes = v.nl > 0;
   if (camLayout(v)) {  // the smaller arrow, the distance under it (with a camera, a section or 5 lanes and more)
-    mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
-    mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
+    if (v.kind >= kScene)  // 1.1.26: the scene, its arrow over it (33 x 52, centred in the 44 x 52 box)
+      scene(kWvScenes[v.kind - kScene][1], 9, 4, v.green ? cGreen() : white);
+    else {
+      mask(exitRoad(v.kind, 1), 4, 4, cRoad());  // an exit: the grey road first, the white exit over it
+      mask(bigMask(v.kind, true), 4, 4, v.green ? cGreen() : white);
+    }
     if (g_glow)  // 1.0.32: the smaller arrow too (a camera, a section, 5 lanes and more)
       glow(0, 0, 54, 60, v.green ? cGreen() : white, glowByDist(v.dNum, v.dUnit));
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 44 x 52 picture (hudrender.ring_centre)
@@ -760,8 +830,12 @@ void drawRoute(const View &v) {
       secBlock(v, 60, 5, 108, v.gear ? kEtaCx - 30 : W - 4, 27, 35, 56);
     }
   } else {
-    mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
-    mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
+    if (v.kind >= kScene)  // 1.1.26: the scene, its arrow over it (46 x 72)
+      scene(kWvScenes[v.kind - kScene][0], kTopX, 8, v.green ? cGreen() : white);
+    else {
+      mask(exitRoad(v.kind, 0), kTopX, 8, cRoad());
+      mask(bigMask(v.kind, false), kTopX, 8, v.green ? cGreen() : white);
+    }
     if (g_glow)  // 1.0.31
       glow(kTopX - 6, 2, kTopX + 54, 86, v.green ? cGreen() : white, glowByDist(v.dNum, v.dUnit));
     if (v.kind >= kRound && v.kind <= kRound + 7)  // the ring's centre in the 46 x 72 picture (hudrender.ring_centre)

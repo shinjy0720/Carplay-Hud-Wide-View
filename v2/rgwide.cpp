@@ -847,10 +847,22 @@ bool holdNext(const rg_view &g, const rg_wide &w) {
 
 void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   v.kind = wv::kindOf(g.type, g.angle, g.side);
+  {  // 1.1.26 (the user's drawings): a tunnel, underpass, overpass or toll gate named in the maneuver's words: its picture
+    int sk = wv::sceneOf(v.kind, g.desc, g.road, g.angle);
+    static int s_sk = -1;
+    if (sk != v.kind && sk != s_sk) {
+      char b[200];
+      snprintf(b, sizeof b, "wide view: junction picture %d for maneuver %u (\"%s\" / \"%s\")", sk - wv::kScene, g.type, g.desc, g.road);
+      say(b);
+    }
+    s_sk = sk;
+    v.kind = sk;
+  }
   if (g.type >= 28 && g.type <= 46)
     v.rbExit = (u8)(g.type - 27);  // roundabout exit 1..19
   u32 m = g.dist;
-  bool turn = v.kind != wv::kStraight && v.kind != wv::kArrive && g.type != 11;
+  const int plain = wv::plainKind(v.kind);
+  bool turn = plain != wv::kStraight && plain != wv::kArrive && g.type != 11;
   // beta.18 (car 12/16: one picture green at 443 m, the new maneuver's first): green only when this same maneuver was already near
   // (at most 150 m) the cycle before, so a maneuver's first picture is never green
   static u32 s_gId, s_gM = 0xffffffffu;
