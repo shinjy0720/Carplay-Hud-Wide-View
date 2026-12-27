@@ -394,6 +394,12 @@ static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
   return v;
 }
 
+/* a white (neutral, bright) picture pixel: Naver Map's section panel texts */
+static int sc_white_at(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int ys, int uvs, int px, int py) {
+  int cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
+  return Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
+}
+
 /* 1.1.15 (12/27 Naver Map, inside a section): the ring alone (no distance box), and under it a dark panel: "구간평균" over the average
  * (yellow, red when over the limit), then "남은 구간" over the distance left ("2.1km", "703m", white) and the time left ("02:26").
  * The average as sc_avg (red too); the distance: of the white bands of rows under the average, the first as tall as the tallest
@@ -414,10 +420,8 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
   int rb0[8], rb1[8], nb = 0, tall = 0;  /* bands of rows holding white */
   for (int yy = 0; yy < bh && nb < 8;) {
     int any = 0;
-    for (int xx = 0; xx < bw && !any; xx++) {
-      int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
-      any = Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
-    }
+    for (int xx = 0; xx < bw && !any; xx++)
+      any = sc_white_at(Y, U, V, ys, uvs, fx0 + xx, fy0 + yy);
     if (!any) {
       yy++;
       continue;
@@ -425,10 +429,8 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
     rb0[nb] = yy;
     for (yy++; yy < bh; yy++) {
       int a2 = 0;
-      for (int xx = 0; xx < bw && !a2; xx++) {
-        int px = fx0 + xx, py = fy0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
-        a2 = Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
-      }
+      for (int xx = 0; xx < bw && !a2; xx++)
+        a2 = sc_white_at(Y, U, V, ys, uvs, fx0 + xx, fy0 + yy);
       if (!a2)
         break;
     }
@@ -447,10 +449,8 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
   if (y0 < 0 || y1 > h || bw * fh > (int)sizeof k->bin)
     return 0;
   for (int yy = 0; yy < fh; yy++)
-    for (int xx = 0; xx < bw; xx++) {
-      int px = fx0 + xx, py = y0 + yy, cb = U[(py >> 1) * uvs + (px >> 1)], cr = V[(py >> 1) * uvs + (px >> 1)];
-      k->bin[yy * bw + xx] = yy >= 3 && yy < fh - 3 && Y[py * ys + px] >= 170 && cb >= 108 && cb <= 148 && cr >= 108 && cr <= 148;
-    }
+    for (int xx = 0; xx < bw; xx++)
+      k->bin[yy * bw + xx] = yy >= 3 && yy < fh - 3 && sc_white_at(Y, U, V, ys, uvs, fx0 + xx, y0 + yy);
   int e = 0, d = sc_distance(k->bin, bw, fh, ((rb1[pick] - rb0[pick]) * 6) / 10, &e);
   if (d < 0 || e > maxerr)
     return 0;
@@ -459,6 +459,7 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
   return 1;
 }
 
+#define SC_LABEL_FOUR 6  /* sc_label_kind: a four-glyph label (신호과속 / 구간단속): the caller decides by the ring's traffic light */
 /* 1.1.11 (12/26 Naver Map): the kind on a yellow label under the distance box ("박스형", "신호과속", 1.1.15 "구간단속"): told by the
  * word's width (3 or 4 glyphs). The label's rows: from the box's bottom, as wide as the box. 2 (박스형), 6 (four glyphs) or 0 */
 static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0,
@@ -488,7 +489,7 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
   if (x0 < 0 || th < 6)
     return 0;
   int span = x1 - x0;  /* 12/27: 박스형 2.7 heights, 신호과속 / 구간단속 3.8 */
-  return span * 100 >= th * 330 ? 6 : span * 100 >= th * 220 ? 2 : 0;  /* 6: four glyphs, the caller decides */
+  return span * 100 >= th * 330 ? SC_LABEL_FOUR : span * 100 >= th * 220 ? 2 : 0;
 }
 
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
@@ -695,7 +696,7 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       int lk = sc_label_kind(Y, U, V, w, h, ys, uvs, k, 2 * bx, 2 * (by + bh), 2 * bw, (2 * cw2 * 30) / 100);
       if (lk == 2)
         out[nw].kind = 2;
-      else if (lk == 6)  /* 4 glyphs: "신호과속" with its traffic light, else "구간단속" */
+      else if (lk == SC_LABEL_FOUR)  /* "신호과속" with its traffic light, else "구간단속" */
         out[nw].kind = out[nw].kind == 5 ? 5 : 3;
     }
     out[nw].avg = -1;

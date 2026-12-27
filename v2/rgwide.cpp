@@ -652,6 +652,15 @@ struct ScreenCam {
   bool on;
 };
 ScreenCam g_sc;
+void screenCamStale(ScreenCam &c) {  // no new read for 4 s: the reader stopped (CarPlay gone, the app in the background)
+  if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)
+    c.on = false, c.hits = 0;
+}
+bool numNext(const char *q) {  // a number follows (after spaces)
+  while (*q == ' ')
+    q++;
+  return *q == '-' || (*q >= '0' && *q <= '9');
+}
 void screenCamRead() {
   ScreenCam &c = g_sc;
   if (c.readMs && g_aNow - c.readMs < 250u)
@@ -659,19 +668,16 @@ void screenCamRead() {
   c.readMs = g_aNow ? g_aNow : 1;
   char b[256];
   int n = rg_file_read("/dev/shmem/carplay-screencam", b, sizeof b - 1);
+  // 1.1.18: the reader writes the file in place: a read in the middle of a write (no line end yet) is skipped
+  const bool file = n >= 10 && b[0] == 's' && b[1] == 'c' && b[2] == 'a' && b[3] == 'm' && b[4] == '1' && b[n - 1] == '\n';
   static int s_file = -1;  // 1.1.17: the log says once whether the reader's file is there (and when it first comes)
-  const int file = !(n < 10 || b[0] != 's' || b[1] != 'c' || b[2] != 'a' || b[3] != 'm' || b[4] != '1');
-  if (s_file < 0 && !file) {
-    s_file = 0;
-    say("wide view: screen camera: no reader's file yet (/dev/shmem/carplay-screencam)");
+  if (s_file != (file ? 1 : 0) && (s_file < 0 || file)) {
+    s_file = file ? 1 : 0;
+    say(file ? "wide view: screen camera: the reader's file is there (/dev/shmem/carplay-screencam)"
+             : "wide view: screen camera: no reader's file yet (/dev/shmem/carplay-screencam)");
   }
-  if (s_file < 1 && file) {
-    s_file = 1;
-    say("wide view: screen camera: the reader's file is there (/dev/shmem/carplay-screencam)");
-  }
-  if (!file) {  // 1.1.18: the reader writes it in place: a read in the middle of a write is skipped (gone for 4 s: off, below)
-    if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)
-      c.on = false, c.hits = 0;
+  if (!file) {
+    screenCamStale(c);
     return;
   }
   b[n] = 0;
@@ -680,8 +686,7 @@ void screenCamRead() {
   sNum(q);  // its clock
   int nw = sNum(q);
   if (seq == c.seq) {
-    if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)  // the reader stopped (CarPlay gone, the app in the background)
-      c.on = false, c.hits = 0;
+    screenCamStale(c);
     return;
   }
   c.seq = seq, c.seenMs = g_aNow ? g_aNow : 1;
@@ -693,21 +698,21 @@ void screenCamRead() {
   int lim = sNum(q), dist = sNum(q);
   for (int i = 0; i < 4; i++)  // x y w err
     sNum(q);
-  int kind = *q ? sNum(q) : 0, avg = *q ? sNum(q) : -1;
+  int kind = numNext(q) ? sNum(q) : 0;  // 1.1.6 fields
+  int avg = numNext(q) ? sNum(q) : -1;
   if (dist < 0)
     return;
   if (lim != c.limit)  // another warning: shown only once it is read twice too
-    c.on = false;
-  c.hits = lim == c.limit ? c.hits + 1 : 1;
+    c.on = false, c.hits = 0;
+  c.hits++;
   c.misses = 0;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
   if (c.hits >= 2 && !c.on) {
+    c.on = true;
     char m[120];
     snprintf(m, sizeof m, "wide view: screen camera shown: %d km/h, %d m, kind %d, average %d", lim, dist, kind, avg);
     say(m);
   }
-  if (c.hits >= 2)
-    c.on = true;
 }
 // the distance now: the read one less what the car has driven since (km/h x ms / 3600 = m), never below 0
 u32 screenCamDist() {

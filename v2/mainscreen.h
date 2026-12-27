@@ -218,8 +218,9 @@ static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
       ms_write(st, f + p + 4, l);
       p += 4 + l;
     }
-  ms_feed_end();
-  st->kept++;
+  ms_feed_end();  /* without the capture switch it counts in g_ms.kept what it keeps (around a warning) */
+  if (ms_rec_full())
+    st->kept++;
   if (n > st->keymax)
     st->keymax = n;
 }
@@ -446,6 +447,7 @@ static void ms_wput(const u8 *d, u32 n) {
     return;
   write(g_ms_wfd, d, n);
   g_ms_wlen += n;
+  g_ms.kept++;
 }
 static void ms_warn_record(void) {
   if (ms_rec_full() || !g_ms_collect || !g_ms_aun)
@@ -687,7 +689,8 @@ static void ms_stats(void) {
   char b[260];
   snprintf(b, sizeof b, "%u pictures (%llu KB), %u keyframes (%llu KB, biggest %u B), %u kept in %s (%u KB), %u bad, %u configs, "
                         "%u ms here, %u whole decrypts; camera reader %s, %u fed, %u skipped (busy)",
-           g_ms.frames, g_ms.bytes >> 10, g_ms.keys, g_ms.keybytes >> 10, g_ms.keymax, g_ms.kept, MS_FILE, g_ms.filen >> 10, g_ms.bad,
+           g_ms.frames, g_ms.bytes >> 10, g_ms.keys, g_ms.keybytes >> 10, g_ms.keymax, g_ms.kept,
+           ms_rec_full() ? MS_FILE : MS_FILE " (around warnings)", (ms_rec_full() ? g_ms.filen : g_ms_wlen) >> 10, g_ms.bad,
            g_ms.configs, g_ms.us / 1000u, g_ms.wholepass, g_ms_feed >= 0 ? "on" : "off", g_ms_fed, g_ms_skipped);
   ms_log(g_ms_fd < 0 ? "no stream 110 connection seen on our accept" : g_ms.frames || g_ms.configs ? b : "no bytes seen on our recv");
   g_ms.us = 0;
