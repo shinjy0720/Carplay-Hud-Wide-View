@@ -327,13 +327,17 @@ extern int memcmp(const void *, const void *, unsigned long);
 
 /* 1.1.13 (the user 12/26): the screen camera reader runs for everyone (off with scam_off), the capture test switch only records all.
    1.1.24: read again every 3 s, so the menu row turns it on or off with no restart */
+static void ms_rec_switched(int full);
 static int ms_rec_full(void) {
   static int on = -1;
   static u32 at;
   u32 now = now_ms();
   if (on < 0 || now - at >= 3000u) {
+    int was = on;
     on = flag_set("screen_probe");
     at = now | 1;
+    if (was >= 0 && was != on)
+      ms_rec_switched(on);
   }
   return on;
 }
@@ -438,6 +442,20 @@ static int ms_scam_seen(void);
 static u8 *g_ms_ring[MS_RING];
 static u32 g_ms_ringn[MS_RING], g_ms_ringcap[MS_RING], g_ms_ringh, g_ms_after, g_ms_wlen;
 static int g_ms_wfd = -1;
+/* 1.1.24: the switch turned while recording: both recordings write mainscreen.h264, so the one that stops closes its file and the
+   other starts it afresh (two open files on it would interleave their writes) */
+static void ms_rec_switched(int full) {
+  if (g_ms.fd >= 0) {
+    close(g_ms.fd);
+    g_ms.fd = -1;
+  }
+  if (g_ms_wfd >= 0) {
+    close(g_ms_wfd);
+    g_ms_wfd = -1;
+  }
+  g_ms_after = 0;
+  ms_log(full ? "screen capture: the whole recording on (switch screen_probe)" : "screen capture: the whole recording off: only around warnings");
+}
 static void ms_wput(const u8 *d, u32 n) {
   if (g_ms_wfd >= 0 && g_ms_wlen + n > MS_WCAP) {
     close(g_ms_wfd);
