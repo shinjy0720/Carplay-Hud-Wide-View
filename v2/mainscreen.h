@@ -396,7 +396,8 @@ static int ms_scam_start(void) {
   snprintf(envPort, sizeof envPort, "CPM_SCAM_PORT=%d", port);
   u8 hid[AS_FD_HIDE_MAX];
   as_fds_hide(hid);
-  int (*sp)(int, const char *, const char *, ...) = (int (*)(int, const char *, const char *, ...))dlsym(dlopen("libc.so.3", 2), "spawnle");
+  void *lc = dlopen("libc.so.3", 2);
+  int (*sp)(int, const char *, const char *, ...) = lc ? (int (*)(int, const char *, const char *, ...))dlsym(lc, "spawnle") : 0;
   const char *envp[] = { "LD_PRELOAD=" MS_SCAM_LIB, envPort, 0 };
   if (sp)
     r = sp(3 /* P_NOWAITO */, "/bin/cat", "cat", (char *)0, envp);
@@ -527,7 +528,6 @@ static void ms_feed_add(const u8 *d, u32 n) {
   memcpy(g_ms_au + g_ms_aun, d, n);
   g_ms_aun += n;
 }
-static void ms_warn_record(void);
 static void ms_feed_end(void) {
   ms_warn_record();
   if (!g_ms_take || !g_ms_collect || g_ms_feed < 0 || !g_ms_aun)

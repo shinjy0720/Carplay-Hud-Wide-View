@@ -704,6 +704,8 @@ void screenCamRead() {
     return;
   if (lim != c.limit)  // another warning: shown only once it is read twice too
     c.on = false, c.hits = 0;
+  if (!c.on && c.gotMs && c.seenMs - c.gotMs > 4000u)  // the one read before is from long ago (another warning, minutes back)
+    c.hits = 0;
   c.hits++;
   c.misses = 0;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;

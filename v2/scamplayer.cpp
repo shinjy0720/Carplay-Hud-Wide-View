@@ -16,7 +16,6 @@ int close(int);
 long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
 long lseek(int, long, int);
-int rename(const char *, const char *);
 int chmod(const char *, unsigned);
 void *malloc(__SIZE_TYPE__);
 void free(void *);
@@ -126,8 +125,16 @@ bool readAll(Net &n, int fd, unsigned char *b, unsigned len) {
   return true;
 }
 
+// one more " %d" field list into the result line; snprintf gives the length it wanted, so a cut field never moves past the end
+int appendTo(char *b, int k, int cap, const char *s) {
+  if (k >= cap - 1)
+    return k;
+  int n = snprintf(b + k, (__SIZE_TYPE__)(cap - k), "%s", s);
+  return n < 0 ? k : (k + n >= cap ? cap - 1 : k + n);
+}
+
 void run(int port) {
-  char b[256];
+  char b[512];
   Net net;
   if (!net.load()) {
     logLine("scam: no socket functions");
@@ -141,6 +148,8 @@ void run(int port) {
   a.port = (unsigned short)((port & 255) << 8 | (port >> 8 & 255));
   a.addr = 0x0100007f;
   if (fd < 0 || net.connect(fd, &a, sizeof a) < 0) {
+    if (fd >= 0)
+      close(fd);
     logLine("scam: could not connect to the capture");
     return;
   }
@@ -185,11 +194,14 @@ void run(int port) {
     if (dd > decMax) decMax = dd;
     if (fd2 > findMax) findMax = fd2;
     seq++;
-    int k = snprintf(b, sizeof b, "scam1 %u %u %d", seq, t2, nw);
-    for (int i = 0; i < nw && k < (int)sizeof b - 64; i++)
-      k += snprintf(b + k, sizeof b - k, " %d %d %d %d %d %d %d %d", w[i].limit, w[i].dist, w[i].x, w[i].y, w[i].w, w[i].err, w[i].kind,
-                    w[i].avg);
-    snprintf(b + k, sizeof b - k, "\n");
+    char f[128];
+    snprintf(f, sizeof f, "scam1 %u %u %d", seq, t2, nw);
+    int k = appendTo(b, 0, (int)sizeof b, f);
+    for (int i = 0; i < nw; i++) {
+      snprintf(f, sizeof f, " %d %d %d %d %d %d %d %d", w[i].limit, w[i].dist, w[i].x, w[i].y, w[i].w, w[i].err, w[i].kind, w[i].avg);
+      k = appendTo(b, k, (int)sizeof b, f);
+    }
+    appendTo(b, k, (int)sizeof b, "\n");
     putResult(b);
     int lim = nw ? w[0].limit : -1, dist = nw ? w[0].dist : -1, kind = nw ? w[0].kind : -1, avg = nw ? w[0].avg : -1;
     if (lim != lastLimit || (nw && (dist != lastDist || kind != lastKind || avg != lastAvg))) {

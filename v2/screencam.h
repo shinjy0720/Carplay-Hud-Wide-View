@@ -317,12 +317,6 @@ static int sc_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
 /* 1.1.6: a section's average speed: yellow digits on a dark panel — KakaoNavi under the distance box ("평균 속도" 66), TMAP over the
  * ring ("평균속도" 76; it takes turns with "남은시간 0:45", left out by its colon). The rows (fy0..fy1, fx0..fx1) are searched; the
  * tallest band of yellow rows is the number. km/h, or -1 */
-static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
-                   int fx1, int fy1, int maxerr, int red, int *bottom);
-static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
-                  int fx1, int fy1, int maxerr) {
-  return sc_avg2(Y, U, V, w, h, ys, uvs, k, fx0, fy0, fx1, fy1, maxerr, 0, 0);
-}
 /* red: also red digits (1.1.15, Naver Map writes the average in red over the limit); bottom: the number's last row (picture rows) */
 static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
                    int fx1, int fy1, int maxerr, int red, int *bottom) {
@@ -393,6 +387,10 @@ static int sc_avg2(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     *bottom = fy0 + by1;
   return v;
 }
+static int sc_avg(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0, int fy0,
+                  int fx1, int fy1, int maxerr) {
+  return sc_avg2(Y, U, V, w, h, ys, uvs, k, fx0, fy0, fx1, fy1, maxerr, 0, 0);
+}
 
 /* a white (neutral, bright) picture pixel: Naver Map's section panel texts */
 static int sc_white_at(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int ys, int uvs, int px, int py) {
@@ -417,7 +415,7 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
   int bw = fx1 - fx0, bh = fy1 - fy0;
   if (bw <= 8 || bh <= 8)
     return 0;
-  int rb0[8], rb1[8], nb = 0, tall = 0;  /* bands of rows holding white */
+  int rb0[8], rb1[8], nb = 0;  /* bands of rows holding white */
   for (int yy = 0; yy < bh && nb < 8;) {
     int any = 0;
     for (int xx = 0; xx < bw && !any; xx++)
@@ -435,8 +433,6 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
         break;
     }
     rb1[nb] = yy;
-    if (rb1[nb] - rb0[nb] > tall)
-      tall = rb1[nb] - rb0[nb];
     nb++;
   }
   /* 1.1.22 (12/27 Naver Map, the evening drive: "3.5km / 02:35" read as 235 m, "1.6km / 00:01" as 1 m, "141m / 00:00" as 0 m): the
@@ -448,7 +444,6 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
   for (int i = 0; i < nb && pick < 0; i++)
     if (rb0[i] * 100 >= W * 36 && rb1[i] - rb0[i] >= 8)
       pick = i;
-  (void)tall;
   if (pick < 0)
     return 0;
   int y0 = fy0 + rb0[pick] - 4, y1 = fy0 + rb1[pick] + 4, fh = y1 - y0;  /* 4 empty rows round it, as in a box */
