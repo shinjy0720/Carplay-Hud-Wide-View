@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.19** (2026-12-27) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.20** (2026-12-27) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.20 | 화면 카메라 읽기: 경고 옆 작은 도로 제한속도 표지가 경고 원에 붙으면 못 읽던 것(12/27 네이버, 신호 대기 중 박스형 50 / 308 m 17장) — 원 아래 거리 칸 폭에 맞춰 붙은 부분을 잘라냄. 이전 녹화 1,834장 결과 그대로 |
 | 1.1.19 | 정리·버그: HUD가 화면 카메라 파일을 쓰는 도중 읽으면(줄 끝 없음) 건너뜀(잘린 숫자로 잘못 띄울 수 있던 것), 평균속도 칸이 없을 때 -1 로 읽음, 같은 코드 묶음(멈춤 판정·흰 글자 판정). 로그의 '경고 앞뒤만' 저장 장수·크기를 실제로 남긴 만큼 표시. 녹화 1,834장 결과 그대로 |
 | 1.1.18 | **화면 카메라가 HUD에 안 뜨던 것**: 12/27 차 로그에서 리더는 경고 295번을 읽었는데 HUD는 한 번도 못 받음 → 리더 결과 파일을 임시 파일+이름 바꾸기 대신 제자리에 쓰고 누구나 읽게(0666, HMI 의 GPS 파일과 같은 방식). HUD는 쓰는 도중 읽힌 빈 파일을 건너뜀 |
 | 1.1.17 | 진단: HUD 로그(rghook.log)에 화면 카메라 파일이 있는지/없는지, HUD에 띄울 때 그 값('wide view: screen camera …') |
@@ -122,7 +123,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.19 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.20 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 

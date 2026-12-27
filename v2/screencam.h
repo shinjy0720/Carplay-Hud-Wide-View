@@ -570,6 +570,39 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       }
     /* 1.1.15 (12/27 Naver Map, inside a section): the speed panel covers the ring's top (78 x 66): a ring down to 78 % as tall as wide,
        its digits 8..55 % of the width above its bottom */
+    /* 1.1.20 (12/27 Naver Map, stopped at a light): the small road-limit sign beside the warning touches its ring (one part 98 wide
+       over a ring of 84). The distance box under the ring is as wide as the ring: when the part reaches past the box's columns only in
+       its top 40 % (the small sign's arc; a ring's own sides are widest at its middle), it is cut to the box's columns and its top
+       row taken again from them */
+    if (cw2 >= 15 && chh > 8) {
+      int b0 = -1, b1 = -1, low = 0;
+      for (int xx = x; xx < x + cw2; xx++) {
+        int c = 0;
+        for (int yy = y + chh - chh / 8; yy < y + chh; yy++)
+          c += k->lab[yy * cw + xx] == id;
+        if (c) {
+          if (b0 < 0)
+            b0 = xx;
+          b1 = xx;
+        }
+      }
+      if (b0 >= 0 && (b1 - b0 + 1) * 100 >= cw2 * 55 && b1 - b0 + 1 < cw2) {
+        for (int yy = y + (chh * 40) / 100; yy < y + chh && !low; yy++)
+          for (int xx = x; xx < x + cw2 && !low; xx++)
+            low = (xx < b0 || xx > b1) && k->lab[yy * cw + xx] == id;
+        if (!low) {
+          int top = -1;
+          for (int yy = y; yy < y + chh && top < 0; yy++)
+            for (int xx = b0; xx <= b1 && top < 0; xx++)
+              if (k->lab[yy * cw + xx] == id)
+                top = yy;
+          chh -= top - y;
+          y = top;
+          x = b0;
+          cw2 = b1 - b0 + 1;
+        }
+      }
+    }
     const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
     if (cw2 < 15 || cw2 > 150 || (chh * 100 < cw2 * 85 && !cut) || chh * 100 > cw2 * 150)
       continue;
