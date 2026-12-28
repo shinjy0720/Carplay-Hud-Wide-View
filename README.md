@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.32** (2026-12-28) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.33** (2026-12-28) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.33 | 구간단속 평균 속도: 한 번 못 읽어도 같은 구간이면 마지막 평균을 5초까지 유지(TMAP에서 1~2초마다 깜빡이던 것). 못 읽은 화면 남기기: 가운데가 빈 둥근 빨간 원만 — 교통약자·과속방지턱 삼각형 표지는 안 남김 |
 | 1.1.32 | 앱 화면 읽기: TMAP 안내 중 일반 단속카메라(원 안에 아이콘 없이 숫자만 가운데) — 숫자 윗부분이 읽는 칸 밖이라 못 읽던 것, 처음 읽기가 안 되면 원의 20 %부터 한 번 더 읽음(예전 2,318장 결과는 그대로) |
 | 1.1.31 | 대교도 고가로: 안내 문구·도로명에 "대교"(광안대교 방면 등)가 있으면 고가 그림 (직진·비스듬히·진출·갈림길만, 직각 좌·우회전은 그대로) |
 | 1.1.30 | 갈림길 화살표: 오른쪽·왼쪽 유지(iAP2 13·14)와 다른 고속도로로 왼쪽·오른쪽(52·53)을 비스듬히 화살표 대신 예전 판의 갈림길 모양(곧게 → 옆으로 → 곧게)으로. 갈림길 + 터널·지하차도·고가면 그 옆길 그림 |
@@ -135,7 +136,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.32 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.33 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 

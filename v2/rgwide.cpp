@@ -648,6 +648,7 @@ u32 g_avMs, g_secMax;
 struct ScreenCam {
   u32 seq, readMs, seenMs, gotMs;  // the last seq; when the file was read; when seq changed; when the shown values were read
   int hits, misses, limit, kind, avg;
+  u32 avgMs;  // 1.1.33: when the average was last read
   u32 dist;
   bool on;
 };
@@ -708,6 +709,12 @@ void screenCamRead() {
     c.hits = 0;
   c.hits++;
   c.misses = 0;
+  // 1.1.33 (12/28 TMAP inside a section: the average read every other picture, 71 / -1 / 71 ...): the same section's last average stays
+  // while it is not read, up to 5 s
+  if (avg < 0 && kind == 3 && c.kind == 3 && lim == c.limit && c.avg >= 0 && c.avgMs && c.seenMs - c.avgMs <= 5000u)
+    avg = c.avg;
+  else if (avg >= 0)
+    c.avgMs = c.seenMs;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
   if (c.hits >= 2 && !c.on) {
     c.on = true;

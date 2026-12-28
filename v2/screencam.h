@@ -629,7 +629,25 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
     /* 1.1.29 (12/28: TMAP's warnings while guiding, none read): a red part the size of a warning ring (the map's camera icons are
        under 60 px) that is not read below is a near miss */
-    const int big = cw2 >= 30 && cw2 <= 75 && chh * 100 >= cw2 * 60 && chh * 100 <= cw2 * 220;
+    int big = cw2 >= 30 && cw2 <= 75 && chh * 100 >= cw2 * 60 && chh * 100 <= cw2 * 220;
+    if (big) {  /* 1.1.33 (12/28 TMAP: the 교통약자 sign, a filled triangle over its red box, took the kept pictures): only a hollow one —
+                   a ring's middle third has little red */
+      int r = 0, a = 0;
+      for (int yy = y + chh / 3; yy < y + chh * 2 / 3; yy++)
+        for (int xx = x + cw2 / 3; xx < x + cw2 * 2 / 3; xx++, a++)
+          r += k->lab[yy * cw + xx] == (sc_u16)id;
+      big = r * 5 < a;
+      /* and round on top: a ring's red is wide an eighth down (two thirds of it), a sign's triangle there only a point */
+      int l = -1, rr = -1, yy = y + cw2 / 8;
+      for (int xx = x; xx < x + cw2; xx++)
+        if (k->lab[yy * cw + xx] == (sc_u16)id) {
+          if (l < 0)
+            l = xx;
+          rr = xx;
+        }
+      if (big && (l < 0 || (rr - l + 1) * 10 < cw2 * 4))
+        big = 0;
+    }
     k->near |= big;
     if (cw2 < 15 || cw2 > 150 || (chh * 100 < cw2 * 85 && !cut) || chh * 100 > cw2 * 150)
       continue;
