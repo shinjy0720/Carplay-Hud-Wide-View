@@ -528,6 +528,13 @@ int kindOf(u32 type, int angle, u32 side) {
 // maneuver's description, else its road) -> its picture: 진입 for straight on (into it), 옆길 for the others (the side road beside it,
 // to their side), or "옆길" in the words (to the side of the exit angle, else the right). Every other kind, or no such word: as it was.
 int sceneOf(int k, const char *desc, const char *road, int angle) {
+  // 1.1.31 (the user 12/28: "반여고가교 방면" came as a left / right turn): a turn whose words name an overpass goes up onto it while
+  // turning: the overpass's 옆길 to that side
+  if (k == kLeft || k == kRight) {
+    if (hasWord(desc, "고가") || hasWord(road, "고가"))
+      return kScene + kWvSc_OVER_IN + (k == kLeft ? 2 : 1);
+    return k;
+  }
   if (k != kStraight && k != kSlightLeft && k != kSlightRight && k != kExitLeft && k != kExitRight && k != kForkLeft && k != kForkRight)
     return k;
   const char *t[2] = { desc, road };
