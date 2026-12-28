@@ -535,7 +535,7 @@ int sceneOf(int k, const char *desc, const char *road, int angle) {
     const char *s = t[i];
     if (hasWord(s, "톨게이트") || hasWord(s, "요금소") || hasWord(s, "영업소"))
       return k == kStraight ? kScene + kWvSc_TOLL : k;
-    int base = hasWord(s, "지하차도") ? kWvSc_UNDER_IN : hasWord(s, "터널") ? kWvSc_TUNNEL_IN : hasWord(s, "고가") ? kWvSc_OVER_IN : -1;
+    int base = hasWord(s, "지하차도") ? kWvSc_UNDER_IN : hasWord(s, "터널") ? kWvSc_TUNNEL_IN : (hasWord(s, "고가") || hasWord(s, "대교")) ? kWvSc_OVER_IN : -1;  // 1.1.31: a bridge (광안대교 방면) as an overpass
     if (base < 0)
       continue;
     bool side = k != kStraight || hasWord(s, "옆길");
