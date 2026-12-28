@@ -649,12 +649,18 @@ struct ScreenCam {
   u32 seq, readMs, seenMs, gotMs;  // the last seq; when the file was read; when seq changed; when the shown values were read
   int hits, misses, limit, kind, avg;
   u32 avgMs;  // 1.1.33: when the average was last read
+  int pendKind;  // 1.1.34: another kind read once (shown when read again)
+  u32 drvMm, drvAt;  // 1.1.34: millimetres driven since the shown values were read, summed at drvAt
   u32 dist;
   bool on;
 };
 ScreenCam g_sc;
-void screenCamStale(ScreenCam &c) {  // no new read for 4 s: the reader stopped (CarPlay gone, the app in the background)
-  if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u)
+u32 screenCamDist();
+// no new read for 4 s: the reader gets no pictures (1.1.34, the tester 12/28: the rear camera on the screen while pulling away hid the
+// camera warning until the map came back): the warning stays, its distance going down with the car, until it is passed or 30 s on
+// (an app in the background still sends pictures: there the warning goes after 2 reads without it)
+void screenCamStale(ScreenCam &c) {
+  if (c.on && c.seenMs && g_aNow - c.seenMs > 4000u && (g_aNow - c.seenMs > 30000u || !screenCamDist()))
     c.on = false, c.hits = 0;
 }
 bool numNext(const char *q) {  // a number follows (after spaces)
@@ -709,6 +715,16 @@ void screenCamRead() {
     c.hits = 0;
   c.hits++;
   c.misses = 0;
+  // 1.1.34 (12/28 TMAP, "the text under the camera blinks"): one warning read as 신호 / unknown / 박스 by turns (5 0 5 2 5 ...) changed
+  // the word under the camera each second: an unknown kind never replaces a known one, another kind shows once it is read twice in a row
+  if (c.on && lim == c.limit && kind != c.kind) {
+    if (kind == 0)
+      kind = c.kind;
+    else if (kind != c.pendKind)
+      c.pendKind = kind, kind = c.kind;
+  }
+  if (kind == c.kind)
+    c.pendKind = -1;
   // 1.1.33 (12/28 TMAP inside a section: the average read every other picture, 71 / -1 / 71 ...): the same section's last average stays
   // while it is not read, up to 5 s
   if (avg < 0 && kind == 3 && c.kind == 3 && lim == c.limit && c.avg >= 0 && c.avgMs && c.seenMs - c.avgMs <= 5000u)
@@ -716,6 +732,7 @@ void screenCamRead() {
   else if (avg >= 0)
     c.avgMs = c.seenMs;
   c.limit = lim, c.dist = (u32)dist, c.kind = kind, c.avg = avg, c.gotMs = c.seenMs;
+  c.drvMm = 0, c.drvAt = c.seenMs;
   if (c.hits >= 2 && !c.on) {
     c.on = true;
     char m[120];
@@ -725,14 +742,17 @@ void screenCamRead() {
 }
 // the distance now: the read one less what the car has driven since (km/h x ms / 3600 = m), never below 0
 u32 screenCamDist() {
-  const ScreenCam &c = g_sc;
+  ScreenCam &c = g_sc;
   const HmiGps &hg = hmiGps();
   if (!c.dist || !hg.live)
     return c.dist;
-  u32 ms = g_aNow - c.gotMs;
-  if (ms > 3000u)
-    ms = 3000u;
-  u32 gone = udiv(hg.kmh * ms, 3600u);
+  // 1.1.34: summed step by step (km/h x ms x 10 / 36 = mm), so it holds for the 30 s without pictures too (was the speed now x up to 3 s)
+  u32 ms = g_aNow - c.drvAt;
+  if (ms > 2000u)  // a gap in the calls: no more than 2 s at the speed now
+    ms = 2000u;
+  c.drvMm += udiv(hg.kmh * ms * 10u, 36u);
+  c.drvAt = g_aNow;
+  u32 gone = udiv(c.drvMm, 1000u);
   return gone >= c.dist ? 0 : c.dist - gone;
 }
 bool fillScreenCam(wv::View &v) {

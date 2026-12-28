@@ -553,6 +553,40 @@ static void sc_trim_side_sign(const struct sc_work *k, int cw, int id, int *x, i
   *cw2 = b1 - b0 + 1;
 }
 
+/* 1.1.34 (12/28 TMAP at night: the map's small camera icon touching the warning ring's upper side, 138 x 126 read as one): where the
+   ring's rows just below its middle are clearly narrower than the part and something sticks out above them, the part is that narrower
+   span (from its own top) */
+static void sc_trim_top_icon(const struct sc_work *k, int cw, int id, int *x, int *y, int *cw2, int *chh) {
+  if (*cw2 < 30 || *chh < 30)
+    return;
+  int r0 = *y + (*chh * 50) / 100, r1 = *y + (*chh * 70) / 100, l = -1, r = -1;
+  for (int yy = r0; yy < r1; yy++)
+    for (int xx = *x; xx < *x + *cw2; xx++)
+      if (k->lab[yy * cw + xx] == id) {
+        if (l < 0 || xx < l)
+          l = xx;
+        if (xx > r)
+          r = xx;
+      }
+  if (l < 0 || (r - l + 1) * 100 > *cw2 * 88)
+    return;
+  int out = 0;
+  for (int yy = *y; yy < r0 && !out; yy++)
+    for (int xx = *x; xx < *x + *cw2 && !out; xx++)
+      out = (xx < l - 1 || xx > r + 1) && k->lab[yy * cw + xx] == id;
+  if (!out)
+    return;
+  int top = -1;
+  for (int yy = *y; yy < *y + *chh && top < 0; yy++)
+    for (int xx = l; xx <= r && top < 0; xx++)
+      if (k->lab[yy * cw + xx] == id)
+        top = yy;
+  *chh -= top - *y;
+  *y = top;
+  *x = l;
+  *cw2 = r - l + 1;
+}
+
 /* the white middle half of the ring, in luma (full size); 1.1.5: KakaoNavi tints the whole screen red while speeding: the white turns
    pink (luma ~175, Cr ~170). 1 when 45 % of it is white */
 static int sc_white_middle(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int ys, int uvs, int x, int y, int cw2, int rh) {
@@ -624,6 +658,7 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     int x = k->comp[i].x0, y = k->comp[i].y0, cw2 = k->comp[i].x1 - x, chh = k->comp[i].y1 - y, id = k->comp[i].id;
     sc_trim_sparse(k, cw, id, &x, y, &cw2, chh);
     sc_trim_side_sign(k, cw, id, &x, &y, &cw2, &chh);
+    sc_trim_top_icon(k, cw, id, &x, &y, &cw2, &chh);
     /* 1.1.15 (12/27 Naver Map, inside a section): the speed panel covers the ring's top (78 x 66): a ring down to 78 % as tall as wide,
        its digits 8..55 % of the width above its bottom */
     const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
