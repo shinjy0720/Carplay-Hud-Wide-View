@@ -215,19 +215,20 @@ void run(int port) {
       lastLimit = lim, lastDist = dist, lastKind = kind, lastAvg = avg;
     }
     // 1.1.29 (12/28: TMAP's warnings while guiding went unread and no picture of them was kept): 2 asks Connectivity to keep this
-    // keyframe in mainscreen.h264 — a warning-sized red ring not read (at most one each 5 s) or one a minute anyway, 40 in all
+    // keyframe in mainscreen.h264 — a warning-sized red ring not read (at most one each 5 s, 30 in all) or, apart from those, one each
+    // 5 minutes (10 in all; 1.1.35: one a minute out of the same 40 had used them all up before the tester's third trip, 12/28)
     unsigned char ack = 1;
     {
-      static unsigned keptN, lastNear, lastAny;
+      static unsigned keptN, nearN, timedN, lastNear, lastTimed;
       const char *why = 0;
-      if (keptN < 40 && r == 1 && !nw) {
-        if (work->near && (!lastNear || t2 - lastNear >= 5000))
-          why = "a warning-sized red ring not read", lastNear = t2;
-        else if (!lastAny || t2 - lastAny >= 60000)
-          why = "one a minute";
+      if (r == 1 && !nw) {
+        if (work->near && nearN < 30 && (!lastNear || t2 - lastNear >= 5000))
+          why = "a warning-sized red ring not read", lastNear = t2, nearN++;
+        else if (timedN < 10 && (!lastTimed || t2 - lastTimed >= 300000))
+          why = "one each 5 minutes", lastTimed = t2, timedN++;
       }
       if (why) {
-        ack = 2, keptN++, lastAny = t2;
+        ack = 2, keptN++;
         char l[120];
         snprintf(l, sizeof l, "scam: picture %u kept for the log (%s)", keptN, why);
         logLine(l);
