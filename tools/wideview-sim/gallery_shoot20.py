@@ -27,6 +27,18 @@ S = [
     ('긴 이름: 16 px 로 흐르기 (시작)', '긴 이름', {'cam': False}, None),
     ('긴 이름 + Sport: 모드 글씨 앞에서 멈춤', '긴 이름', {'cam': False, 'mode': '1'}, None),
     ('도착', '도착', {}, None),
+    ('교차로 그림 (1.1.26~): 터널·지하차도·고가·대교·톨게이트', None, None, None),
+    ('터널 진입', '터널 진입', {}, None),
+    ('터널 옆길 (오른쪽 진출)', '터널 옆길', {}, None),
+    ('지하차도 진입', '지하차도 진입', {}, None),
+    ('지하차도 옆길 (왼쪽 진출)', '지하차도 옆길', {}, None),
+    ('고가차도 진입', '고가차도 진입', {}, None),
+    ('고가차도 옆길', '고가차도 옆길', {}, None),
+    ('대교 방면 (고가 그림, 1.1.31)', '대교 진입', {}, None),
+    ('톨게이트', '톨게이트', {}, None),
+    ('갈림길 (1.1.30): 갈림 화살표', None, None, None),
+    ('갈림길 오른쪽', '갈림길 오른쪽', {}, None),
+    ('갈림길 왼쪽', '갈림길 왼쪽', {}, None),
     ('차로', None, None, None),
     ('차로 3개', '카메라', {'cam': False}, None),
     ('차로 4개', '차로', {}, None),
@@ -98,6 +110,13 @@ S = [
     ('Sport: 회전수 3,400', '기본', {'dist': 320, 'mode': '1', 'rpm': 3400}, None),
     ('Sport: 6,300 (빨강)', '기본', {'dist': 320, 'mode': '1', 'rpm': 6300}, None),
     ('Green 모드 (초록 구분선)', '기본', {'dist': 320, 'mode': '2'}, None),
+    ('기어 (S·M 은 고른 동안, 나머지는 4초)', '기어 S 4단 (안내 중)', {}, None),
+    ('기어 R (경로 없음)', '기어 R (4초)', {}, None),
+    ('RPM 게이지 (이 화면만, 1.0.11)', None, None, None),
+    ('RPM 게이지 2,100', '기본', {'mode': '1', 'rpm': 2100, '@+hud_shiftview': False}, None),
+    ('RPM 게이지 5,600 (변속등)', '기본', {'mode': '1', 'rpm': 5600, '@+hud_shiftview': False}, None),
+    ('RPM 게이지 6,300 (변속: 빨강)', '기본', {'mode': '1', 'rpm': 6300, '@+hud_shiftview': False}, None),
+    ('변속 표시 (경로 없음, Sport 6,400)', '변속 표시 (Sport)', {'paint': '1'}, None),
     ('목적지 없이 주행', None, None, None),
     ('차 (선 그림) + 동·도로·주행시간', '경로 없음 (차)', {'paint': '0'}, None),
     ('차 (색) + 동·도로·주행시간', '경로 없음 (차)', {'paint': '1'}, None),
@@ -157,6 +176,9 @@ async def main():
                 out.append({'head': label})
                 continue
             await setv(pg, 'mode', '0')
+            await setv(pg, 'gear', '0')
+            await setv(pg, 'shift', '3')
+            await setmenu(pg, '+hud_shiftview', True)  # the RPM gauge screen off unless the shot asks
             await setv(pg, 'carFast', '1')
             await setv(pg, 'car', 'f54')
             await setmenu(pg, 'hud_car_move_off', extra != 'move')  # the car stands in the middle unless moving
