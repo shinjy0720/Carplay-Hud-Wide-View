@@ -75,7 +75,7 @@ class ReAsk(unittest.TestCase):
         d = Path(cls.tmp.name)
         (d / 'h.c').write_text(HARNESS)
         cls.exe = d / 'h'
-        subprocess.run(['clang', '-w', '-DWV_REASK_MS=300u', '-I', str(UP / 'src'), '-o', str(cls.exe), str(d / 'h.c')], check=True)
+        subprocess.run(['clang', '-w', '-DWV_REASK_MS=300u', '-DWV_ENDASK_MS=300u', '-DWV_ENDASK2_MS=600u', '-I', str(UP / 'src'), '-o', str(cls.exe), str(d / 'h.c')], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -141,6 +141,21 @@ class ReAsk(unittest.TestCase):
 
     def test_not_before_the_time(self):
         n = self.session(self.accepted() + [control(0xAE01), control(0xAE01)])
+        self.assertEqual(n, 1)
+
+    def test_early_end_restarts(self):
+        # 1.1.37: KakaoNavi started before CarPlay: active 4 s, then no route for good
+        act = control(0x5201, tlv(1, b'\x01'))
+        end = control(0x5201, tlv(1, b'\x00'))
+        n = self.session(self.accepted() + [act, 0.1, end, 0.5, control(0xAE01), 0.8, control(0xAE01), 0.5, control(0xAE01)])
+        self.assertEqual(self.stops, 2)
+        self.assertEqual(n, 3)
+
+    def test_early_end_then_route_again_no_restart(self):
+        act = control(0x5201, tlv(1, b'\x01'))
+        end = control(0x5201, tlv(1, b'\x00'))
+        n = self.session(self.accepted() + [act, 0.1, end, 0.1, act, 0.5, control(0xAE01), 0.5, control(0xAE01)])
+        self.assertEqual(self.stops, 0)
         self.assertEqual(n, 1)
 
 

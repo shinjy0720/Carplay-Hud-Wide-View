@@ -251,6 +251,44 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
      "  }\n"
      "  if (accepted && !injected) {\n    lock();\n    if (!out_left && !out_hold_len) /* not between"),
 ] + [
+    # 1.1.37 (a tester 12/28, KakaoNavi guiding on the phone before CarPlay connected; KakaoNavi went on guiding on the CarPlay screen but
+    # the HUD stayed on the no-route picture): the iPhone sent the route active for 4 s, then no route, and nothing more for the rest of
+    # the drive (13 updates in all). The route ended within 30 s of the link's first route message and still no route 5 s on: the
+    # updates stopped (0x5203) and started again (0x5200), so an app that started its guidance afresh for CarPlay sends it; once more
+    # 60 s later if still none (2 a link). Logged.
+    ("static volatile u32 wv_noman_ms, wv_mreask;",
+     "#ifndef WV_ENDASK_MS\n#define WV_ENDASK_MS 5000u /* Wide View 1.1.37: no route this long after an early end: restarted */\n#endif\n"
+     "#ifndef WV_ENDASK2_MS\n#define WV_ENDASK2_MS 60000u /* and once more after this */\n#endif\n"
+     "#ifndef WV_ENDWIN_MS\n#define WV_ENDWIN_MS 30000u /* an end this soon after the link's first route message is an early end */\n#endif\n"
+     "static volatile u32 wv_first_ms, wv_end_ms, wv_ereask, wv_had_route; /* Wide View 1.1.37, per link */\n"
+     "static volatile u32 wv_noman_ms, wv_mreask;"),
+    ("  if (!wv_rg_n++) {\n",
+     "  if (!wv_rg_n++) {\n    wv_first_ms = rg_now_ms() | 1; /* Wide View 1.1.37 */\n"),
+    ("  } else\n    wv_noman_ms = 0;\n}\n",
+     "  } else\n    wv_noman_ms = 0;\n"
+     "  if (st.route_state == 1) /* Wide View 1.1.37 */\n    wv_had_route = 1, wv_end_ms = 0;\n"
+     "  else if (st.route_state == 0 && wv_had_route && !wv_end_ms && !wv_ereask && wv_first_ms && rg_now_ms() - wv_first_ms < WV_ENDWIN_MS)\n"
+     "    wv_end_ms = rg_now_ms() | 1;\n"
+     "}\n"),
+    ("    wv_rg_n = 0, wv_reinj = 0, wv_noman_ms = 0, wv_mreask = 0;\n",
+     "    wv_rg_n = 0, wv_reinj = 0, wv_noman_ms = 0, wv_mreask = 0, wv_first_ms = 0, wv_end_ms = 0, wv_ereask = 0, wv_had_route = 0;\n"),
+    ("  if (accepted && injected && !wv_mreask && wv_noman_ms && rg_now_ms() - wv_noman_ms >= WV_REASK_MS) { /* Wide View 1.0.27 */\n",
+     "  if (accepted && injected && wv_ereask < 2 && wv_end_ms && st.route_state != 1\n"
+     "      && rg_now_ms() - wv_end_ms >= (wv_ereask ? WV_ENDASK2_MS : WV_ENDASK_MS)) { /* Wide View 1.1.37 */\n"
+     "    lock();\n"
+     "    if (!out_left && !out_hold_len) {\n"
+     "      wv_ereask++;\n"
+     "      log_text(wv_ereask == 1 ? \"RG route ended soon after the connection and none since: stopping and starting the updates\\n\"\n"
+     "                              : \"RG still no route a minute on: stopping and starting the updates once more\\n\");\n"
+     "      inject_stop();\n"
+     "      wv_reinj = 1;\n"
+     "      inject_start();\n"
+     "      wv_end_ms = wv_ereask < 2 ? (rg_now_ms() | 1) : 0;\n"
+     "    }\n"
+     "    unlock();\n"
+     "  }\n"
+     "  if (accepted && injected && !wv_mreask && wv_noman_ms && rg_now_ms() - wv_noman_ms >= WV_REASK_MS) { /* Wide View 1.0.27 */\n"),
+] + [
     # 1.0.19 (the user 12/23: a rival's HUD shows speed cameras "from TMAP / KakaoNavi / Naver Map"; do these apps send camera
     # warnings inside the route guidance messages?): switch route_capture (or debug_log) writes every route guidance message whole
     # into rghook.log, "RGCAP <ms> <id>" and each field (texts whole, other fields as hex up to 96 bytes), among Wide View's
