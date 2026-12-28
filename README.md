@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.28** (2026-12-27) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.29** (2026-12-28) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.29 | 차로 안내: TMAP이 따로 보내는 "갈 방향"도 차로 방향으로 그림(직우가 직진으로만 나오던 것, 방향 목록이 빈 차로 때문에 차로 줄이 통째로 빠지던 것). 앱 화면 읽기: 못 읽은 경고 크기의 빨간 원이 보인 화면(5초에 1장)과 1분에 1장을 로그용 화면 파일에 남김(40장까지) — 못 읽은 경고를 녹화 없이 확인 |
 | 1.1.28 | 정리·버그: 그림을 고를 때 도로명이 "지금 달리는 도로"(턴에 도로명이 없을 때 넣는 값)면 보지 않음 — 터널·고가 위를 달리는 동안 모든 턴이 터널·고가 그림으로 바뀔 수 있던 것. 그림 생성기 안 쓰는 코드 정리, 생성된 그림 헤더가 생성기와 같은지 시험 추가 |
 | 1.1.27 | 터널·지하차도·고가차도·톨게이트 그림을 1.6 글루(device/hud_wide.py, EntryNav2 Wide View 가 씀)에도: 길안내 문구/도로명으로 고름. CarPlay HUD(2.0) 동작은 1.1.26 그대로 |
 | 1.1.26 | 터널·지하차도·고가차도·톨게이트 그림(사용자 시안): 앱의 안내 문구(없으면 도로명)에 "터널", "지하차도", "고가", "톨게이트"/"요금소"/"영업소"가 있고 직진·오른쪽/왼쪽 방향·출구일 때, 직진은 진입 그림, 그 밖(또는 "옆길")은 옆길 그림(왼쪽은 좌우 반전), 톨게이트는 직진만. 도로 장면은 색 그림, 화살표는 지금처럼 흰색(턴 직전 초록)·거리별 글로우. device/gen_scenes.py → device/wvscene.h |
@@ -131,7 +132,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.28 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.29 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 

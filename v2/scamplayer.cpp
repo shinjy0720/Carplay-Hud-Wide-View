@@ -214,7 +214,25 @@ void run(int port) {
       logLine(l);
       lastLimit = lim, lastDist = dist, lastKind = kind, lastAvg = avg;
     }
+    // 1.1.29 (12/28: TMAP's warnings while guiding went unread and no picture of them was kept): 2 asks Connectivity to keep this
+    // keyframe in mainscreen.h264 — a warning-sized red ring not read (at most one each 5 s) or one a minute anyway, 40 in all
     unsigned char ack = 1;
+    {
+      static unsigned keptN, lastNear, lastAny;
+      const char *why = 0;
+      if (keptN < 40 && r == 1 && !nw) {
+        if (work->near && (!lastNear || t2 - lastNear >= 5000))
+          why = "a warning-sized red ring not read", lastNear = t2;
+        else if (!lastAny || t2 - lastAny >= 60000)
+          why = "one a minute";
+      }
+      if (why) {
+        ack = 2, keptN++, lastAny = t2;
+        char l[120];
+        snprintf(l, sizeof l, "scam: picture %u kept for the log (%s)", keptN, why);
+        logLine(l);
+      }
+    }
     if (net.send(fd, &ack, 1, 0) != 1)
       break;
     if (t2 - lastLog >= 30000) {

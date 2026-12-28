@@ -42,6 +42,7 @@ struct sc_work {
   sc_u16 stack[(SC_MAXW / 2) * (SC_MAXH / 2)];
   struct { int x0, y0, x1, y1, n, id; } comp[SC_MAXCOMP];  /* the parts big enough to be a ring or a box */
   sc_u8 bin[256 * 128];
+  int near;  /* 1.1.29: sc_find saw a warning-sized red ring it could not read (the reader keeps that picture for the log) */
 };
 
 /* the templates: mean glyphs 0..9, 12 x 18, 0..255 (v2/screencam_digits.h, made by tools/adas/screen_camera.py --c) */
@@ -568,6 +569,7 @@ static int sc_white_middle(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int y
 static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k,
                    struct sc_warn *out, int maxerr) {
   int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0, ids = 0;
+  k->near = 0;
   if (w > SC_MAXW || h > SC_MAXH || w < 64 || h < 64)
     return 0;
   for (int y = 0; y < ch; y++)
@@ -625,6 +627,10 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     /* 1.1.15 (12/27 Naver Map, inside a section): the speed panel covers the ring's top (78 x 66): a ring down to 78 % as tall as wide,
        its digits 8..55 % of the width above its bottom */
     const int cut = chh * 100 < cw2 * 85 && chh * 100 >= cw2 * 78;  /* the limit's band then counted up from the ring's bottom */
+    /* 1.1.29 (12/28: TMAP's warnings while guiding, none read): a red part the size of a warning ring (the map's camera icons are
+       under 60 px) that is not read below is a near miss */
+    const int big = cw2 >= 30 && cw2 <= 75 && chh * 100 >= cw2 * 60 && chh * 100 <= cw2 * 220;
+    k->near |= big;
     if (cw2 < 15 || cw2 > 150 || (chh * 100 < cw2 * 85 && !cut) || chh * 100 > cw2 * 150)
       continue;
     int merged = chh * 100 > cw2 * 112, rh = merged ? cw2 : chh, px = 0;
@@ -754,6 +760,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     }
     nw++;
   }
+  if (nw)
+    k->near = 0;
   return nw;
 }
 

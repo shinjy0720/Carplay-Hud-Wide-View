@@ -378,6 +378,8 @@ static void ms_log(const char *s) {
 #define MS_SCAM_LIB "/fs/sda1/opt/hmi/data/ID5/Plugins/CarPlayMenu/libcppip.so" /* the reader is linked into it */
 #define MS_AU_MAX (1024 * 1024)
 static int g_ms_feed = -1, g_ms_busy, g_ms_take;
+static u8 *g_ms_fedau;  /* 1.1.29 */
+static u32 g_ms_fedn;
 static u32 g_ms_feed_tried, g_ms_aun, g_ms_fed, g_ms_skipped;
 static u8 *g_ms_au;
 static int ms_scam_start(void) {
@@ -526,8 +528,11 @@ static void ms_feed_begin(void) {
   if (g_ms_busy) { /* the last picture's answer: one byte, without waiting */
     u8 c;
     long k = g_net.recv(g_ms_feed, &c, 1, 0x80 /* MSG_DONTWAIT */);
-    if (k == 1)
+    if (k == 1) {
       g_ms_busy = 0;
+      if (c == 2 && !ms_rec_full() && g_ms_fedau && g_ms_fedn)  /* 1.1.29: the reader asks to keep the keyframe it read */
+        ms_wput(g_ms_fedau, g_ms_fedn);
+    }
     else if (k == 0) {
       ms_log("screen camera reader: feed closed");
       close(g_ms_feed);
@@ -572,6 +577,12 @@ static void ms_feed_end(void) {
     }
   g_ms_busy = 1;
   g_ms_fed++;
+  if (!g_ms_fedau)  /* 1.1.29: a copy of the keyframe fed, for the reader's ask to keep it (its answer comes with the next one) */
+    g_ms_fedau = (u8 *)malloc(MS_AU_MAX);
+  if (g_ms_fedau) {
+    memcpy(g_ms_fedau, g_ms_au, g_ms_aun);
+    g_ms_fedn = g_ms_aun;
+  }
 }
 
 static volatile unsigned long long g_ms_id; /* stream 110's streamConnectionID (the SETUP in progress or the last one) */
