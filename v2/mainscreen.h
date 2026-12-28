@@ -26,7 +26,8 @@
 #define MAINSCREEN_H
 
 #define MS_FILE "/dev/shmem/mainscreen.h264"
-#define MS_CAP (24u << 20)
+extern int rename(const char *, const char *);  /* 1.1.36: a full recording file becomes .old */
+#define MS_CAP (12u << 20)  /* 1.1.36: each of mainscreen.h264 and .old (was 24 MB, one file) */
 #define MS_MSG_MAX (1u << 20)
 
 struct ms_state {
@@ -187,6 +188,7 @@ static void ms_keep(struct ms_state *st, const u8 *f, u32 n) {
     if (st->fd >= 0 && st->filen + st->cfgn + n + 64 > MS_CAP) {
       close(st->fd);
       st->fd = -1;
+      rename(MS_FILE, MS_FILE ".old");  /* 1.1.36: the older half stays (was from the start again: all gone) */
     }
     if (st->fd < 0) {
       st->fd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
@@ -435,11 +437,13 @@ static int ms_scam_start(void) {
 }
 
 /* 1.1.13: without the capture test switch, mainscreen.h264 holds only the pictures around a camera warning the reader saw: the 3
- * keyframes before it (kept in memory), those while it shows and 3 after; 8 MB at most (then from the start again), in /dev/shmem (RAM:
- * gone when the head unit powers off). Every other picture is dropped once read. */
+ * keyframes before it (kept in memory), those while it shows and 3 after, and those the reader asks to keep; in /dev/shmem (RAM: gone
+ * when the head unit powers off). Every other picture is dropped once read. 1.1.36 (the user: "drop the oldest when full"): at 4 MB the
+ * file becomes mainscreen.h264.old (the one before goes) and a new one starts — the newest 4..8 MB always there (the installer joins
+ * the two); was 8 MB, then from the start again (all gone). */
 #define MS_RING 3
 static int g_ms_collect;  /* this keyframe gathered in g_ms_au (for the reader and the warning recording) */
-#define MS_WCAP (8u << 20)
+#define MS_WCAP (4u << 20)
 static int ms_scam_seen(void);
 static u8 *g_ms_ring[MS_RING];
 static u32 g_ms_ringn[MS_RING], g_ms_ringcap[MS_RING], g_ms_ringh, g_ms_after, g_ms_wlen;
@@ -462,6 +466,8 @@ static void ms_wput(const u8 *d, u32 n) {
   if (g_ms_wfd >= 0 && g_ms_wlen + n > MS_WCAP) {
     close(g_ms_wfd);
     g_ms_wfd = -1;
+    rename(MS_FILE, MS_FILE ".old");  /* the older half; the one before it goes */
+    ms_log("camera warning pictures: " MS_FILE " full: moved to .old, a new one started");
   }
   if (g_ms_wfd < 0) {
     g_ms_wfd = open(MS_FILE, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);

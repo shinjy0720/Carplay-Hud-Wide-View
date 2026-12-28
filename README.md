@@ -6,7 +6,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 순정 HUD 길안내는 작은 화살표 칸과 글자 칸뿐입니다. Wide View 는 계기판이 순정 내비용으로 가진 **교차로 뷰 칸(248 × 116)** 에 그림을 통째로 넣어, 회전 화살표·거리·방면·차로·과속카메라·구간단속·도착 정보·다음 턴을 한 화면에 보여 줍니다.
 
-- **지금 버전: 1.1.35** (2026-12-28) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
+- **지금 버전: 1.1.36** (2026-12-28) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
 - Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
 
@@ -70,6 +70,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 | 버전 | 내용 |
 |---|---|
+| 1.1.36 | 로그용 화면 파일이 차면 오래된 것부터: 4 MB(전체 녹화는 12 MB)가 차면 mainscreen.h264.old 로 옮기고 새로 시작 — 그 전 .old 만 지워져 늘 최근 화면이 남음(예전엔 차면 처음부터 다 지움). 남기는 장수 제한 없앰. 설치 앱이 두 파일을 하나로 합쳐 받음 |
 | 1.1.35 | 정리: 로그용 화면 남기기 칸을 나눔 — 못 읽은 경고 원 30장, 그 밖에 5분마다 1장(10장). 1분마다 1장이 40장을 다 써서 뒤에 못 읽은 카메라를 못 남기던 것. 시뮬레이터에 갈림길·대교 프리셋 |
 | 1.1.34 | 카메라 밑 글자 깜빡임: 같은 경고의 종류가 읽을 때마다 신호·미상·박스로 바뀌던 것 — 미상은 아는 종류를 안 바꾸고, 다른 종류는 두 번 연속 읽혀야 바꿈. 후방카메라 등으로 앱 화면이 안 올 때 카메라가 사라지던 것 — 그동안은 차가 간 만큼 거리를 줄이며 30초(또는 통과)까지 유지. 화면 읽기: 지도의 작은 카메라 아이콘이 경고 원에 붙으면 못 읽던 것(TMAP 밤 50·311m), 네이버 분할 화면에서 현재 속도 칸이 원 위에 붙은 경고(60·165m) |
 | 1.1.33 | 구간단속 평균 속도: 한 번 못 읽어도 같은 구간이면 마지막 평균을 5초까지 유지(TMAP에서 1~2초마다 깜빡이던 것). 못 읽은 화면 남기기: 가운데가 빈 둥근 빨간 원만 — 교통약자·과속방지턱 삼각형 표지는 안 남김 |
@@ -138,7 +139,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 ```sh
 tools/fetch_fonts.sh                       # Pretendard, Yellowtail (레포에 넣지 않음)
 sh tools/preflight.sh                      # 릴리스와 같은 빌드 + 모든 시험 (약 9분, /dev/shmem 필요)
-python3 v2/build20.py out 1.1.35 tools/adas/data/cameras.bin   # 빌드만
+python3 v2/build20.py out 1.1.36 tools/adas/data/cameras.bin   # 빌드만
 sh v2/ci_tests.sh out                      # 시험만
 ```
 
