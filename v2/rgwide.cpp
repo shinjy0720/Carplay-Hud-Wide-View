@@ -899,10 +899,12 @@ void fillRoute(wv::View &v, const rg_view &g, const rg_wide &w, const Opts &o) {
   v.nl = g.nl <= 8 && o.lanes ? g.nl : 0;
   for (u32 i = 0; i < v.nl; i++) {
     u32 bits = 0;
-    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
-      int a = g.lanes[i].ang[j];
-      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
-    }
+    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++)
+      bits |= wv::laneDir(g.lanes[i].ang[j]);
+    // 1.1.29 (the user 12/28, TMAP 직우 lane drawn straight): the highlighted angle (the way to take from the lane) is one of the lane's
+    // ways too; TMAP sends it apart from the angles (as the cluster's own lane drawing already counted it)
+    if (g.lanes[i].hl != 1000)
+      bits |= wv::laneDir(g.lanes[i].hl);
     if (!bits) {
       v.nl = 0;
       break;

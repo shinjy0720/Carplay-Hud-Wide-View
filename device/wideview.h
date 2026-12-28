@@ -472,6 +472,8 @@ u32 fitName(const char *name, int maxw, const u32 *sizes, u32 ns, u32 fullMin, c
 enum Kind { kStraight, kLeft, kRight, kSlightLeft, kSlightRight, kUturn, kArrive, kRound, kExitLeft = kRound + 8, kExitRight, kScene };
 // 1.1.26 (the user's drawings, 12/27): kScene + kWvSc_*: a tunnel, underpass or overpass (진입: into it; 옆길 _R / _L: the side road
 // beside it) or a toll gate, chosen by sceneOf from the maneuver's words; drawn as a colour scene with the arrow over it (wvscene.h).
+// a lane's angle (degrees, 0 straight, + right) as a lane-arrow bit: 1 left, 2 straight, 4 right, 8 U-turn
+inline u32 laneDir(int a) { return a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u; }
 // Where an arrow mask of a kind is wanted (the next turn's row, the masks below), plainKind gives the plain arrow it stands for.
 int plainKind(int k) {
   if (k < kScene)
@@ -2077,10 +2079,12 @@ bool wideRound(const Guide &g) {
   v.nl = g.nl <= 8 && !g_lanesOff ? g.nl : 0;  // the menu's Lane guidance
   for (u32 i = 0; i < v.nl; i++) {
     u32 bits = 0;
-    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++) {
-      int a = g.lanes[i].ang[j];
-      bits |= a <= -135 || a >= 135 ? 8u : a < -20 ? 1u : a > 20 ? 4u : 2u;
-    }
+    for (u32 j = 0; j < g.lanes[i].na && j < 4; j++)
+      bits |= wv::laneDir(g.lanes[i].ang[j]);
+    // 1.1.29 (the user 12/28, TMAP 직우 lane drawn straight): the highlighted angle (the way to take from the lane) is one of the lane's
+    // ways too; TMAP sends it apart from the angles (as the cluster's own lane drawing already counted it)
+    if (g.lanes[i].hl != 1000)
+      bits |= wv::laneDir(g.lanes[i].hl);
     if (!bits) {
       v.nl = 0;  // a lane without a way: no lane row
       break;

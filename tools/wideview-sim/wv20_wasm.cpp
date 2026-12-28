@@ -333,6 +333,11 @@ EXPORT("lane") void lane_(int i, int rec, int bits) {
     if (bits & (1 << b))
       l.ang[l.na++] = ang[b];
 }
+// lane i's highlighted angle (the way to take, as TMAP sends it apart from the angles; 1000 = none)
+EXPORT("lanehl") void lanehl_(int i, int hl) {
+  if (i >= 0 && i < 8)
+    sim_g.lanes[i].hl = hl;
+}
 // one cycle of the worker, as rgchs.c calls it: route = a maneuver is shown; driveMin: minutes since the start (the driving time)
 EXPORT("step") unsigned step_(int route, unsigned now, unsigned driveMin) {
   if (!sim_caps.size) {
