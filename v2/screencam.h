@@ -700,8 +700,19 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
       for (int xx = 0; xx < lw; xx++)
         k->bin[yy * lw + xx] = Y[(ly0 + yy) * ys + lx0 + xx] <= 90;
     int lim = sc_number(k->bin, lw, lh, (2 * rh * 18) / 100, &e1, 3);
-    if (!sc_limit_ok(lim) || e1 > maxerr)
-      continue;
+    /* 1.1.32 (12/28 car photos: TMAP while guiding, a plain camera): no icon over the limit, so its digits sit in the ring's middle and
+       their top is above the band: read again from 20 % down (only when the first read failed: an icon over them stays out) */
+    if (!sc_limit_ok(lim) || e1 > maxerr) {
+      const int ly2 = 2 * y + (2 * rh * 20) / 100, lh2 = ly1 - ly2;
+      if (ly2 >= ly0 || lh2 <= 0 || lw * lh2 > (int)sizeof k->bin)
+        continue;
+      for (int yy = 0; yy < lh2; yy++)
+        for (int xx = 0; xx < lw; xx++)
+          k->bin[yy * lw + xx] = Y[(ly2 + yy) * ys + lx0 + xx] <= 90;
+      lim = sc_number(k->bin, lw, lh2, (2 * rh * 18) / 100, &e1, 3);
+      if (!sc_limit_ok(lim) || e1 > maxerr)
+        continue;
+    }
     int dist = -1;
     if (bx >= 0) {
       int fx = 2 * bx, fy = 2 * by, fw = 2 * bw, fh = 2 * bh;
