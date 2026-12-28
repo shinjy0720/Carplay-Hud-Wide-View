@@ -6,6 +6,7 @@ extern "C" {
 #include "clusterhud.h"
 #include "rgview.h"
 #include "rgwide.h"
+#include "sckind.h"
 int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 char *getenv(const char *);
 #ifndef WV_SIM
@@ -715,15 +716,10 @@ void screenCamRead() {
     c.hits = 0;
   c.hits++;
   c.misses = 0;
-  // 1.1.34 (12/28 TMAP, "the text under the camera blinks"): one warning read as 신호 / unknown / 박스 by turns (5 0 5 2 5 ...) changed
-  // the word under the camera each second: an unknown kind never replaces a known one, another kind shows once it is read twice in a row
-  if (c.on && lim == c.limit && kind != c.kind) {
-    if (kind == 0)
-      kind = c.kind;
-    else if (kind != c.pendKind)
-      c.pendKind = kind, kind = c.kind;
-  }
-  if (kind == c.kind)
+  // 1.1.34 / 1.1.38: the word under the camera does not blink between kinds read by turns (sckind.h)
+  if (c.on && lim == c.limit)
+    kind = scKindPick(c.kind, &c.pendKind, kind);
+  else
     c.pendKind = -1;
   // 1.1.33 (12/28 TMAP inside a section: the average read every other picture, 71 / -1 / 71 ...): the same section's last average stays
   // while it is not read, up to 5 s

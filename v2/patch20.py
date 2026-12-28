@@ -730,7 +730,7 @@ def main():
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:
             f.write(t)
-    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h', 'mainscreen.h', 'screencam.h', 'screencam_digits.h', 'scamplayer.cpp'):
+    for f in ('rgwide.cpp', 'rgwide.h', 'rgadas.h', 'mainscreen.h', 'screencam.h', 'screencam_digits.h', 'scamplayer.cpp', 'sckind.h'):
         shutil.copy(os.path.join(HERE, f), os.path.join(src, f))
     for f in ('wideview.h', 'wideview_assets.h', 'wvcars.h', 'wvscene.h', 'wvsnow.h', 'wvuk.h', 'wvseason.h'):
         shutil.copy(os.path.join(DEVICE, f), os.path.join(src, f))

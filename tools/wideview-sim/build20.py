@@ -28,7 +28,7 @@ build20.checkout('UPSTREAM_SRC', build20.UPSTREAM[0], build20.UPSTREAM[1], up)
 build20.checkout('CLUSTERHUD_SRC', build20.CLUSTERHUD[0], build20.CLUSTERHUD[1], chs)
 src = os.path.join(tmp, 'src')
 os.makedirs(src)
-for f in (os.path.join(ROOT, 'v2', 'rgwide.cpp'), os.path.join(ROOT, 'v2', 'rgwide.h'), os.path.join(HERE, 'sim20', 'rgadas.h'),
+for f in (os.path.join(ROOT, 'v2', 'rgwide.cpp'), os.path.join(ROOT, 'v2', 'rgwide.h'), os.path.join(ROOT, 'v2', 'sckind.h'), os.path.join(HERE, 'sim20', 'rgadas.h'),
           os.path.join(up, 'src', 'rgview.h'), os.path.join(chs, 'include', 'clusterhud.h'), os.path.join(HERE, 'wv20_wasm.cpp'),
           os.path.join(ROOT, 'device', 'wideview.h'), os.path.join(ROOT, 'device', 'wideview_assets.h'),
           os.path.join(ROOT, 'device', 'wvcars.h'), os.path.join(ROOT, 'device', 'wvscene.h'), os.path.join(ROOT, 'device', 'wvsnow.h'), os.path.join(ROOT, 'device', 'wvuk.h'), os.path.join(ROOT, 'device', 'wvseason.h')):
