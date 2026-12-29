@@ -729,6 +729,26 @@ BOOT = [
 ]
 
 
+# carplay-advanced.sh: a turn-by-turn install starts the settings folder anew and takes over upstream's names only (hud_*, kombi_*, ...),
+# so every update put Wide View's own settings back to their defaults (the middle, the car's colour, the scene, the tag line, the
+# no-route rows). What the user picks in the menu is taken over too (v2/test_keep_settings.py checks every menu row against this).
+# Not taken over: the recording switches for the logs (screen_probe, route_capture) and the guard's marks (safe_mode, boot_*).
+# wideview_off is the user's choice unless the bootloop guard wrote it (wv_guard_off): then the new version gets its try, as before.
+INST = [
+    ('        for f in "$SETTINGS"/hud_* "$SETTINGS"/kombi_* "$SETTINGS"/debug_log ',
+     '        for f in "$SETTINGS"/wideview_* "$SETTINGS"/free_* "$SETTINGS"/scam_off \\\n'
+     '                 "$SETTINGS"/hud_* "$SETTINGS"/kombi_* "$SETTINGS"/debug_log '),
+    ('            [ "$n" != hud_guidance ] || continue\n',
+     '            [ "$n" != hud_guidance ] || continue\n'
+     '            if [ "$n" = wideview_off ] && [ -f "$SETTINGS/wv_guard_off" ]; then  # Wide View: the guard\'s, not the user\'s\n'
+     '                say "Wide View was turned off by the bootloop guard: on again with this version."\n'
+     '                continue\n'
+     '            fi\n'),
+    ('its HUD settings, hud_*, kombi_* and debug_log, go into the new one)',
+     'its HUD settings, hud_*, kombi_*, wideview_*, free_* and debug_log, go into the new one)'),
+]
+
+
 def main():
     root = sys.argv[1]
     src = os.path.join(root, 'src')
@@ -742,6 +762,7 @@ def main():
         os.path.join(src, 'altscreen.h'): edited(rd(os.path.join(src, 'altscreen.h')), ALT, 'altscreen.h') + '\n#include "mainscreen.h" /* Wide View 1.0.22 test */\n',
         os.path.join(root, 'plugin', 'boot.sh'): edited(rd(os.path.join(root, 'plugin', 'boot.sh')), BOOT, 'boot.sh'),
         os.path.join(root, 'plugin', 'restart.sh'): RESTART,
+        os.path.join(root, 'carplay-advanced.sh'): edited(rd(os.path.join(root, 'carplay-advanced.sh')), INST, 'carplay-advanced.sh'),
     }
     for p, t in out.items():
         with open(p, 'w', encoding='utf-8') as f:

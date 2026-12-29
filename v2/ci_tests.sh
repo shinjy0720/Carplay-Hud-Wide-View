@@ -19,6 +19,7 @@ UPSTREAM=$UP CLUSTERHUD_SRC=$W/clusterhud ADAS_TOOLS=tools/adas python3 v2/test_
   WideView.test_navigation_restarting_gets_the_hud
 CLUSTERHUD_SVC=$W/clusterhud-svc python3 v2/test_chs_noclear.py   # 1.0.17: the built HUD service: no clear before each picture (6WB)
 UPSTREAM=$UP python3 v2/test_guard.py
+UPSTREAM=$UP python3 v2/test_keep_settings.py   # the menu's settings kept over an update (carplay-advanced.sh)
 UPSTREAM=$UP python3 v2/test_reask.py   # 1.0.15: no route message 10 s after the request: asked once more
 UPSTREAM=$UP python3 v2/test_route_capture.py   # 1.0.19: route_capture: every route guidance message whole in rghook.log
 UPSTREAM=$UP python3 v2/test_mainscreen.py   # 1.0.22 test: the CarPlay screen's keyframes (switch screen_probe) from a made-up stream 110
