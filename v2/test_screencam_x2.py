@@ -4,8 +4,9 @@
   - the X2's frames are wider than SC_MAXW (1280): the finder used to drop every one; the work buffers are sized by area, so a
     1440x540 picture (fewer pixels than 1280x720) is read: Naver "30 / 282m / 과속단속" -> 30 km/h, 282 m, a plain camera (kind 0);
   - a speed-limit sign (20) on the map is not a warning;
+  - real Naver labels from MINI drives (1180x480): 구간단속 50 / 80, 신호과속 60, 과속단속 50 on the day map;
   - Naver's four-glyph labels: 과속단속 (plain) and 구간단속 (section) are as wide as each other: told apart by where the first tall
-    stroke stands (과's ㅏ early, 구간's late); 신호과속 reads like 과속단속 (its traffic light in the ring decides). Labels rendered
+    stroke stands (과's ㅏ early, 구간's late; one unbroken run: 구's column under ㄱ stacks three short pieces); 신호과속 reads like 과속단속 (its traffic light in the ring decides). Labels rendered
     with Noto Sans CJK KR Regular / Medium / Bold at 12-22 px (testdata/naver-labels.bin.gz, no fonts needed here).
 
     python3 v2/test_screencam_x2.py
@@ -85,8 +86,8 @@ class X2Screen(unittest.TestCase):
         p.write_bytes(gzip.open(DATA / name).read())
         return p
 
-    def reads(self, name):
-        out = subprocess.run([str(self.exe['find']), '1440', '540', str(self.unzip(name))], capture_output=True, text=True, check=True)
+    def reads(self, name, w=1440, h=540):
+        out = subprocess.run([str(self.exe['find']), str(w), str(h), str(self.unzip(name))], capture_output=True, text=True, check=True)
         return [tuple(map(int, l.split())) for l in out.stdout.split('\n') if l.strip()]
 
     def test_naver_speed_camera_1440(self):
@@ -99,12 +100,20 @@ class X2Screen(unittest.TestCase):
     def test_speed_limit_sign_is_no_warning(self):
         self.assertEqual(self.reads('x2-limit20-sign.yuv.gz'), [])
 
+    def test_naver_real_labels_1180(self):
+        # real MINI drives (1180x480): 구간단속 50 / 80 stay sections, 신호과속 60 stays a signal camera, 과속단속 50 (day map) is plain
+        for name, want in (('naver-section80.yuv.gz', (80, 337, 3)), ('naver-section50.yuv.gz', (50, 339, 3)),
+                           ('naver-signal60.yuv.gz', (60, 268, 5)), ('naver-speed50-day.yuv.gz', (50, 357, 0))):
+            with self.subTest(name):
+                self.assertEqual(self.reads(name, 1180, 480), [want])
+
     def test_naver_labels(self):
         out = subprocess.run([str(self.exe['label']), str(self.unzip('naver-labels.bin.gz'))], capture_output=True, text=True, check=True)
-        want = {'speed': 7, 'signal': 7, 'section': 6}  # SC_LABEL_SPEED / SC_LABEL_FOUR
+        # SC_LABEL_SPEED 7 / SC_LABEL_FOUR 6; 신호과속 either way: the ring's traffic light makes it a signal camera (kind 5)
+        want = {'speed': (7,), 'signal': (6, 7), 'section': (6,)}
         rows = [l.split() for l in out.stdout.split('\n') if l.strip()]
         self.assertEqual(len(rows), 36)
-        bad = [r for r in rows if int(r[2]) != want[r[0]]]
+        bad = [r for r in rows if int(r[2]) not in want[r[0]]]
         self.assertEqual(bad, [])
 
 

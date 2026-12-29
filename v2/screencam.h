@@ -494,7 +494,7 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
   int span = x1 - x0;  /* 12/27: 박스형 2.7 heights, 신호과속 / 구간단속 3.8 */
   if (span * 100 < th * 330)
     return span * 100 >= th * 220 ? 2 : 0;
-  /* 1.1.44 (X2 12/29, Naver "과속단속" read as a section): the first column dark over 70 % of the tallest glyph — 과's ㅏ at ~17 %
+  /* 1.1.44 (X2 12/29, Naver "과속단속" read as a section): the first column with an unbroken dark run over 70 % of the tallest glyph — 과's ㅏ at ~17 %
      of the word, 구간's first at ~42 % (구 has no tall stroke); 신호과속 ~18 % (its traffic light decides in the caller) */
   int y0 = fh, y1 = 0;
   for (int i = 0; i < gn; i++)
@@ -503,9 +503,12 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
       if (gb[i][3] > y1) y1 = gb[i][3];
     }
   for (int xx = x0; xx <= x1; xx++) {
-    int d = 0;
-    for (int yy = y0; yy <= y1 && yy < fh; yy++)
-      d += k->bin[yy * fw + xx];
+    int d = 0, run = 0;  /* the longest unbroken dark run: 구's column under ㄱ stacks three short pieces (12/29 real label) */
+    for (int yy = y0; yy <= y1 && yy < fh; yy++) {
+      run = k->bin[yy * fw + xx] ? run + 1 : 0;
+      if (run > d)
+        d = run;
+    }
     if (d * 10 >= th * 7)
       return (xx - x0) * 100 < span * 32 ? SC_LABEL_SPEED : SC_LABEL_FOUR;
   }
