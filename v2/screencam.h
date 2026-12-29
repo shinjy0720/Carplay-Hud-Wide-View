@@ -462,6 +462,7 @@ static int sc_naver_section(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int 
 }
 
 #define SC_LABEL_FOUR 6  /* sc_label_kind: a four-glyph label (신호과속 / 구간단속): the caller decides by the ring's traffic light */
+#define SC_LABEL_SPEED 7  /* 1.1.44: a four-glyph label whose first tall stroke is early: 과속단속 (or 신호과속) — not a section */
 /* 1.1.11 (12/26 Naver Map): the kind on a yellow label under the distance box ("박스형", "신호과속", 1.1.15 "구간단속"): told by the
  * word's width (3 or 4 glyphs). The label's rows: from the box's bottom, as wide as the box. 2 (박스형), 6 (four glyphs) or 0 */
 static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h, int ys, int uvs, struct sc_work *k, int fx0,
@@ -491,7 +492,24 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
   if (x0 < 0 || th < 6)
     return 0;
   int span = x1 - x0;  /* 12/27: 박스형 2.7 heights, 신호과속 / 구간단속 3.8 */
-  return span * 100 >= th * 330 ? SC_LABEL_FOUR : span * 100 >= th * 220 ? 2 : 0;
+  if (span * 100 < th * 330)
+    return span * 100 >= th * 220 ? 2 : 0;
+  /* 1.1.44 (X2 12/29, Naver "과속단속" read as a section): the first column dark over 70 % of the tallest glyph — 과's ㅏ at ~17 %
+     of the word, 구간's first at ~42 % (구 has no tall stroke); 신호과속 ~18 % (its traffic light decides in the caller) */
+  int y0 = fh, y1 = 0;
+  for (int i = 0; i < gn; i++)
+    if ((gb[i][3] - gb[i][2]) * 10 >= th * 6) {
+      if (gb[i][2] < y0) y0 = gb[i][2];
+      if (gb[i][3] > y1) y1 = gb[i][3];
+    }
+  for (int xx = x0; xx <= x1; xx++) {
+    int d = 0;
+    for (int yy = y0; yy <= y1 && yy < fh; yy++)
+      d += k->bin[yy * fw + xx];
+    if (d * 10 >= th * 7)
+      return (xx - x0) * 100 < span * 32 ? SC_LABEL_SPEED : SC_LABEL_FOUR;
+  }
+  return SC_LABEL_FOUR;
 }
 
 static int sc_limit_ok(int v) { /* 20, 30 .. 120 (no %: no EABI helper) */
@@ -604,7 +622,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
                    struct sc_warn *out, int maxerr) {
   int cw = w >> 1, ch = h >> 1, nc = 0, nw = 0, ids = 0;
   k->near = 0;
-  if (w > SC_MAXW || h > SC_MAXH || w < 64 || h < 64)
+  /* 1.1.44 (BMW X2 10.25", 1440x540): the work buffers are sized by area (half-size picture), not by width */
+  if ((w >> 1) * (h >> 1) > (SC_MAXW / 2) * (SC_MAXH / 2) || w < 64 || h < 64)
     return 0;
   for (int y = 0; y < ch; y++)
     for (int x = 0; x < cw; x++) {
@@ -812,6 +831,8 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
         out[nw].kind = 2;
       else if (lk == SC_LABEL_FOUR)  /* "신호과속" with its traffic light, else "구간단속" */
         out[nw].kind = out[nw].kind == 5 ? 5 : 3;
+      else if (lk == SC_LABEL_SPEED)  /* 1.1.44: "과속단속" (a plain camera), "신호과속" with its traffic light */
+        out[nw].kind = out[nw].kind == 5 ? 5 : 0;
     }
     out[nw].avg = -1;
     if (navAvg >= 0)
