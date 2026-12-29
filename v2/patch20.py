@@ -390,6 +390,16 @@ static void wv_capture(u32 mid, const u8 *p, u32 n) { /* caller holds st_lock: o
 ]
 
 CHS = [
+    # 1.1.43 (KakaoNavi / Naver Map, pre-started: they send the route once (state 1 + maneuvers) then, while stationary, drop to
+    # route_state 0 and stop sending — TMAP keeps streaming. The 8 s gap then cleared the HUD. Hold the last guidance far longer
+    # through a 0-pause once a route was active; arrival (rs 2), a resumed route, or the session's end still clear it.)
+    ("#define RGC_GAP_MS 8000u      /* route state 0 / no maneuver this long ends the route (the iPhone's resets are shorter) */\n",
+     "#define RGC_GAP_MS 8000u      /* route state 0 / no maneuver this long ends the route (the iPhone's resets are shorter) */\n"
+     "#ifndef RGC_HOLD_MS\n#define RGC_HOLD_MS 300000u /* Wide View 1.1.43: after an active route, hold the last guidance this long through a route_state-0 pause (KakaoNavi / Naver stop sending while stationary; TMAP keeps streaming). Arrival, a resumed route, or the session end still clear it. */\n#endif\n"),
+    ("      if (now - gap_since < RGC_GAP_MS) {\n",
+     "      if (now - gap_since < RGC_HOLD_MS) { /* Wide View 1.1.43: hold through a stationary pause, not just the 8 s reroute gap */\n"),
+    ("    keep = !show && any_drawn && !(have && v.rs == 2) && live_ms && now - live_ms < RGC_GAP_MS;\n",
+     "    keep = !show && any_drawn && !(have && v.rs == 2) && live_ms && now - live_ms < RGC_HOLD_MS; /* Wide View 1.1.43 */\n"),
     ('#include "rgchsdraw.h"\n', '#include "rgchsdraw.h"\n#include "rgwide.h" /* Wide View: the HUD as one picture (v2/rgwide.cpp) */\n'),
     ("      if (n > 0) {\n        rgc_events++;\n",
      "      if (n > 0) {\n        rgc_events++;\n        rgw_event(&ev); /* Wide View */\n"),
