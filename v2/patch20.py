@@ -212,7 +212,9 @@ int rg_file_read(const char *path, char *buf, unsigned cap) {'''),
     # updates stopped (StopRouteGuidanceUpdates 0x5203) and started again (0x5200), so the app sends its maneuvers from the start.
     # Once a link; logged.
     ("static void inject_start(void) {\n",
+     "#ifndef WV_STOPSTART\n#define WV_STOPSTART 0 /* Wide View 1.1.41: Stop+Start re-asks off by default. KakaoNavi / Naver Map flap route_state to 0 early as a matter of course; 1.0.27 / 1.1.37 / 1.1.40 read that as a route end and the StopRouteGuidanceUpdates then killed the live route (TMAP, steadier, slipped through; the old 1.6 line, which never stops, always worked). With 0, inject_stop is a no-op, so those re-asks send Start only. Set 1 to restore the Stop. */\n#endif\n"
      "static void inject_stop(void) { /* Wide View 1.0.27: StopRouteGuidanceUpdates, the same link packet as inject_start's */\n"
+     "  if (!WV_STOPSTART) return; /* Wide View 1.1.41: off by default (see WV_STOPSTART) */\n"
      "  u8 m[32], pk[48];\n"
      "  u32 k = 6;\n"
      "  k += tlv16(m + k, 0, RG_COMP_ID);\n"

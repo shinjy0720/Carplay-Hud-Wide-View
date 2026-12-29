@@ -75,7 +75,7 @@ class ReAsk(unittest.TestCase):
         d = Path(cls.tmp.name)
         (d / 'h.c').write_text(HARNESS)
         cls.exe = d / 'h'
-        subprocess.run(['clang', '-w', '-DWV_REASK_MS=300u', '-DWV_ENDASK_MS=300u', '-DWV_ENDASK2_MS=600u', '-DWV_ZEROASK_MS=300u', '-DWV_ZEROASK2_MS=600u', '-I', str(UP / 'src'), '-o', str(cls.exe), str(d / 'h.c')], check=True)
+        subprocess.run(['clang', '-w', '-DWV_REASK_MS=300u', '-DWV_ENDASK_MS=300u', '-DWV_ENDASK2_MS=600u', '-DWV_ZEROASK_MS=300u', '-DWV_ZEROASK2_MS=600u', '-DWV_STOPSTART=1', '-I', str(UP / 'src'), '-o', str(cls.exe), str(d / 'h.c')], check=True)
 
     @classmethod
     def tearDownClass(cls):
