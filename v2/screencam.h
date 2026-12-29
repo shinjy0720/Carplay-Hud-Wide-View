@@ -502,9 +502,9 @@ static int sc_label_kind(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, 
       if (gb[i][2] < y0) y0 = gb[i][2];
       if (gb[i][3] > y1) y1 = gb[i][3];
     }
-  for (int xx = x0; xx <= x1; xx++) {
+  for (int xx = x0; xx < x1 && xx < fw; xx++) {  /* 1.1.45: the glyph boxes end one past (x1, y1) */
     int d = 0, run = 0;  /* the longest unbroken dark run: 구's column under ㄱ stacks three short pieces (12/29 real label) */
-    for (int yy = y0; yy <= y1 && yy < fh; yy++) {
+    for (int yy = y0; yy < y1 && yy < fh; yy++) {
       run = k->bin[yy * fw + xx] ? run + 1 : 0;
       if (run > d)
         d = run;
