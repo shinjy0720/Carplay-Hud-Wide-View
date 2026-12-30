@@ -591,6 +591,61 @@ static void ms_feed_end(void) {
   }
 }
 
+/* 1.2.1: what happened to the screen stream, kept over the ignition (car 12/30, an X2: the CarPlay screen went away 18 min into a drive -
+ * the iPhone stopped answering, 11 s later the session was gone (-6735) and set up anew; everything about it was in /dev/shmem and
+ * would have been lost with the ignition). A few lines in the switch folder, the last ~2 KB of them: wall-clock time (UTC, as the
+ * other logs), what happened. Only open / read / write / close and the clock the library already uses (clock 0 = wall clock). */
+#define MS_EVENTS "/var/opt/hmi/data/rw/carplaymenu/screen_events.log"
+static volatile u32 g_ms_lastpic; /* now_ms() of the last picture the key thread saw arrive (0 = none yet) */
+static void ms_event(const char *what) {
+  static char old[6000];
+  char line[220];
+  struct pinch_ts t;
+  t.sec = 0;
+  t.nsec = 0;
+  clock_gettime(0, &t);
+  u32 s = (u32)t.sec, days = s / 86400u, rem = s % 86400u;
+  /* days since 1970-01-01 -> year, month, day (unsigned arithmetic only) */
+  u32 z = days + 719468u, era = z / 146097u, doe = z - era * 146097u;
+  u32 yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u, doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+  u32 mp = (5u * doy + 2u) / 153u, day = doy - (153u * mp + 2u) / 5u + 1u, mon = mp < 10u ? mp + 3u : mp - 9u;
+  u32 year = yoe + era * 400u + (mon <= 2u ? 1u : 0u);
+  int n = snprintf(line, sizeof line, "%04u-%02u-%02u %02u:%02u:%02u UTC %s\n", year, mon, day, rem / 3600u, rem / 60u % 60u, rem % 60u, what);
+  if (n <= 0)
+    return;
+  if (n > (int)sizeof line - 1)
+    n = (int)sizeof line - 1;
+  int have = 0, fd = open(MS_EVENTS, 0 /* O_RDONLY */, 0);
+  if (fd >= 0) {
+    have = (int)read(fd, old, sizeof old);
+    close(fd);
+  }
+  if (have > 4000) { /* grown: the last ~2 KB of it, from a line's start */
+    int from = have - 2000;
+    while (from < have && old[from - 1] != '\n')
+      from++;
+    fd = open(MS_EVENTS, 0x301 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+    if (fd >= 0 && have > from)
+      write(fd, old + from, (unsigned long)(have - from));
+  } else
+    fd = open(MS_EVENTS, 0x109 /* O_WRONLY|O_CREAT|O_APPEND */, 0644);
+  if (fd < 0)
+    return;
+  write(fd, line, (unsigned long)n);
+  close(fd);
+}
+/* seconds since the last picture arrived, for the lines above (0 when none was seen) */
+static u32 ms_since_pic(void) { return g_ms_lastpic ? (now_ms() - g_ms_lastpic) / 1000u : 0; }
+
+/* 1.2.1: the answers to the keyframe requests are counted, so the next request waits for the last one's answer (car 12/30: the
+ * iPhone had stopped answering and four more requests were queued on the session before it went away). Runs on the session's
+ * event queue: it only counts and logs. */
+static volatile u32 g_ms_kf_done;
+static void ms_key_done(int err, const void *resp, void *ctx) {
+  g_ms_kf_done++;
+  as_ui_done(err, resp, ctx);
+}
+
 static volatile unsigned long long g_ms_id; /* stream 110's streamConnectionID (the SETUP in progress or the last one) */
 static volatile int g_ms_port;              /* its dataPort, from the stock answer */
 static volatile int g_ms_fd = -1;           /* the connection accepted on that port */
@@ -707,6 +762,14 @@ static void ms_setup_after(void *session, const void *response) {
         char b[120];
         snprintf(b, sizeof b, "stream 110 set up: dataPort %d, connection %llu%s", (int)port, g_ms_id, g_ms_key_ok ? ", key known" : ", no key");
         ms_log(b);
+        {
+          static u32 setups;
+          if (++setups > 1) { /* 1.2.1: the screen stream set up again (the first of a start is the normal one) */
+            char e[120];
+            snprintf(e, sizeof e, "screen stream set up again (#%u since the start), last picture %u s before", setups, ms_since_pic());
+            ms_event(e);
+          }
+        }
         if (!g_as_send || !g_as_retain) {
           void *h = dlopen("libconn_carplay.so", 2);
           g_as_send = h ? (as_send_fn)dlsym(h, "AirPlayReceiverSessionSendCommand") : 0;
@@ -759,11 +822,17 @@ static int ms_scam_seen(void) {
 static void *ms_key_thread(void *arg) {
   void *ses = arg;
   u32 gen = g_ms_gen, tick = 0, sent = 0, lastKey = 0, fastUntil = 0;
+  u32 asked = 0, base = g_ms_kf_done, frames = g_ms.frames, waitSince = 0; /* 1.2.1 */
+  int waiting = 0;
   char last[80];
   last[0] = 0; /* no = { 0 }: that is a call to __aeabi_memclr8, which the unit's libc lacks */
   ms_log("keyframe requests every 2 s, GPS tags every 1 s");
   while (gen == g_ms_gen) {
     usleep(100000);
+    if (g_ms.frames != frames) { /* 1.2.1: pictures are arriving */
+      frames = g_ms.frames;
+      g_ms_lastpic = now_ms();
+    }
     if (++tick % 100 == 0)
       ms_stats();
     if (tick % 10 == 0) {
@@ -785,12 +854,34 @@ static void *ms_key_thread(void *arg) {
     }
     if (g_as_quiet || tick - lastKey < (tick < fastUntil ? 10u : 20u))
       continue;
+    /* 1.2.1: the last request not answered yet -> the next one waits for it, 10 s at most (then one more is tried, so a lost
+     * answer cannot stop the requests for good) */
+    if ((int)(asked - (g_ms_kf_done - base)) > 0 && tick - lastKey < 100u) {
+      if (!waiting) {
+        waiting = 1;
+        waitSince = lastKey;
+        ms_log("no answer yet to the last keyframe request: the next one waits (10 s at most)");
+      }
+      continue;
+    }
+    if (waiting) {
+      char w[96];
+      waiting = 0;
+      snprintf(w, sizeof w, "keyframe requests go on after %u.%u s without an answer", (tick - waitSince) / 10u, (tick - waitSince) % 10u);
+      ms_log(w);
+    }
+    if ((int)(asked - (g_ms_kf_done - base)) < 0) { /* answers of an earlier session's requests came in */
+      asked = 0;
+      base = g_ms_kf_done;
+    }
     lastKey = tick;
     void *d = g_cf.dict_new(0, 0, g_cf.key_cb, g_cf.val_cb), *t = g_cf.str(0, "forceKeyFrame", AS_UTF8);
     int r = -6728;
     if (d && t) {
       as_set(d, "type", t);
-      r = as_send_now(ses, d, as_ui_done, (void *)"forceKeyFrame (main)");
+      r = as_send_now(ses, d, ms_key_done, (void *)"forceKeyFrame (main)");
+      if (!r)
+        asked++;
     }
     if (d)
       g_cf.release(d);
@@ -801,8 +892,14 @@ static void *ms_key_thread(void *arg) {
       snprintf(b, sizeof b, "forceKeyFrame -> %d (%u)", r, sent);
       ms_log(b);
     }
-    if (r == -6709 || r == -6735) /* the session is gone */
+    if (r == -6709 || r == -6735) { /* the session is gone */
+      char e[140];
+      snprintf(e, sizeof e, "screen session gone (keyframe request -> %d), last picture %u s before, %d requests unanswered", r,
+               ms_since_pic(), (int)(asked - (g_ms_kf_done - base)));
+      ms_log(e);
+      ms_event(e);
       break;
+    }
   }
   g_cf.release(ses);
   return 0;

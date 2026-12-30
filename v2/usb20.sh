@@ -278,7 +278,8 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
              "$DIAGLOG:진단 연결 시험 (carplaymenu-diag.log, 메뉴 '진단 연결 시험')" \
              "$CHSLOG:clusterhud 서비스 로그 (clusterhud.log)" \
              "$PINCHLOG:Connectivity 로그 (cppinch.log, 앱 화면 캡처 시험)" \
-             "$ULOG:USB 업데이트 설치 로그 (carplaymenu-update.log)"; do
+             "$ULOG:USB 업데이트 설치 로그 (carplaymenu-update.log)" \
+             "$SW/screen_events.log:화면 연결 끊김 기록 (screen_events.log, 시동을 꺼도 남음, 시각은 UTC)"; do
       p=${f%%:*}; title=${f#*:}
       [ -s "$p" ] || continue
       echo ""
@@ -293,13 +294,14 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
     pidin -f anA 2>/dev/null | grep -i -E 'clusterhud|bin/cat' 2>/dev/null | grep -v grep 2>/dev/null
     echo ""
     echo "==================== 시스템 로그: clusterhud·비정상 종료 (sloginfo, 끝 200줄) ===================="
+    # 1.2.1: 1초마다 찍히는 온도 줄(dev-omappowermgmt ... core: NN Celsius)이 "core" 에 걸려 끝 200줄을 통째로 채웠다(X2 12/30) → 먼저 뺀다.
     # 1.2.0: 이 헤드유닛에는 head 가 없다(12/30 실차). tail 도 없으면 위 줄이 통째로 비어 비정상 종료 흔적이 안 남는다 →
     # tail 이 될 때만 끝 200줄로 줄이고, 안 되면 걸러진 줄 전부(sloginfo 버퍼는 크기가 정해져 있음).
     if echo x | tail -n 1 > /dev/null 2>&1; then
-      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
+      sloginfo 2>/dev/null | grep -v -e 'omappowermgmt' -e 'Temperature of CPU' 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
     else
       echo "(tail 없음: 걸러진 줄 전부)"
-      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null
+      sloginfo 2>/dev/null | grep -v -e 'omappowermgmt' -e 'Temperature of CPU' 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null
     fi
     # beta.18: where the car's other data (RPM, seat and steering-wheel heating) may reach the head unit: CAN devices and the
     # vehicle-data processes on both nodes (read only)
