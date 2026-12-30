@@ -261,6 +261,39 @@ bool writeScript() {
     return true;
   return sizeof kCpaSh > 1 && writeFile(kCpa, kCpaSh, (long)sizeof kCpaSh - 1);
 }
+// 1.2.0: is the run that wrote "run ..." still there? usb20.sh keeps its pid in the lock file and removes the file when it ends.
+// Without this a run that died (or was never started after its request was taken) left the menu waiting its whole 3 minutes,
+// every press in that time unanswered (a tester, 12/30: "failed, then the log copy hung, then nothing reacted").
+const char *const kLock = "/dev/shmem/carplaymenu-usb.lock";
+bool runAlive() {
+  char b[24];
+  int fd = open(kLock, 0);
+  if (fd < 0)
+    return false;
+  long n = read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0)
+    return false;
+  char path[40] = "/proc/";
+  int k = 6;
+  for (long i = 0; i < n && b[i] >= '0' && b[i] <= '9' && k < 30; i++)
+    path[k++] = b[i];
+  if (k == 6)
+    return false;
+  path[k] = 0;
+  fd = open(path, 0);  // a process has an entry there for as long as it lives
+  if (fd < 0)
+    return false;
+  close(fd);
+  return true;
+}
+int startHere() {
+  int pid = spawnl(3 /* P_NOWAITO */, "/bin/ksh", "ksh", kScript, g_act, "hmi", (char *)0);
+  char m[220];
+  snprintf(m, sizeof m, "CarPlayMenu: USB: usb20.sh started here (pid %d)", pid);
+  logLine(m);
+  return pid;
+}
 void *thread(void *) {
   unsigned run = __atomic_add_fetch(&g_runs, 1, __ATOMIC_ACQ_REL);
   char m[220], line[180];
@@ -297,9 +330,8 @@ void *thread(void *) {
     for (int t = 0; t < 20 && !(st = result(line, sizeof line)); t++)  // Wide View took it just now: usb20.sh writes "run" first
       usleep(100000);
   if (!st && mine) {
-    int pid = spawnl(3 /* P_NOWAITO */, "/bin/ksh", "ksh", kScript, g_act, "hmi", (char *)0);
-    snprintf(m, sizeof m, "CarPlayMenu: USB: not taken by Wide View in mm-ipod (no CarPlay connection?): usb20.sh started here (pid %d)", pid);
-    logLine(m);
+    logLine("CarPlayMenu: USB: not taken by Wide View in mm-ipod (no CarPlay connection?)");
+    int pid = startHere();
     if (pid == -1) {
       logLine("CarPlayMenu: USB: the menu may not start it: connect CarPlay and press it again");
       if (update)
@@ -311,13 +343,36 @@ void *thread(void *) {
     }
   } else
     logLine("CarPlayMenu: USB: usb20.sh started by Wide View in mm-ipod");
+  const char *lost = 0;
+  bool again = mine;  // started here already: not a second time
+  int gone = 0;
   for (unsigned t = 0; t < 1800u; t++) {  // 3 minutes (an install takes about one)
     st = result(line, sizeof line);
     if (st >= 2)
       break;
+    if (t % 10u == 9u) {  // once a second
+      if (!st && t >= 59u && !again) {  // taken 6 s ago and not even "run": whoever took it could not start it
+        again = true;
+        logLine("CarPlayMenu: USB: taken but never started");
+        if (startHere() == -1) {
+          lost = "taken by CarPlay but not started, and the menu may not start it: connect CarPlay and press it again";
+          break;
+        }
+      } else if (st == 1) {
+        gone = runAlive() ? 0 : gone + 1;
+        if (gone >= 3) {  // 3 s without its process: it ended (was ended) without a result
+          st = result(line, sizeof line);  // the result written in its last moment
+          if (st < 2)
+            lost = "the run ended without a result (see /dev/shmem/carplaymenu-usb.log): press it again";
+          break;
+        }
+      }
+    }
     usleep(100000);
   }
-  snprintf(m, sizeof m, "CarPlayMenu: USB: %s", st >= 2 ? line : "no answer from usb20.sh in 3 min (see /dev/shmem/carplaymenu-usb.log)");
+  if (lost)
+    st = 3;
+  snprintf(m, sizeof m, "CarPlayMenu: USB: %s", lost ? lost : st >= 2 ? line : "no answer from usb20.sh in 3 min (see /dev/shmem/carplaymenu-usb.log)");
   logLine(m);
   if (update)  // beta.67: done (it stays until the restart) or failed
     status(st == 2 ? 1 : 2);
@@ -338,6 +393,11 @@ bool start(const char *act, unsigned model) {
     g_app->updateModel(model, false);
   if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQ_REL)) {
     logLine("CarPlayMenu: USB: busy with the last one");
+    const char *a = g_act;  // 1.2.0: say so on the screen too (a press while one runs used to show nothing at all)
+    if (a[0] == 'u' && a[1] == 'p')
+      status(0);
+    else if (a[0] == 'l')
+      logStatus(0);
     return true;
   }
   g_act = act;

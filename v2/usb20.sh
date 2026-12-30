@@ -68,6 +68,18 @@ trap 'rm -f $LOCK' 0
 result "run $ACT"
 
 usb_dirs() { for d in $MNT/umass*; do [ -d "$d" ] && echo "$d"; done; }
+# 1.2.0: 시동 직후에는 USB 가 아직 안 잡혀 있을 수 있다(실차 12/30: 첫 시도 실패, 조금 뒤 성공) → 없으면 USB_WAIT 초까지 기다림.
+WAIT=${USB_WAIT:-20}
+wait_stick() {
+  i=0
+  while [ -z "$(usb_dirs)" ] && [ "$i" -lt "$WAIT" ]; do
+    [ "$i" = 0 ] && log "no USB stick yet: waiting up to $WAIT s"
+    sleep 1
+    i=$((i + 1))
+  done
+  [ "$i" -gt 0 ] && [ -n "$(usb_dirs)" ] && log "USB stick there after $i s"
+  return 0
+}
 stamp() { s=$(date +%m%d_%H%M 2>/dev/null); [ -n "$s" ] && echo "$s" || echo "x$$"; }
 fsize() {  # ls 의 크기(hu-omap 에서 wc 가 안 될 때가 있음)
   set -f
@@ -181,6 +193,7 @@ uninstall() {
 }
 
 update() {
+  wait_stick
   best= bestk=-1 bestv= db=
   for u in $(usb_dirs); do
     for c in "$u/carplay" "$u"/*/carplay "$u"/*/*/carplay; do
@@ -247,6 +260,7 @@ update() {
 }
 
 logs() {  # v1.6.47: 로그를 첫 USB 에
+  wait_stick
   u=
   for t in $(usb_dirs); do u=$t; break; done
   [ -n "$u" ] || { result "fail no USB stick ($MNT/umass*)"; return 1; }
