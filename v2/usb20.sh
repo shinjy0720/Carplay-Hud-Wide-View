@@ -80,7 +80,7 @@ wait_stick() {
   [ "$i" -gt 0 ] && [ -n "$(usb_dirs)" ] && log "USB stick there after $i s"
   return 0
 }
-stamp() { s=$(date +%m%d_%H%M 2>/dev/null); [ -n "$s" ] && echo "$s" || echo "x$$"; }
+stamp() { s=$(date +%m%d_%H%M%S 2>/dev/null); [ -n "$s" ] && echo "$s" || echo "x$$"; }   # 1.2.0: 초까지 — 같은 분의 두 번째 시도가 앞 기록을 덮어썼음
 fsize() {  # ls 의 크기(hu-omap 에서 wc 가 안 될 때가 있음)
   set -f
   set -- $(ls -ld "$1" 2>/dev/null)
@@ -293,7 +293,14 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
     pidin -f anA 2>/dev/null | grep -i -E 'clusterhud|bin/cat' 2>/dev/null | grep -v grep 2>/dev/null
     echo ""
     echo "==================== 시스템 로그: clusterhud·비정상 종료 (sloginfo, 끝 200줄) ===================="
-    sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
+    # 1.2.0: 이 헤드유닛에는 head 가 없다(12/30 실차). tail 도 없으면 위 줄이 통째로 비어 비정상 종료 흔적이 안 남는다 →
+    # tail 이 될 때만 끝 200줄로 줄이고, 안 되면 걸러진 줄 전부(sloginfo 버퍼는 크기가 정해져 있음).
+    if echo x | tail -n 1 > /dev/null 2>&1; then
+      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
+    else
+      echo "(tail 없음: 걸러진 줄 전부)"
+      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null
+    fi
     # beta.18: where the car's other data (RPM, seat and steering-wheel heating) may reach the head unit: CAN devices and the
     # vehicle-data processes on both nodes (read only)
     echo ""
