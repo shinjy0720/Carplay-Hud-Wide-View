@@ -68,7 +68,19 @@ trap 'rm -f $LOCK' 0
 result "run $ACT"
 
 usb_dirs() { for d in $MNT/umass*; do [ -d "$d" ] && echo "$d"; done; }
-stamp() { s=$(date +%m%d_%H%M 2>/dev/null); [ -n "$s" ] && echo "$s" || echo "x$$"; }
+# 1.2.0: 시동 직후에는 USB 가 아직 안 잡혀 있을 수 있다(실차 12/30: 첫 시도 실패, 조금 뒤 성공) → 없으면 USB_WAIT 초까지 기다림.
+WAIT=${USB_WAIT:-20}
+wait_stick() {
+  i=0
+  while [ -z "$(usb_dirs)" ] && [ "$i" -lt "$WAIT" ]; do
+    [ "$i" = 0 ] && log "no USB stick yet: waiting up to $WAIT s"
+    sleep 1
+    i=$((i + 1))
+  done
+  [ "$i" -gt 0 ] && [ -n "$(usb_dirs)" ] && log "USB stick there after $i s"
+  return 0
+}
+stamp() { s=$(date +%m%d_%H%M%S 2>/dev/null); [ -n "$s" ] && echo "$s" || echo "x$$"; }   # 1.2.0: 초까지 — 같은 분의 두 번째 시도가 앞 기록을 덮어썼음
 fsize() {  # ls 의 크기(hu-omap 에서 wc 가 안 될 때가 있음)
   set -f
   set -- $(ls -ld "$1" 2>/dev/null)
@@ -181,6 +193,7 @@ uninstall() {
 }
 
 update() {
+  wait_stick
   best= bestk=-1 bestv= db=
   for u in $(usb_dirs); do
     for c in "$u/carplay" "$u"/*/carplay "$u"/*/*/carplay; do
@@ -247,6 +260,7 @@ update() {
 }
 
 logs() {  # v1.6.47: 로그를 첫 USB 에
+  wait_stick
   u=
   for t in $(usb_dirs); do u=$t; break; done
   [ -n "$u" ] || { result "fail no USB stick ($MNT/umass*)"; return 1; }
@@ -279,7 +293,14 @@ logs() {  # v1.6.47: 로그를 첫 USB 에
     pidin -f anA 2>/dev/null | grep -i -E 'clusterhud|bin/cat' 2>/dev/null | grep -v grep 2>/dev/null
     echo ""
     echo "==================== 시스템 로그: clusterhud·비정상 종료 (sloginfo, 끝 200줄) ===================="
-    sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
+    # 1.2.0: 이 헤드유닛에는 head 가 없다(12/30 실차). tail 도 없으면 위 줄이 통째로 비어 비정상 종료 흔적이 안 남는다 →
+    # tail 이 될 때만 끝 200줄로 줄이고, 안 되면 걸러진 줄 전부(sloginfo 버퍼는 크기가 정해져 있음).
+    if echo x | tail -n 1 > /dev/null 2>&1; then
+      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null | tail -n 200 2>/dev/null
+    else
+      echo "(tail 없음: 걸러진 줄 전부)"
+      sloginfo 2>/dev/null | grep -i -E 'clusterhud|chs|SIGSEGV|SIGBUS|SIGABRT|fault|terminat|dumper|core' 2>/dev/null
+    fi
     # beta.18: where the car's other data (RPM, seat and steering-wheel heating) may reach the head unit: CAN devices and the
     # vehicle-data processes on both nodes (read only)
     echo ""

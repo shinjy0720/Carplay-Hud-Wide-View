@@ -6,6 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' 0
 K=${KSH:-mksh}
+USB_WAIT=0; export USB_WAIT   # 1.2.0: the wait for a stick that is not there yet, off for the cases below (tested by itself at the end)
 FILES="CarPlayMenu.manifest CarPlayMenu.xml CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip libCarPlayMenu.so librghook.so librghook-kombi.so librghook-chs.so libcppinch.so libcppip.so libcpreboot.so libcpprobe.so boot.sh restart.sh wifi_ssh.sh libclusterhud-svc.so clusterhud.version"
 mkpay() {  # $1 dir, $2 version, $3 installer exit
   mkdir -p "$1/carplay"
@@ -100,3 +101,11 @@ r=$(runu); case "$r" in "fail another install"*) ;; *) fail "uninstall during an
 kill $(cat "$T/il/pid") 2>/dev/null || :
 rm -rf "$T/il"
 echo "usb20.sh: ALL OK"
+# 1.2.0: no stick at first, one appears 2 s later: the update waits for it instead of failing at once
+rm -rf "$T/mnt" "$T/sw" "$T/stage"; mkdir -p "$T/mnt" "$T/sw"
+( sleep 2; mkpay "$T/late" V0.2.0-beta.30 0; mkdir -p "$T/mnt/umass0"; mv "$T/late" "$T/mnt/umass0/pay" ) &
+r=$(USB_WAIT=8 run); wait
+case "$r" in "ok V0.2.0-beta.30 installed"*) ;; *) fail "late stick: $r" ;; esac
+grep -q "USB stick there after" "$T/log" || fail "late stick: the wait is not in the log"
+r=$(USB_WAIT=1 run); case "$r" in "ok "*) ;; *) fail "stick already there with a wait set: $r" ;; esac
+echo "usb20 late stick: ok"

@@ -1288,6 +1288,8 @@ void usbWatch(u32 now) {
   char m[120];
   snprintf(m, sizeof m, "wide view: USB %s asked by the menu: usb20.sh started (pid %d)", act, pid);
   say(m);
+  if (pid == -1)  // 1.2.0: say so where the menu looks, or it waits its 3 minutes for a run that never was
+    rg_file_write("/dev/shmem/carplaymenu-usb.result", "fail usb20.sh could not be started from CarPlay: press it again\n");
 #else
   (void)now;
 #endif
