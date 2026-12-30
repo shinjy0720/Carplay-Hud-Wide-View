@@ -8,13 +8,13 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 
 - **지금 버전: 1.1.38** (2026-12-29) · 바탕: st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - 실차: MINI F5x (6WA 아날로그 계기판 + HUD, 6WB 전자식 계기판 + HUD)
-- Android Auto 판: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 판: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F 바디(X2) 판: BMW_F_Carplay_Hud_Wide_View(비공개)
+- Android Auto 판: [MINI_AA_Wide_View](https://github.com/shinjy0720/MINI_AA_Wide_View) · EntryNav2 판: [MINI_EN2_CP_Wide_View](https://github.com/shinjy0720/MINI_EN2_CP_Wide_View) · BMW F 바디(X2) 판: BMW_CP_Wide_View(비공개)
 
 ![그리는 모든 상황](docs/images/wideview-0.2-situations.png)
 
 ## 설치
 
-- [MINI Custom App Installer](https://github.com/shinjy0720/MINI-Custom-App-Installer) 앱(안드로이드·PC) → NBT Evo → **CarPlay HUD → Wide View**.
+- [MINI Custom App Installer](https://github.com/shinjy0720/MINI_Custom_Installer) 앱(안드로이드·PC) → NBT Evo → **CarPlay HUD → Wide View**.
 - 또는 차 메뉴 **USB에서 업데이트**: 릴리스의 `mini-hud-payload-V<버전>.zip` 을 USB 맨 위에 풀고 메뉴를 누릅니다.
 - 되돌리기도 앱에서 합니다(예전 HUD 흔적까지 함께 정리).
 
@@ -138,7 +138,7 @@ BMW / MINI NBT Evo 의 HUD 에 CarPlay 길안내를 **한국 내비 스타일 �
 | 1.0.8 ~ 1.0.10 | 계절 테마, 한 번에 하나만 그리기, 이름 'CP Wide View' |
 | 1.0.0 | 정식(0.2.0-beta.67 과 같은 코드) |
 
-전체 기록은 [releases](https://github.com/shinjy0720/Carplay-Hud-Wide-View/releases) 와 `release-notes/`.
+전체 기록은 [releases](https://github.com/shinjy0720/MINI_CP_Wide_View/releases) 와 `release-notes/`.
 
 ## 개발
 

@@ -1,15 +1,15 @@
 # 설치 방식
 
-새 설치 방식을 만들지 않고 **MINI-Custom-App-Installer의 NBT Evo CarPlay HUD 설치 경로를 그대로 씁니다.** 스위치로 켜고 끄지 않고, 앱의 CarPlay HUD 탭에서 **릴리스 소스를 골라서** 설치합니다.
+새 설치 방식을 만들지 않고 **MINI_Custom_Installer의 NBT Evo CarPlay HUD 설치 경로를 그대로 씁니다.** 스위치로 켜고 끄지 않고, 앱의 CarPlay HUD 탭에서 **릴리스 소스를 골라서** 설치합니다.
 
 ```
 설치 버전 (릴리스)
   ( ) MINI용 커스텀   ( ) bugfinderx 원본   ( ) Wide View
 ```
 
-- **Wide View**를 고르면 이 레포(`shinjy0720/Carplay-Hud-Wide-View`)의 릴리스 목록이 나옵니다.
+- **Wide View**를 고르면 이 레포(`shinjy0720/MINI_CP_Wide_View`)의 릴리스 목록이 나옵니다.
 - 릴리스가 없으면 `(Wide View 릴리스 아직 없음)`이 나옵니다.
-- 앱 코드: `Ota.Source.WIDEVIEW` (MINI-Custom-App-Installer `wideview-source` 브랜치)
+- 앱 코드: `Ota.Source.WIDEVIEW` (MINI_Custom_Installer `wideview-source` 브랜치)
 
 ## 릴리스 형식
 
@@ -35,11 +35,11 @@ HUD 모드는 HMI 코드(HmiMain3D)를 건드리지 않아서 ID5/ID6, 아날로
 
 `release-notes/v<버전>.md`를 쓰고 `RELEASE_VERSION`에 버전을 적어 main에 올리면(또는 태그 `v<버전>`) `.github/workflows/release.yml`이 빌드해서 발행합니다.
 
-1. MINI-Custom-App-Installer를 받아 그 `build-hud-release.yml` 단계를 순서대로 실행(`device/build_release.py`)
+1. MINI_Custom_Installer를 받아 그 `build-hud-release.yml` 단계를 순서대로 실행(`device/build_release.py`)
 2. 컴파일 직전에 `device/hud_wide.py`: `showRound` → `wideRound`(교차로 뷰 그림 한 장), `drawClear` → 교차로 뷰 지우고 frame 1 복귀(앞의 프로세스가 띄운 것도), BMW 내비가 안내하면 frame 1 돌려줌
 3. 결과물: `mini-hud-payload-V<버전>.zip` + `SHA256SUMS.txt` (MINI용 커스텀과 같은 형식)
 
-PC에서 같은 빌드: `python3 device/build_release.py <MINI-Custom-App-Installer 체크아웃> <버전>` (clang, ld.lld, zsh, zip, mksh, PyYAML, Pillow, `tools/fetch_fonts.sh`)
+PC에서 같은 빌드: `python3 device/build_release.py <MINI_Custom_Installer 체크아웃> <버전>` (clang, ld.lld, zsh, zip, mksh, PyYAML, Pillow, `tools/fetch_fonts.sh`)
 
 ## 실차 시험 순서
 

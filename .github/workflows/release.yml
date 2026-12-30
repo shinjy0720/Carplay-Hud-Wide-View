@@ -87,7 +87,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: CP Wide View V${{ env.VER }}
+          name: MINI_CP_Wide_View v${{ env.VER }}
           prerelease: ${{ contains(env.VER, '-') }}
           body_path: NOTES.md
           overwrite_files: true

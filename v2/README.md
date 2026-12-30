@@ -32,7 +32,7 @@ and USB logs), `build20.py` (payload), `test_e2e.py` (PC: real rghook.c + worker
    mm-ipod started 4 times in a row, each within 90 s, without a minute of Wide View (`/dev/shmem/carplaymenu-wvstart`).
 4. Album art (off since 0.1.0-beta.7).
 
-The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI-Custom-App-Installer branch `wideview-2`).
+The installer app needs its 2.0 file set (`InstallEngine.FILES_20`, MINI_Custom_Installer branch `wideview-2`).
 5. **Done (0.2.0-beta.17..19):** climate (71/00 222 / 223: temperatures in half degrees, AUTO, fan) and driving mode (05/00 C73) from
    MOST; Sport's rev counter from the DME over the diagnostic gateway (HSFZ 6801, OBD 01 0C / UDS 22 F40C, under ID6 Apps' gauge
    lease); the menu renamed CP HUD 고급설정 and moved to ConnectedDrive; MINI car types only; USB update / logs; a maneuver TMAP puts
