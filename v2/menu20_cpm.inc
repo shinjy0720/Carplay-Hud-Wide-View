@@ -1,5 +1,5 @@
 
-// ---- Wide View 0.2 (Carplay-Hud-Wide-View v2/menu20.py): its rows, switch files that rgwide.cpp reads within 5 s ------------------
+// ---- Wide View 0.2 (MINI_CP_Wide_View v2/menu20.py): its rows, switch files that rgwide.cpp reads within 5 s ------------------
 struct WvRow {
   const char *file;
   unsigned action, model;

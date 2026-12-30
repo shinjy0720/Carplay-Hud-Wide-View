@@ -8,13 +8,13 @@ The stock HUD guidance is a small arrow box and a text box. Wide View puts a who
 
 - **Current version: 1.1.38** (2026-12-29) · based on st1ng [nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) 2.0.0-beta.13 + clusterhud
 - Used in cars: MINI F5x (6WA analogue cluster + HUD, 6WB digital cluster + HUD)
-- Android Auto edition: [AA_HUD_WIDE_VIEW](https://github.com/shinjy0720/AA_HUD_WIDE_VIEW) · EntryNav2 edition: [Entrynav2_Carplay_Hud_Wide_View](https://github.com/shinjy0720/Entrynav2_Carplay_Hud_Wide_View) · BMW F-series (X2) edition: BMW_F_Carplay_Hud_Wide_View (private)
+- Android Auto edition: [MINI_AA_Wide_View](https://github.com/shinjy0720/MINI_AA_Wide_View) · EntryNav2 edition: [MINI_EN2_CP_Wide_View](https://github.com/shinjy0720/MINI_EN2_CP_Wide_View) · BMW F-series (X2) edition: BMW_CP_Wide_View (private)
 
 ![Every situation it draws](docs/images/wideview-0.2-situations.png)
 
 ## Installing
 
-- With the [MINI Custom App Installer](https://github.com/shinjy0720/MINI-Custom-App-Installer) app (Android or PC) → NBT Evo → **CarPlay HUD → Wide View**.
+- With the [MINI Custom App Installer](https://github.com/shinjy0720/MINI_Custom_Installer) app (Android or PC) → NBT Evo → **CarPlay HUD → Wide View**.
 - Or the car menu **Update from USB**: unpack the release's `mini-hud-payload-V<version>.zip` at the top of a USB stick and press the menu row.
 - Removal is done from the app too (old HUD leftovers are cleaned up with it).
 
@@ -118,7 +118,7 @@ The menu follows the iDrive language (Korean or English).
 | 1.0.8 – 1.0.10 | Seasonal themes, only one Wide View draws at a time, name 'CP Wide View' |
 | 1.0.0 | First stable release (same code as 0.2.0-beta.67) |
 
-Full history: [releases](https://github.com/shinjy0720/Carplay-Hud-Wide-View/releases) and `release-notes/` (Korean).
+Full history: [releases](https://github.com/shinjy0720/MINI_CP_Wide_View/releases) and `release-notes/` (Korean).
 
 ## Development
 

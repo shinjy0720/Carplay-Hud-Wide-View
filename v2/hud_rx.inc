@@ -1,4 +1,4 @@
-// ===== Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py): the BMW navigation's position, GPS and the ignition for mm-ipod =====
+// ===== Wide View 0.2 (MINI_CP_Wide_View v2/patch20.py): the BMW navigation's position, GPS and the ignition for mm-ipod =====
 // /dev/shmem/carplaymenu-pos: "pos1\n" city \n district \n dong \n road ... ".\n" (52/00 27b op c, when one of them changes)
 // /dev/shmem/carplaymenu-gps: "gps1 <seq> <lat e5> <lon e5> <heading deg> <km/h> <fix: 4 = GPS> <ignitions>\n" (52/00 c17, about 1 s)
 const char *const kWvPosFile = "/dev/shmem/carplaymenu-pos", *const kWvGpsFile = "/dev/shmem/carplaymenu-gps";

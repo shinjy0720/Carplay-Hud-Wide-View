@@ -60,7 +60,7 @@
 
 ## 설치
 
-MINI-Custom-App-Installer의 **CarPlay HUD 탭에서 릴리스 소스로 "Wide View"를 골라** 설치합니다(MINI용 커스텀 / bugfinderx 원본 / Wide View). 설치·되돌리기 경로는 기존 그대로이고, 이 레포의 릴리스는 MINI용 커스텀과 같은 payload 포맷을 씁니다. [docs/INSTALL.md](INSTALL.md)
+MINI_Custom_Installer의 **CarPlay HUD 탭에서 릴리스 소스로 "Wide View"를 골라** 설치합니다(MINI용 커스텀 / bugfinderx 원본 / Wide View). 설치·되돌리기 경로는 기존 그대로이고, 이 레포의 릴리스는 MINI용 커스텀과 같은 payload 포맷을 씁니다. [docs/INSTALL.md](INSTALL.md)
 
 ## 사용법 (PC)
 
@@ -98,7 +98,7 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 | `device/gen_assets.py` | 글자(Pretendard, KS X 1001 한글 2,350자 × 4크기 + 영숫자)와 도형(화살표, 차로, 표지)을 2비트 마스크로 미리 그려 `wideview_assets.h` 생성 (약 525KB) |
 | `device/wideview.h` | 헤드유닛 렌더러(PC 렌더러와 같은 규칙) + C05 압축 + 교차로 뷰 전송. 부동소수점·변수 나눗셈 없음 |
 | `device/hud_wide.py` | MINI용 커스텀 소스에 붙이는 패치: `showRound` → `wideRound`, `drawClear` → frame 1 복귀 |
-| `device/build_release.py` | MINI-Custom-App-Installer의 빌드 단계를 그대로 돌리고, 컴파일 직전에 `hud_wide.py`만 끼움 |
+| `device/build_release.py` | MINI_Custom_Installer의 빌드 단계를 그대로 돌리고, 컴파일 직전에 `hud_wide.py`만 끼움 |
 | `tools/wideview-sim/` | 시뮬레이터: `wideview.h`를 그대로 WebAssembly로 빌드한 한 장짜리 HTML(`build.py` → `out/wideview-sim.html`). 기존 MINI HUD 에뮬레이터·시뮬레이터와 별개 |
 | `tools/wideview-sim/gallery_shoot20.py`, `gallery_make20.py` | 2.0 시뮬레이터로 모든 상황·차 색상을 찍어 `images/wideview-0.2-*.png` 로 |
 | `device/gen_cars.py` | 차종별 색상 차 그림(`device/wvcars.h`, `device/art/cars_color/`): 차종마다 칠리 레드 차를 기준으로 차체 음영 + 나머지 회색, 색은 각 색 차에서 잼 |
@@ -115,7 +115,7 @@ render(dict(turn='right', dist=923, name='일산, 의정부 방면',
 ## 참고
 
 - 교차로 뷰 칸, C05 형식, frame 전환은 [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced)의 HUD 지도 기능과 `tools/hud_c05.py`에서 확인했습니다. 업스트림 코드는 PolyForm Noncommercial 라이선스이고, 이 레포에는 복사하지 않았습니다.
-- 이 레포의 그림·코드는 MINI-Custom-App-Installer의 CarPlay HUD에 붙이기 위한 설계와 시험용입니다.
+- 이 레포의 그림·코드는 MINI_Custom_Installer의 CarPlay HUD에 붙이기 위한 설계와 시험용입니다.
 
 
 ## 외부 코드

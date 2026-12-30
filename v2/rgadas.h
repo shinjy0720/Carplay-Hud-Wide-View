@@ -1,6 +1,6 @@
-// rgadas.h — Wide View 0.2: the speed cameras and the average speed zones (Carplay-Hud-Wide-View v2/).
+// rgadas.h — Wide View 0.2: the speed cameras and the average speed zones (MINI_CP_Wide_View v2/).
 // Included by rgwide.cpp inside its anonymous namespace, after cfgRead / has / say. The camera query and the zone logic are the 1.6
-// MINI build's (MINI-Custom-App-Installer patch/hud_adas.py, hud_adas_gpssec.py, hud_cam_tight; tools/adas/adas_query.h) as they stood
+// MINI build's (MINI_Custom_Installer patch/hud_adas.py, hud_adas_gpssec.py, hud_cam_tight; tools/adas/adas_query.h) as they stood
 // in 0.1, moved out of hud.h unchanged but for their inputs: the GPS comes from the HMI's MOST client (/dev/shmem/carplaymenu-gps,
 // patch20.py's wvGpsSeen), the switches from cfgRead, the time from the worker's clock.
 // Freestanding: no division by a variable (adas_divu), no float.

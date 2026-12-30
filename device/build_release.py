@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a Wide View payload with the MINI custom plugin's own build: its workflow's steps, in order, from its checkout.
 
-    python3 device/build_release.py <MINI-Custom-App-Installer checkout> <version>
+    python3 device/build_release.py <MINI_Custom_Installer checkout> <version>
 
 Runs .github/workflows/build-hud-release.yml's steps from 'Unpack upstream source' to 'Assemble payload' in that checkout
 (the same patch chain, tests, menu patches and payload format as an "MINI용 커스텀" release), with one step added right before
@@ -41,7 +41,7 @@ def main():
             print('== size test (device/TEST_MODE pad): the plain MINI custom build + %d KB rodata, %d KB bss in librghook' % PAD, flush=True)
             hud = os.path.join(repo, env['ROOT'], 'src', 'rghud.cpp')
             t = open(hud, encoding='utf-8').read()
-            t += ('\n// size test (Carplay-Hud-Wide-View device/TEST_MODE pad): data only, never read\n'
+            t += ('\n// size test (MINI_CP_Wide_View device/TEST_MODE pad): data only, never read\n'
                   'extern "C" {\n__attribute__((used, visibility("default"))) const unsigned char wv_pad_ro[%d * 1024] = { 1 };\n'
                   '__attribute__((used, visibility("default"))) unsigned char wv_pad_bss[%d * 1024];\n}\n' % PAD)
             open(hud, 'w', encoding='utf-8').write(t)

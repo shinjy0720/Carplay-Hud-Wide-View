@@ -665,7 +665,7 @@ BUILD = [
      '"${LD[@]}" -soname libcppip.so -o $OUT/libcppip.so out/pipplayer.o out/scamplayer.o "${PIP_CHS_O[@]}" "${H264O[@]}" "${LIBS[@]}"\n'),
     ('  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n',
      '  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o\n'
-     '  # Wide View (Carplay-Hud-Wide-View v2/): the HUD as one 248 x 116 picture, through chs_bitmap\n'
+     '  # Wide View (MINI_CP_Wide_View v2/): the HUD as one 248 x 116 picture, through chs_bitmap\n'
      '  $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgwide.cpp -o out/chs/rgwide.o\n'),
     ('out/rghook-chs.o out/chs/rgchs.o out/chs/rgchsdraw.o "${CHS_O[@]}"',
      'out/rghook-chs.o out/chs/rgchs.o out/chs/rgchsdraw.o out/chs/rgwide.o "${CHS_O[@]}"'),
@@ -734,7 +734,7 @@ BOOT = [
      "# Knob directions and two-finger touchpad: Connectivity with libcppinch.so"),
     ("  rm -f $D/restart_asked\n  if [ $n -ge 3 ]; then\n",
      "  rm -f $D/restart_asked\n"
-     "  if [ $n -ge 2 ] && [ ! -f $D/wideview_off ]; then  # Wide View 0.2 (Carplay-Hud-Wide-View v2/patch20.py)\n"
+     "  if [ $n -ge 2 ] && [ ! -f $D/wideview_off ]; then  # Wide View 0.2 (MINI_CP_Wide_View v2/patch20.py)\n"
      "    echo 1 > $D/wideview_off; echo $n > $D/wv_guard_off\n"
      "    glog \"WIDE VIEW OFF: $n failed boots in a row; Wide View stays off until its menu row is ticked again\"\n"
      "  fi\n"
