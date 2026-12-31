@@ -849,12 +849,11 @@ static int sc_find(const sc_u8 *Y, const sc_u8 *U, const sc_u8 *V, int w, int h,
     else if (out[nw].kind == 0) {
       /* 1.2.2 (car 1/1, TMAP at night, 87 pictures inside a section: 80 km/h, 4.9 km down to 20 m, the ring 76 px lower than a
        * plain warning's - under the average's panel - and every one read as a plain camera): the word 구간 in the ring was not
-       * read, so the average was never looked for. A ring with no word read, over which an average speed can be read (yellow,
-       * or red when over the limit; "남은시간 0:41" drops out by its colon), is a section all the same. Only over the ring:
-       * under the box TMAP writes the car's own speed, red when speeding. */
+       * read, so the average was never looked for. A ring with no word read, over which an average speed can be read (yellow;
+       * "남은시간 0:41" drops out by its colon), is a section all the same. Yellow only, and only over the ring: KakaoNavi and
+       * Naver Map write the car's own speed in red over the ring when speeding (all 20 recordings replayed: with red allowed 55
+       * plain cameras became sections, with yellow alone none changes), and TMAP writes it under the box. */
       int W = 2 * cw2, a = sc_avg(Y, U, V, w, h, ys, uvs, k, 2 * x - W / 10, 2 * y - W, 2 * x + W + W / 10, 2 * y - 2, maxerr);
-      if (a < 0)
-        a = sc_avg2(Y, U, V, w, h, ys, uvs, k, 2 * x - W / 10, 2 * y - W, 2 * x + W + W / 10, 2 * y - 2, maxerr, 1, 0);
       if (a >= 5 && a <= 250)
         out[nw].kind = 3, out[nw].avg = a;
     }

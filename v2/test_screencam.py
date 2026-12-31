@@ -146,7 +146,7 @@ class ScreenCam(unittest.TestCase):
     def test_average_over_the_ring_makes_a_section(self):
         # 1.2.2 (car 1/1, TMAP at night): inside a section the ring stood 76 px lower, under the average's panel, and the word
         # in the ring was not read -> a plain camera on the HUD. A readable average over the ring makes it a section.
-        for colour, name in (((200, 45, 150), 'yellow'), ((110, 100, 215), 'red (over the limit)')):
+        for colour, name in (((200, 45, 150), 'yellow'),):
             p = Pic(1180, 480, 1180)
             for y in range(20, 96):                      # the dark panel over the ring
                 for x in range(1002, 1106):
@@ -156,7 +156,12 @@ class ScreenCam(unittest.TestCase):
             got = self.run_pic(p)
             self.assertEqual([(g[0], g[1], g[5], g[6]) for g in got], [(80, 490, 3, 76)], name)
 
-    def test_plain_warning_stays_plain(self):  # nothing over the ring, or a clock-like "0:41" (time left before a section)
+    def test_plain_warning_stays_plain(self):  # nothing over the ring, or a clock-like "0:41" (time left before a section),
+        # or the car's own speed in red over the ring (KakaoNavi and Naver Map when speeding: recordings 12/26, 12/27, 12/28)
+        p = Pic(1180, 480, 1180)
+        text(p, self.tbl, 1026, 44, 36, 66, 110, 100, 215)
+        warning(p, self.tbl, 1054, 100, 104, 60, 413)
+        self.assertEqual([(g[0], g[1], g[5], g[6]) for g in self.run_pic(p)], [(60, 413, 0, -1)])
         p = Pic(1180, 480, 1180)
         warning(p, self.tbl, 1054, 100, 104, 80, 490)
         self.assertEqual([(g[0], g[1], g[5], g[6]) for g in self.run_pic(p)], [(80, 490, 0, -1)])
