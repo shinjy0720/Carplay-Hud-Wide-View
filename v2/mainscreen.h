@@ -446,7 +446,7 @@ static int g_ms_collect;  /* this keyframe gathered in g_ms_au (for the reader a
 #define MS_WCAP (4u << 20)
 static int ms_scam_seen(void);
 static u8 *g_ms_ring[MS_RING];
-static u32 g_ms_ringn[MS_RING], g_ms_ringcap[MS_RING], g_ms_ringh, g_ms_after, g_ms_wlen;
+static u32 g_ms_ringn[MS_RING], g_ms_ringcap[MS_RING], g_ms_ringh, g_ms_after, g_ms_wlen, g_ms_wrun;  /* wrun: pictures of this warning so far */
 static int g_ms_wfd = -1;
 /* 1.1.24: the switch turned while recording: both recordings write mainscreen.h264, so the one that stops closes its file and the
    other starts it afresh (two open files on it would interleave their writes) */
@@ -459,7 +459,7 @@ static void ms_rec_switched(int full) {
     close(g_ms_wfd);
     g_ms_wfd = -1;
   }
-  g_ms_after = 0;
+  g_ms_after = 0, g_ms_wrun = 0;
   ms_log(full ? "screen capture: the whole recording on (switch screen_probe)" : "screen capture: the whole recording off: only around warnings");
 }
 static void ms_wput(const u8 *d, u32 n) {
@@ -495,9 +495,8 @@ static void ms_warn_record(void) {
   if (warn || g_ms_after) {
     /* 1.2.2 (car 1/1): a section's warning stayed for 87 pictures, the file turned over three times on it and its pictures were
      * gone when the log was taken. A long warning: its first 12 pictures, then every 5th (each one is a whole keyframe). */
-    static u32 run;
-    run = !g_ms_after ? 1 : warn ? run + 1 : run;
-    if (!warn || run <= 12 || run % 5 == 0)
+    g_ms_wrun = warn ? g_ms_wrun + 1 : 0;  /* counted per warning: one that begins while the last one's 3 "after" pictures still run starts at 1 */
+    if (!warn || g_ms_wrun <= 12 || g_ms_wrun % 5 == 0)
       ms_wput(g_ms_au, g_ms_aun);
     g_ms_after = warn ? MS_RING : g_ms_after - 1;
     return;
