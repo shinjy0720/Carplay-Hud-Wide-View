@@ -440,7 +440,7 @@ static int ms_scam_start(void) {
  * keyframes before it (kept in memory), those while it shows and 3 after, and those the reader asks to keep; in /dev/shmem (RAM: gone
  * when the head unit powers off). Every other picture is dropped once read. 1.1.36 (the user: "drop the oldest when full"): at 4 MB the
  * file becomes mainscreen.h264.old (the one before goes) and a new one starts — the newest 4..8 MB always there (the installer joins
- * the two); was 8 MB, then from the start again (all gone). */
+ * the two); was 8 MB, then from the start again (all gone). 1.2.2: of a long warning the first 12 pictures and every 5th. */
 #define MS_RING 3
 static int g_ms_collect;  /* this keyframe gathered in g_ms_au (for the reader and the warning recording) */
 #define MS_WCAP (4u << 20)
@@ -493,7 +493,12 @@ static void ms_warn_record(void) {
       g_ms_ringn[k] = 0;
     }
   if (warn || g_ms_after) {
-    ms_wput(g_ms_au, g_ms_aun);
+    /* 1.2.2 (car 1/1): a section's warning stayed for 87 pictures, the file turned over three times on it and its pictures were
+     * gone when the log was taken. A long warning: its first 12 pictures, then every 5th (each one is a whole keyframe). */
+    static u32 run;
+    run = !g_ms_after ? 1 : warn ? run + 1 : run;
+    if (!warn || run <= 12 || run % 5 == 0)
+      ms_wput(g_ms_au, g_ms_aun);
     g_ms_after = warn ? MS_RING : g_ms_after - 1;
     return;
   }

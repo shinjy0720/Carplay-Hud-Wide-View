@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
   static struct sc_work k;
   struct sc_warn o[4];
   int c = sc_find(b, b + ys * h, b + ys * h + (ys / 2) * (h / 2), w, h, ys, ys / 2, &k, o, 9000);
-  for (int i = 0; i < c; i++) printf("%d %d %d %d %d\n", o[i].limit, o[i].dist, o[i].x, o[i].y, o[i].w);
+  for (int i = 0; i < c; i++) printf("%d %d %d %d %d %d %d\n", o[i].limit, o[i].dist, o[i].x, o[i].y, o[i].w, o[i].kind, o[i].avg);
   return 0;
 }
 '''
@@ -142,6 +142,37 @@ class ScreenCam(unittest.TestCase):
                     p.put(x + dx, y + dy, 98, 100, 222)
         warning(p, self.tbl, 1069, 104, 94, 50, 300)
         self.assertEqual([(g[0], g[1]) for g in self.run_pic(p)], [(50, 300)])
+
+    def test_average_over_the_ring_makes_a_section(self):
+        # 1.2.2 (car 1/1, TMAP at night): inside a section the ring stood 76 px lower, under the average's panel, and the word
+        # in the ring was not read -> a plain camera on the HUD. A readable average over the ring makes it a section.
+        for colour, name in (((200, 45, 150), 'yellow'),):
+            p = Pic(1180, 480, 1180)
+            for y in range(20, 96):                      # the dark panel over the ring
+                for x in range(1002, 1106):
+                    p.put(x, y, 30, 128, 128)
+            text(p, self.tbl, 1026, 44, 36, 76, *colour)
+            warning(p, self.tbl, 1054, 100, 104, 80, 490)
+            got = self.run_pic(p)
+            self.assertEqual([(g[0], g[1], g[5], g[6]) for g in got], [(80, 490, 3, 76)], name)
+
+    def test_plain_warning_stays_plain(self):  # nothing over the ring, or a clock-like "0:41" (time left before a section),
+        # or the car's own speed in red over the ring (KakaoNavi and Naver Map when speeding: recordings 12/26, 12/27, 12/28)
+        p = Pic(1180, 480, 1180)
+        text(p, self.tbl, 1026, 44, 36, 66, 110, 100, 215)
+        warning(p, self.tbl, 1054, 100, 104, 60, 413)
+        self.assertEqual([(g[0], g[1], g[5], g[6]) for g in self.run_pic(p)], [(60, 413, 0, -1)])
+        p = Pic(1180, 480, 1180)
+        warning(p, self.tbl, 1054, 100, 104, 80, 490)
+        self.assertEqual([(g[0], g[1], g[5], g[6]) for g in self.run_pic(p)], [(80, 490, 0, -1)])
+        p = Pic(1180, 480, 1180)
+        text(p, self.tbl, 1016, 24, 26, 0, 200, 45, 150)
+        for y in (31, 32, 33, 41, 42, 43):               # the colon
+            for x in range(1040, 1043):
+                p.put(x, y, 200, 45, 150)
+        text(p, self.tbl, 1050, 24, 26, 41, 200, 45, 150)
+        warning(p, self.tbl, 1054, 100, 104, 80, 490)
+        self.assertEqual([(g[0], g[1], g[5], g[6]) for g in self.run_pic(p)], [(80, 490, 0, -1)])
 
     def test_not_a_limit(self):  # 35 is no Korean limit: dropped
         p = Pic(1180, 480, 1180)
